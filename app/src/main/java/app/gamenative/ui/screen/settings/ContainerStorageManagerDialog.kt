@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.settings
 
+import app.gamenative.ui.component.dialog.dialogScrollKeys
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,7 +26,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -529,10 +532,17 @@ fun ContainerStorageManagerTransientUi(
         val entryName = entry.displayName.ifBlank {
             stringResource(R.string.container_storage_unknown_container)
         }
+        val removeScroll = rememberScrollState()
         AlertDialog(
             onDismissRequest = state::dismissRemove,
+            modifier = Modifier.dialogScrollKeys(removeScroll),
             title = { Text(stringResource(R.string.container_storage_remove_title)) },
-            text = { Text(stringResource(R.string.container_storage_remove_message, entryName)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.container_storage_remove_message, entryName),
+                    modifier = Modifier.verticalScroll(removeScroll),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = state::confirmRemove) {
                     Text(
