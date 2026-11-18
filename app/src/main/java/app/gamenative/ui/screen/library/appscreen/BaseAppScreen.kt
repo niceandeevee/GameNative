@@ -1,6 +1,7 @@
 package app.gamenative.ui.screen.library.appscreen
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,6 +54,8 @@ import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.DiagnosticsLog
 import app.gamenative.utils.ManifestInstaller
 import app.gamenative.utils.createPinnedShortcut
+import app.gamenative.store.StorePageLaunchResult
+import app.gamenative.store.StorePageLauncher
 import kotlinx.coroutines.CancellationException
 import com.winlator.container.ContainerData
 import java.io.File
@@ -878,6 +881,7 @@ abstract class BaseAppScreen {
         onTestGraphics: () -> Unit,
         onPlayWithDiagnostics: () -> Unit,
         exportFrontendLauncher: ActivityResultLauncher<String>,
+        onOpenStorePage: (() -> Unit)?,
     ): List<AppMenuOption> {
         val isInstalled = isInstalled(context, libraryItem)
         val menuOptions = mutableListOf<AppMenuOption>()
@@ -895,6 +899,15 @@ abstract class BaseAppScreen {
             getCreateShortcutOption(context, libraryItem)?.let { menuOptions.add(it) }
             getExportContainerOption(context, libraryItem, exportFrontendLauncher)?.let { menuOptions.add(it) }
             getCopyLaunchLinkOption(context, libraryItem)?.let { menuOptions.add(it) }
+        }
+
+        onOpenStorePage?.let { onClick ->
+            menuOptions.add(
+                AppMenuOption(
+                    optionType = AppOptionMenuType.StorePage,
+                    onClick = onClick,
+                ),
+            )
         }
 
         // Always available options
@@ -1301,6 +1314,20 @@ abstract class BaseAppScreen {
                 }
         }
 
+        val storePageTarget = displayInfoBase.storePageTarget
+        var failedStorePageUrl by remember(libraryItem.appId) {
+            mutableStateOf<String?>(null)
+        }
+        val onOpenStorePage: (() -> Unit)? = storePageTarget?.let { target ->
+            {
+                when (val result = StorePageLauncher.launch(context, target)) {
+                    StorePageLaunchResult.NativeLaunched,
+                    StorePageLaunchResult.WebLaunched,
+                    -> Unit
+                    is StorePageLaunchResult.Failed -> failedStorePageUrl = result.canonicalWebUrl
+                }
+            }
+        }
         val optionsMenu = getOptionsMenu(
             context,
             libraryItem,
@@ -1310,6 +1337,7 @@ abstract class BaseAppScreen {
             onTestGraphics,
             onPlayWithDiagnostics,
             exportFrontendLauncher,
+            onOpenStorePage,
         )
 
         // Get download info based on game source for progress tracking
@@ -1374,8 +1402,40 @@ abstract class BaseAppScreen {
             onBack = onBack,
             achievements = achievementsState,
             optionsMenu = optionsMenu,
-            dialogOpen = showConfigDialog || manageModsRequested || importFilesRequested || exportFilesRequested,
+            dialogOpen = showConfigDialog || manageModsRequested || importFilesRequested || exportFilesRequested || failedStorePageUrl != null,
         )
+
+        failedStorePageUrl?.let { url ->
+            AlertDialog(
+                onDismissRequest = { failedStorePageUrl = null },
+                title = { Text(stringResource(R.string.store_page_open_failed_title)) },
+                text = { Text(stringResource(R.string.store_page_open_failed_message)) },
+                confirmButton = {
+                    TextButton(onClick = { failedStorePageUrl = null }) {
+                        Text(stringResource(R.string.ok))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        context.getString(R.string.store_page_link_clipboard_label),
+                                        url,
+                                    ),
+                                )
+                                SnackbarManager.show(context.getString(R.string.store_page_link_copied))
+                            }
+                            failedStorePageUrl = null
+                        },
+                    ) {
+                        Text(stringResource(R.string.copy_link))
+                    }
+                },
+            )
+        }
 
         // Show container config dialog if needed
         if (showConfigDialog) {
