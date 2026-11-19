@@ -107,6 +107,7 @@
 
     <!-- Custom Games -->
     <string name="custom_game_folder_picker_error">Failed to resolve folder path</string>
+    <string name="custom_game_folder_add_failed">Could not add this folder. In the folder picker, open the device storage and select the folder there.</string>
     <string name="container_config_drive_letter_missing">Drive letter is missing</string>
     <string name="container_config_invalid_drive_path">Invalid drive path</string>
     <string name="custom_game_delete_title">Delete Game</string>
