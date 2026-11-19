@@ -579,6 +579,8 @@ class MainViewModel @Inject constructor(
                 SteamService.gameRunning = false
                 SteamService.notifyRunningProcesses()
 
+                // read once per exit, so a failure is never left for a later game
+                app.gamenative.ui.screen.xserver.SteamHostStatusWatch.takeFailure()
                 handleExitCloudSync(context, appId, gameId)
                 closeSync.complete()
 
