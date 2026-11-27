@@ -23,7 +23,10 @@ object GameNativeDrm {
      */
     @JvmStatic
     fun clearBootingSplash() {
-        mainHandler.post { PluviaApp.events.emit(AndroidEvent.ClearBootingSplash) }
+        mainHandler.post {
+            PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+            PluviaApp.events.emit(AndroidEvent.GamescopeGameContent)
+        }
     }
 
     /**

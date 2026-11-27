@@ -16,6 +16,8 @@ interface AndroidEvent<T> : Event<T> {
     data object ActivityDestroyed : AndroidEvent<Unit>
     data object GuestProgramTerminated : AndroidEvent<Unit>
     data class SteamHostFailed(val message: String) : AndroidEvent<Unit>
+    /** A gamescope session put its first frame on the panel: the stand-in for the game window mapping. */
+    data object GamescopeGameContent : AndroidEvent<Unit>
     data class KeyEvent(val event: android.view.KeyEvent) : AndroidEvent<Boolean>
     data class MotionEvent(val event: android.view.MotionEvent?) : AndroidEvent<Boolean>
     data object EndProcess : AndroidEvent<Unit>
