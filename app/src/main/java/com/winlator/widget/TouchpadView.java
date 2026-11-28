@@ -578,7 +578,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     /** Forgets a finger whose lift never arrived, releasing any button it holds, without acting on it as a lift. */
-    private void dropStaleFinger(int pointerId, String reason) {
+    void dropStaleFinger(int pointerId, String reason) {
+        if (pointerId < 0 || pointerId >= MAX_FINGERS) return;
         Finger stale = fingers[pointerId];
         if (stale == null) return;
         Timber.tag(GESTURE_TAG).w("touchpad: dropping stale finger id=%d (%s)", pointerId, reason);

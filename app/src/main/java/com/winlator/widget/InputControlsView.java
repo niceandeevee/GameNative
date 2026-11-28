@@ -42,6 +42,8 @@ import com.winlator.math.Mathf;
 import com.winlator.winhandler.MouseEventFlags;
 import com.winlator.winhandler.WinHandler;
 import com.winlator.xserver.Pointer;
+
+import timber.log.Timber;
 import com.winlator.xserver.XServer;
 
 import java.io.IOException;
@@ -111,6 +113,8 @@ public class InputControlsView extends View {
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
     // Pointers whose DOWN event was delivered to TouchpadView's normal gesture system.
     private final SparseBooleanArray touchpadPointers = new SparseBooleanArray();
+    // Every pointer this view saw go down and not yet up (see releaseStalePointers).
+    private final SparseBooleanArray activePointers = new SparseBooleanArray();
     private final int lookThroughTouchSlop;
     // Right dynamic joystick (for gamepad_right_stick look type)
     private int rightJoystickPointerId = -1;
@@ -231,6 +235,38 @@ public class InputControlsView extends View {
         if (touchpadView != null) touchpadView.cancelTouchInput();
         touchpadPointers.clear();
         lookThroughPointerState.clear();
+        activePointers.clear();
+    }
+
+    /**
+     * Releases every pointer this view still holds that Android no longer reports. A lift can go
+     * missing (a pointer the HUD or radial menu took, a system gesture, Compose's interop filter), and
+     * the control that finger pressed then stays pressed, a stick stays deflected, or the touch area
+     * keeps a finger that changes what the next taps do. A pointer is stale when an event no longer
+     * carries it, or when a new gesture starts (ACTION_DOWN: no finger can still be down, and Android
+     * reuses the id).
+     */
+    private void releaseStalePointers(MotionEvent event, int actionMasked) {
+        for (int i = activePointers.size() - 1; i >= 0; i--) {
+            int id = activePointers.keyAt(i);
+            if (actionMasked != MotionEvent.ACTION_DOWN && event.findPointerIndex(id) >= 0) continue;
+            activePointers.removeAt(i);
+            Timber.tag("TouchGesture").w("controls: releasing stale pointer id=%d (%s)", id,
+                    actionMasked == MotionEvent.ACTION_DOWN ? "new touch" : "missing from event");
+            if (pendingButtonLooks.get(id) != null) releasePendingButtonLook(id);
+            if (id == joystickPointerId) releaseShooterJoystick();
+            if (id == rightJoystickPointerId) releaseRightJoystick();
+            if (id == lookPointerId) releaseShooterLook();
+            if (radialMenuTouchActive && radialMenuTouchPointerId == id) handleRadialMenuTouchUp(id, false);
+            if (profile != null) {
+                for (ControlElement element : profile.getElements()) element.handleTouchUp(id);
+            }
+            if (touchpadPointers.get(id)) {
+                touchpadView.dropStaleFinger(id, "controls saw it go");
+                touchpadPointers.delete(id);
+            }
+            lookThroughPointerState.release(id);
+        }
     }
 
     public void setOverlayOpacity(float overlayOpacity) {
@@ -1501,6 +1537,7 @@ public class InputControlsView extends View {
             if (touchscreenMode && lookThroughPointerState.isActive()) {
                 cancelTouchRouting();
             }
+            if (actionMasked != MotionEvent.ACTION_CANCEL) releaseStalePointers(event, actionMasked);
 
             switch (actionMasked) {
                 case MotionEvent.ACTION_DOWN:
@@ -1621,6 +1658,20 @@ public class InputControlsView extends View {
                     if (touchpadPointers.get(pointerId)) touchpadView.onTouchEvent(event);
                     lookThroughPointerState.release(pointerId);
                     touchpadPointers.delete(pointerId);
+                    break;
+            }
+
+            switch (actionMasked) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    activePointers.put(pointerId, true);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_POINTER_UP:
+                    activePointers.delete(pointerId);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    activePointers.clear();
                     break;
             }
 
