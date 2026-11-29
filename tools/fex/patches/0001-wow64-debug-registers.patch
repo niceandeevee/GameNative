@@ -1,8 +1,19 @@
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..0edcb2dc 100644
+index b998af8d..707457fb 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -149,6 +149,260 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
+@@ -51,7 +51,10 @@ $end_info$
+ #include "BTInterface.h"
+ #include "Windows/Common/SHMStats.h"
+ 
++#include <algorithm>
++#include <cctype>
+ #include <cstdint>
++#include <string_view>
+ #include <type_traits>
+ #include <atomic>
+ #include <mutex>
+@@ -149,6 +152,301 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
  
  decltype(__wine_unix_call_dispatcher) WineUnixCall;
  
@@ -28,6 +39,47 @@ index b998af8d..0edcb2dc 100644
 +  }
 +  const auto Message = fextl::fmt::format("gn-dbg {:X}: {}\n", GetCurrentThreadId(), fextl::fmt::format(Format, std::forward<Args>(args)...));
 +  WineDbgOutput(Message.c_str());
++}
++
++// Block tracing: for the programs below, every newly compiled block's guest address and first bytes are logged,
++// so a program that stalls in a busy loop shows the loop as the last blocks it compiled.
++std::atomic<uint32_t> TraceBlocksLeft {0};
++std::atomic<uint32_t> TraceSyscallsLeft {0};
++
++bool TakeTraceSlot(std::atomic<uint32_t>& Counter) {
++  uint32_t Left = Counter.load(std::memory_order_relaxed);
++  while (Left && !Counter.compare_exchange_weak(Left, Left - 1, std::memory_order_relaxed)) {
++  }
++  return Left != 0;
++}
++
++void InitTrace(std::string_view ExeName) {
++  static constexpr std::string_view Traced[] = {"plutonium-bootstrapper-win32.exe", "vibecheck.exe"};
++  for (auto Name : Traced) {
++    if (ExeName.size() == Name.size() &&
++        std::equal(ExeName.begin(), ExeName.end(), Name.begin(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; })) {
++      TraceBlocksLeft.store(20000, std::memory_order_relaxed);
++      TraceSyscallsLeft.store(20000, std::memory_order_relaxed);
++      Log("tracing compiled blocks of {}", ExeName);
++      return;
++    }
++  }
++}
++
++void TraceBlock(uint64_t Address) {
++  if (!TakeTraceSlot(TraceBlocksLeft)) {
++    return;
++  }
++  // Stay within the page: the decoder reads it next anyway, the one after may not be mapped.
++  const size_t Count = std::min<size_t>(32, 0x1000 - (Address & 0xFFF));
++  char Hex[32 * 2 + 1] {};
++  const auto* Bytes = reinterpret_cast<const uint8_t*>(Address);
++  static constexpr char Digits[] = "0123456789abcdef";
++  for (size_t i = 0; i < Count; ++i) {
++    Hex[i * 2] = Digits[Bytes[i] >> 4];
++    Hex[i * 2 + 1] = Digits[Bytes[i] & 0xF];
++  }
++  Log("block {:X}: {}", Address, Hex);
 +}
 +
 +struct ThreadDebugState {
@@ -263,7 +315,7 @@ index b998af8d..0edcb2dc 100644
  std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
    THREAD_BASIC_INFORMATION Info;
    const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
-@@ -247,6 +501,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -247,6 +545,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
    State.AbridgedFTW = XSave->TagWord;
  
@@ -279,7 +331,7 @@ index b998af8d..0edcb2dc 100644
    // If any of the debug register state changed then we need to invalidate.
    const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
    const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
-@@ -302,6 +565,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -302,6 +609,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.Dr[3] = Context->Dr3;
    State.Dr6 = Context->Dr6;
    State.Dr7 = Context->Dr7;
@@ -305,7 +357,7 @@ index b998af8d..0edcb2dc 100644
  }
  
  void StoreWowContextFromState(WOW64_CONTEXT* Context) {
-@@ -358,6 +640,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -358,6 +684,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Dr3 = State.Dr[3];
    Context->Dr6 = State.Dr6;
    Context->Dr7 = State.Dr7;
@@ -318,7 +370,7 @@ index b998af8d..0edcb2dc 100644
  }
  
  void FlushThreadStateContext() {
-@@ -503,7 +791,9 @@ public:
+@@ -503,7 +835,9 @@ public:
  
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
@@ -328,17 +380,56 @@ index b998af8d..0edcb2dc 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
-@@ -515,7 +805,9 @@ public:
+@@ -515,7 +849,12 @@ public:
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
        Wow64ProcessPendingCrossProcessItems();
++      if (DebugRegs::TraceSyscallsLeft.load(std::memory_order_relaxed) && DebugRegs::TakeTraceSlot(DebugRegs::TraceSyscallsLeft)) {
++        DebugRegs::Log("syscall {:X} from {:X}", EntryRAX, ReturnRIP);
++      }
 +      DebugRegs::BeforeSyscall();
        ReturnRAX = static_cast<uint64_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
 +      DebugRegs::AfterSyscall();
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      }
-@@ -719,6 +1011,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -531,6 +870,10 @@ public:
+   }
+ 
+   std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
++    // Called once per newly compiled block.
++    if (DebugRegs::TraceBlocksLeft.load(std::memory_order_relaxed)) {
++      DebugRegs::TraceBlock(Address);
++    }
+     return ImageTracker->LookupExecutableFileSection(Address);
+   }
+ 
+@@ -567,6 +910,8 @@ void BTCpuProcessInit() {
+   FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
+   FEXCore::Config::ReloadMetaLayer();
+   FEX::Windows::Logging::Init();
++  DebugRegs::Log("process {}", ExecutableName);
++  DebugRegs::InitTrace(ExecutableName);
+ 
+   FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
+   FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
+@@ -676,6 +1021,7 @@ void BTCpuThreadInit() {
+ 
+   auto ThreadTID = GetCurrentThreadId();
+   Threads.emplace(ThreadTID, Thread);
++  DebugRegs::Log("thread init");
+   if (StatAllocHandler) {
+     Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
+   }
+@@ -694,6 +1040,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+   }
+ 
+   LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
++  DebugRegs::Log("thread term {:X}", reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread));
+   const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
+   bool Self = ThreadTID == GetCurrentThreadId();
+   if (!Self) {
+@@ -719,6 +1066,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -346,7 +437,11 @@ index b998af8d..0edcb2dc 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -788,6 +1081,187 @@ NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
+@@ -785,9 +1133,191 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+ }
+ 
+ NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
++  DebugRegs::Log("suspend local thread {:X}", GetThreadId(Thread));
    return NtSuspendThread(Thread, Count);
  }
  
@@ -534,7 +629,7 @@ index b998af8d..0edcb2dc 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1285,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1341,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -545,7 +640,7 @@ index b998af8d..0edcb2dc 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -862,9 +1340,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -862,9 +1396,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    BOOL FirstChance = TRUE;
    EXCEPTION_RECORD GuestException =
      FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);

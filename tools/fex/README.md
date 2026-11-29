@@ -22,6 +22,11 @@ Patches:
     every page watched, every resume-flag step and data breakpoint hit, and every breakpoint or single-step
     exception raised.
 
+  - Tracing for `plutonium-bootstrapper-win32.exe` and `VibeCheck.exe`: the first 20000 newly compiled blocks
+    (guest address and first 32 bytes) and the first 20000 syscalls (number and return address) are logged, plus
+    every process start, emulated thread start/exit and local thread suspension, so a stall shows the loop it is
+    in as the last blocks compiled.
+
   Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
   step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't
   caught; I/O breakpoints (R/W 10) and general detect (GD) are not emulated.
