@@ -24,8 +24,12 @@ Patches:
 
   - Tracing for `plutonium-bootstrapper-win32.exe` and `VibeCheck.exe`: the first 20000 newly compiled blocks
     (guest address and first 32 bytes) and the first 20000 syscalls (number and return address) are logged, plus
-    every process start, emulated thread start/exit and local thread suspension, so a stall shows the loop it is
-    in as the last blocks compiled.
+    each of their emulated thread starts/exits and local thread suspensions, so a stall shows the loop it is in as
+    the last blocks compiled. Other programs get none of these lines.
+
+  Rules for changes here: FEX's kernel32 and CRT shims leave some functions UNIMPLEMENTED (calling one terminates
+  the process, e.g. GetThreadId) or missing (tolower would import the 64-bit C runtime); check a patched object's
+  undefined symbols against upstream's (`llvm-nm --undefined-only`) and add none beyond ntdll calls.
 
   Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
   step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't
