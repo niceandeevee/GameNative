@@ -30,7 +30,7 @@ Patches:
     exception raised.
 
   - Tracing for `plutonium-bootstrapper-win32.exe` and `VibeCheck.exe`: every exception raised (registers, code
-    around eip, top of stack), the first 60000 newly compiled blocks (each address twice, then every 500th
+    around eip, top of stack, EBP-chain call stack), the first 60000 newly compiled blocks (each address twice, then every 500th
     recompile)
     (guest address and first 32 bytes) and the first 20000 syscalls (number and return address) are logged, plus
     each of their emulated thread starts/exits and local thread suspensions, so a stall shows the loop it is in as
