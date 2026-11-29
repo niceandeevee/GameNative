@@ -7,7 +7,13 @@ support for the gn series' code-map capture, which upstream FEX lacks, so code c
 
 Patches:
 
-- `0001-wow64-debug-registers.patch` (32-bit programs, WoW64). Upstream FEX 2611 implements only instruction
+- `0001-wow64-debug-registers.patch` (32-bit programs, WoW64).
+  - **Self-suspend fix (the Plutonium hang):** this Proton build's wow64 asks the CPU backend to suspend a local
+    thread while reading its context, the calling thread included. Upstream `BTCpuSuspendLocalThread` is a plain
+    `NtSuspendThread`, so `GetThreadContext(GetCurrentThread())` suspended the caller forever. Plutonium's
+    bootstrapper does exactly that in its anti-tamper checks and froze on every FEX version. The caller is now
+    only suspended for an explicit `NtSuspendThread` syscall (its number is read from the 32-bit ntdll stub);
+    otherwise the call succeeds without suspending, as on Windows. Upstream FEX 2611 implements only instruction
   breakpoints; this adds the rest of the x86 debug register behaviour programs rely on:
   - Data breakpoints (Dr7 R/W 01 write, 11 read/write), emulated with page protection. The watched page is made
     read-only (write watch) or no-access (read/write watch; reads can't be trapped on executable pages). A guest
