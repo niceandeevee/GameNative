@@ -430,7 +430,7 @@ object FexCodeCaches {
                         builtins++
                         continue
                     }
-                    if (isGameNativeHelper(path)) continue
+                    if (isUncachedImage(path)) continue
                     val image = images.getOrPut(fileId) { SessionImage(record, path, info.bitness) }
                     for (i in 0 until offsets.size) image.offsets.add(offsets.values[i])
                 }
@@ -486,26 +486,39 @@ object FexCodeCaches {
     private fun isGameNativeHelper(path: String): Boolean =
         !isWineBuiltin(path) && imageName(path).lowercase(Locale.ROOT) in GAMENATIVE_HELPER_DLLS
 
-    /** Deletes the maps and caches of GameNative's helper DLLs left from earlier builds. Returns whether [state] changed. */
+    /** Programs with their own FEX app config run with code caching off, so a cache built for them is never loaded. */
+    private fun isUncachedImage(path: String): Boolean =
+        isGameNativeHelper(path) || (!isWineBuiltin(path) && FEXCoreManager.hasOwnAppConfig(imageName(path)))
+
+    /**
+     * Deletes the maps and caches of GameNative's helper DLLs and of programs with their own FEX app config,
+     * left from earlier builds. Returns whether [state] changed.
+     */
     private fun dropHelperImages(container: Container, state: JSONObject): Boolean {
         var changed = false
         val entries = imagesOf(state)
         for (key in entries.keys().asSequence().toList()) {
             val entry = entries.getJSONObject(key)
-            if (!isGameNativeHelper(entry.optString("path"))) continue
+            if (!isUncachedImage(entry.optString("path"))) continue
             File(mapsDir(container), "$key.bin").delete()
             entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it).delete() }
             entries.remove(key)
             changed = true
-            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): GameNative helper DLLs are not cached")
+            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): not cached")
         }
         cacheDir(container).listFiles().orEmpty().filter { f ->
-            GAMENATIVE_HELPER_DLLS.any { f.name.lowercase(Locale.ROOT).startsWith("$it-") }
+            GAMENATIVE_HELPER_DLLS.any { f.name.lowercase(Locale.ROOT).startsWith("$it-") } ||
+                cachedImageName(f.name)?.let { FEXCoreManager.hasOwnAppConfig(it) } == true
         }.forEach { f ->
-            if (f.delete()) Timber.tag(TAG).i("Deleted code cache ${f.name}: GameNative helper DLLs are not cached")
+            if (f.delete()) Timber.tag(TAG).i("Deleted code cache ${f.name}: not cached")
         }
         return changed
     }
+
+    private val CACHE_FILE_NAME = Regex("^(.+)-[0-9a-f]{16}-[0-9a-f]{16}$")
+
+    /** The image name in a code cache file name ("<image>-<file id>-<config hash>"), or null. */
+    private fun cachedImageName(fileName: String): String? = CACHE_FILE_NAME.matchEntire(fileName)?.groupValues?.get(1)
 
     private fun imageName(path: String): String = path.substringAfterLast('\\').substringAfterLast('/')
 
