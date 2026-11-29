@@ -85,6 +85,23 @@ public abstract class WineUtils {
             FileUtils.symlink(systemFonts.getAbsolutePath(), dosdevicesPath + "/y:");
         }
 
+        // X: = Wine's own fonts (Tahoma, Marlett, Symbol, Wingdings), loaded from its data directory. For
+        // Proton builds that lives in imagefs_shared, outside Z:, so they had the same unix-path problem,
+        // and Tahoma is a common fallback for text WPF lays out.
+        File wineFonts = null;
+        for (String wineDir : new String[] {
+                ImageFs.find(context).getWinePath(),
+                new File(imagefsRoot, "opt/" + container.getWineVersion()).getPath()}) {
+            if (wineDir == null) continue;
+            File candidate = new File(wineDir, "share/wine/fonts");
+            if (candidate.isDirectory()) { wineFonts = candidate; break; }
+        }
+        if (wineFonts != null && !currentDrives.toUpperCase(Locale.ENGLISH).contains("X:")) {
+            FileUtils.symlink(wineFonts.getCanonicalPath(), dosdevicesPath + "/x:");
+        }
+
+        logUnixPathFonts(container);
+
         // Create Steam symlink if we found the game directory
         if (gameDirectoryPath != null) {
             // Extract game name from path like "/data/data/app.gamenative/Steam/steamapps/common/GameName"
@@ -444,6 +461,29 @@ public abstract class WineUtils {
                 int value = onlyEssential ? 4 : Character.getNumericValue(service.charAt(service.length()-1));
                 registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\"+name, "Start", value);
             }
+        }
+    }
+
+    /**
+     * Logs registry font entries Wine wrote with a unix path (no drive covered the file) in the last session.
+     * WPF can't load those (UriFormatException in CombineUriWithFaceIndex), so any left after the X:/Y: drives
+     * name the folder that still needs one.
+     */
+    private static void logUnixPathFonts(Container container) {
+        File systemReg = new File(container.getRootDir(), ".wine/system.reg");
+        if (!systemReg.isFile()) return;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(systemReg))) {
+            String line;
+            int found = 0;
+            while ((line = reader.readLine()) != null && found < 20) {
+                String lower = line.toLowerCase(Locale.ENGLISH);
+                if (lower.contains("unix") && (lower.contains(".ttf") || lower.contains(".otf") || lower.contains(".ttc"))) {
+                    Timber.w("Font registered with a unix path (WPF can't load it): %s", line);
+                    found++;
+                }
+            }
+        } catch (IOException e) {
+            Timber.w(e, "Could not scan system.reg for unix-path fonts");
         }
     }
 
