@@ -1430,6 +1430,12 @@ object PrefManager {
         get() = getPref(FEX_CODE_CACHE_ENABLED, true)
         set(value) { setPref(FEX_CODE_CACHE_ENABLED, value) }
 
+    // Whether the app has asked once for All files access (MainActivity), so it doesn't ask on every start.
+    private val ALL_FILES_ACCESS_PROMPTED = booleanPreferencesKey("all_files_access_prompted")
+    var allFilesAccessPrompted: Boolean
+        get() = getPref(ALL_FILES_ACCESS_PROMPTED, false)
+        set(value) { setPref(ALL_FILES_ACCESS_PROMPTED, value) }
+
     private val NEXUS_LAST_PLACEMENT_JSON = stringPreferencesKey("nexus_last_placement_json")
     var nexusLastPlacementJson: String
         get() = getPref(NEXUS_LAST_PLACEMENT_JSON, "{}")
