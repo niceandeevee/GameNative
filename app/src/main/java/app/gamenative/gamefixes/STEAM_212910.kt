@@ -47,5 +47,6 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
         // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
         DotNet32BitFix(listOf("plutonium.exe")),
+        WpfSoftwareRenderingFix(),
     ),
 )
