@@ -75,6 +75,27 @@ public final class FEXCoreManager {
         "    \"EnableCodeCachingWIP\": \"0\"\n" +
         "  }\n}\n";
 
+    /**
+     * Plutonium's own native programs: the bootstrapper the game runs inside (32-bit) and VibeCheck.exe
+     * (64-bit). Both are packed, multi-threaded anti-tamper code. On the EXTREME preset (TSO off) the
+     * bootstrapper (Black Ops II Zombies) stalled before loading any game DLL, at one frame a second, until it
+     * was closed. They get x86 memory ordering and no code cache. Multiblock and the reduced x87 precision
+     * stay on because the game itself runs in the bootstrapper and runs with them under Steam.
+     */
+    private static final String[] PROTECTED_APP_CONFIG_EXE_NAMES = {
+        "plutonium-bootstrapper-win32.exe",
+        "VibeCheck.exe",
+    };
+
+    private static final String PROTECTED_APP_CONFIG_CONTENT =
+        "{\n  \"Config\": {\n" +
+        "    \"TSOEnabled\": \"1\",\n" +
+        "    \"VectorTSOEnabled\": \"0\",\n" +
+        "    \"MemcpySetTSOEnabled\": \"1\",\n" +
+        "    \"HalfBarrierTSOEnabled\": \"1\",\n" +
+        "    \"EnableCodeCachingWIP\": \"0\"\n" +
+        "  }\n}\n";
+
     private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
 
     FEXCoreManager() {
@@ -144,6 +165,9 @@ public final class FEXCoreManager {
             for (String exeName : MONO_APP_CONFIG_EXE_NAMES) {
                 FileUtils.writeString(new File(appConfigDir, exeName + ".json"), MONO_APP_CONFIG_CONTENT);
             }
+            for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), PROTECTED_APP_CONFIG_CONTENT);
+            }
 
             return baseDir;
         } catch (Exception e) {
@@ -165,7 +189,23 @@ public final class FEXCoreManager {
                 return exeName;
             }
         }
+        for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
+            if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
+                return exeName;
+            }
+        }
         return null;
+    }
+
+    /** Whether an image file name (no directory) runs with its own FEX app config, which turns code caching off. */
+    public static boolean hasOwnAppConfig(String fileName) {
+        if (fileName == null) return false;
+        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES}) {
+            for (String exeName : names) {
+                if (exeName.equalsIgnoreCase(fileName)) return true;
+            }
+        }
+        return false;
     }
 
     /**
