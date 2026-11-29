@@ -57,6 +57,8 @@ public final class FEXCoreManager {
      */
     private static final String[] MONO_APP_CONFIG_EXE_NAMES = {
         "plutonium.exe",
+        // The launcher plutonium.exe installs and starts; harmless if it turns out to be native code.
+        "plutonium-launcher-win32.exe",
     };
 
     private static final String MONO_APP_CONFIG_CONTENT =

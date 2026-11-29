@@ -20,7 +20,11 @@ import timber.log.Timber
  * Checks each named file in the game folder and in the phone's Download folder (drive D:), on every
  * launch, so a copy a launcher re-downloads is patched again.
  */
-class DotNet32BitFix(private val fileNames: List<String>) : GameFix {
+class DotNet32BitFix(
+    private val fileNames: List<String>,
+    /** Folders under the container's Wine prefix whose .exe files are all checked (native ones are left alone). */
+    private val prefixDirs: List<String> = emptyList(),
+) : GameFix {
     override fun apply(
         context: Context,
         gameId: String,
@@ -32,8 +36,12 @@ class DotNet32BitFix(private val fileNames: List<String>) : GameFix {
             File(installPath),
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
         )
-        for (dir in dirs) for (name in fileNames) {
-            val file = File(dir, name)
+        val files = dirs.flatMap { dir -> fileNames.map { File(dir, it) } } +
+            prefixDirs.flatMap { rel ->
+                File(container.rootDir, ".wine/$rel").listFiles { f -> f.isFile && f.name.endsWith(".exe", ignoreCase = true) }
+                    .orEmpty().toList()
+            }
+        for (file in files) {
             if (!file.isFile) continue
             runCatching { if (force32Bit(file)) Timber.tag("GameFixes").i("Marked ${file.path} 32-bit only (.NET) for game $gameId") }
                 .onFailure { Timber.tag("GameFixes").w(it, "Could not mark ${file.path} 32-bit only") }
