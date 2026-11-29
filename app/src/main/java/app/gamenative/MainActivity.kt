@@ -202,11 +202,9 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
         if (android.os.Environment.isExternalStorageManager() || PrefManager.allFilesAccessPrompted) return
         PrefManager.allFilesAccessPrompted = true
-        android.widget.Toast.makeText(
-            this,
+        app.gamenative.ui.util.SnackbarManager.show(
             "Allow All files access so games can see your Download folder (drive D:)",
-            android.widget.Toast.LENGTH_LONG,
-        ).show()
+        )
         app.gamenative.utils.CustomGameScanner.requestManageExternalStoragePermission(this)
     }
 
