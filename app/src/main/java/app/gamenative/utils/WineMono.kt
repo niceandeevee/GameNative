@@ -41,6 +41,29 @@ object WineMono {
         }
     }
 
+    /**
+     * Lets 64-bit .NET programs start. Wine runs an AnyCPU .NET exe as a 64-bit process, and on this
+     * ARM64EC Wine its mscoree.dll is ARM code, so it looks for bin\libmono-2.0-arm64.dll, which Wine
+     * Mono does not ship (only x86 and x86_64): "err:mscoree:load_mono Could not load Mono into this
+     * process" and the program never starts (Plutonium's plutonium.exe for Black Ops II). An ARM64EC
+     * process loads x86_64 DLLs under emulation, so the x86_64 runtime is provided under the ARM name.
+     */
+    fun ensureArm64Runtime(container: Container, imageFs: ImageFs) {
+        val prefixes = buildList {
+            if (container.isOverlay) add(File(container.basePrefix))
+            add(File(imageFs.wineprefix))
+        }
+        for (prefix in prefixes) {
+            val bin = File(prefix, "$MONO_DIR/mono-2.0/bin")
+            val x64 = File(bin, "libmono-2.0-x86_64.dll")
+            val arm64 = File(bin, "libmono-2.0-arm64.dll")
+            if (!x64.isFile || (arm64.isFile && arm64.length() == x64.length())) continue
+            runCatching { x64.copyTo(arm64, overwrite = true) }
+                .onSuccess { Timber.i("Mono: provided ${arm64.path} from the x86_64 runtime") }
+                .onFailure { Timber.w(it, "Mono: could not provide ${arm64.path}") }
+        }
+    }
+
     private fun dropDuplicates(upperDir: File, baseDir: File): Int {
         var removed = 0
         upperDir.walkBottomUp().forEach { file ->
