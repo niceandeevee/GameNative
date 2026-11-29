@@ -53,7 +53,7 @@ class WineUtilsTest {
         mockkStatic(ImageFs::class)
         every { ImageFs.find(context) } returns imageFs
         every { imageFs.rootDir } returns nonCanonicalRoot
-        every { imageFs.winePath } returns File(rootDir, "wine").path
+        every { imageFs.getWinePath() } returns File(rootDir, "wine").path
 
         mockkStatic(FileUtils::class)
         every { FileUtils.symlink(any<String>(), any<String>()) } just runs
