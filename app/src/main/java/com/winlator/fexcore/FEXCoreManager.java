@@ -49,6 +49,28 @@ public final class FEXCoreManager {
 
     static final String APP_CONFIG_CONTENT = appConfigContent();
 
+    /**
+     * .NET programs run by Wine Mono. Mono's JIT writes code on one thread that others then run, which
+     * needs x86 memory ordering (TSO) and FEX's Mono handling; the fast presets turn TSO off. Plutonium's
+     * plutonium.exe (Black Ops II) crashed in a thread-pool thread jumping to JIT memory that wasn't
+     * written yet ("page fault on execute access to 00D86490") on the EXTREME preset.
+     */
+    private static final String[] MONO_APP_CONFIG_EXE_NAMES = {
+        "plutonium.exe",
+    };
+
+    private static final String MONO_APP_CONFIG_CONTENT =
+        "{\n  \"Config\": {\n" +
+        "    \"Multiblock\": \"0\",\n" +
+        "    \"X87ReducedPrecision\": \"0\",\n" +
+        "    \"TSOEnabled\": \"1\",\n" +
+        "    \"VectorTSOEnabled\": \"1\",\n" +
+        "    \"MemcpySetTSOEnabled\": \"1\",\n" +
+        "    \"HalfBarrierTSOEnabled\": \"1\",\n" +
+        "    \"MonoHacks\": \"1\",\n" +
+        "    \"EnableCodeCachingWIP\": \"0\"\n" +
+        "  }\n}\n";
+
     private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
 
     FEXCoreManager() {
@@ -115,6 +137,9 @@ public final class FEXCoreManager {
                 File appConfigFile = new File(appConfigDir, exeName + ".json");
                 FileUtils.writeString(appConfigFile, APP_CONFIG_CONTENT);
             }
+            for (String exeName : MONO_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), MONO_APP_CONFIG_CONTENT);
+            }
 
             return baseDir;
         } catch (Exception e) {
@@ -127,6 +152,11 @@ public final class FEXCoreManager {
         if (commandLine == null || commandLine.isEmpty()) return null;
         String lowerCommand = commandLine.toLowerCase(Locale.ENGLISH);
         for (String exeName : APP_CONFIG_EXE_NAMES) {
+            if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
+                return exeName;
+            }
+        }
+        for (String exeName : MONO_APP_CONFIG_EXE_NAMES) {
             if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
                 return exeName;
             }
