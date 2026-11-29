@@ -7,7 +7,21 @@ support for the gn series' code-map capture, which upstream FEX lacks, so code c
 
 Patches:
 
-- `0001-wow64-log-debug-register-use.patch`: logs every change of the x86 debug registers (Dr0-Dr3, Dr7) or the trap
-  flag that a 32-bit program makes through its thread context, and every breakpoint or single-step exception FEX
-  raises. Lines start with `gn-dbg:` in the Wine log (Wine debug logging on). Upstream FEX 2611 only implements
-  instruction breakpoints; this shows which kind a program such as Plutonium's bootstrapper actually uses.
+- `0001-wow64-debug-registers.patch` (32-bit programs, WoW64). Upstream FEX 2611 implements only instruction
+  breakpoints; this adds the rest of the x86 debug register behaviour programs rely on:
+  - Data breakpoints (Dr7 R/W 01 write, 11 read/write), emulated with page protection. The watched page is made
+    read-only (write watch) or no-access (read/write watch; reads can't be trapped on executable pages). A guest
+    access from JIT code is re-run as one single-stepped instruction with the page's real protection, the page is
+    trapped again, and if the access touched the watched range `EXCEPTION_SINGLE_STEP` is raised after the
+    instruction with the breakpoint's bit in Dr6, as on hardware. Traps are lifted for every syscall and unix call,
+    since hardware breakpoints never fire for kernel accesses.
+  - The resume flag (EFLAGS.RF): continuing from an instruction breakpoint with RF set runs that instruction once
+    without the breakpoint instead of re-raising it forever.
+  - Dr6 reports the breakpoint that fired (and BS when the guest's own trap flag was set too).
+  - Logging: `gn-dbg:` lines in the Wine log (Wine debug logging on) for every debug register or trap flag change,
+    every page watched, every resume-flag step and data breakpoint hit, and every breakpoint or single-step
+    exception raised.
+
+  Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
+  step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't
+  caught; I/O breakpoints (R/W 10) and general detect (GD) are not emulated.

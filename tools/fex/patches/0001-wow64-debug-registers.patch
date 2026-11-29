@@ -1,0 +1,551 @@
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index b998af8d..0a4cd7f2 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -149,6 +149,247 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
+ 
+ decltype(__wine_unix_call_dispatcher) WineUnixCall;
+ 
++// GameNative: x86 debug register support beyond upstream's instruction breakpoints.
++// - Data breakpoints (Dr7 R/W = 01 write, 11 read/write) are emulated with page protection: the watched page is
++//   made read-only (write) or no-access (read/write, non-executable pages only). A guest access to it from JIT code
++//   is re-run as one single-stepped instruction with the page's real protection, then the page is protected again
++//   and, if the access touched the watched range, EXCEPTION_SINGLE_STEP is raised after the instruction with the
++//   breakpoint's bit set in Dr6, as on hardware.
++// - The resume flag (EFLAGS.RF), which a handler sets to continue past an instruction breakpoint, suppresses that
++//   breakpoint for one single-stepped instruction instead of re-raising it forever.
++// - Guest memory is unprotected around every syscall and unix call, as hardware breakpoints never fire for kernel
++//   accesses.
++namespace DebugRegs {
++struct ThreadDebugState {
++  uint64_t Dr[4] {};
++  uint64_t Dr7 {};
++  // An internal single step is in progress for this thread.
++  bool Stepping {};
++  // The guest itself had TF set when the internal step started.
++  bool GuestTF {};
++  // Instruction breakpoint enable bits taken out of the thread's Dr7 for one instruction (resume flag).
++  uint64_t SuppressedDr7 {};
++  // Dr6 bits of the data breakpoints the stepped instruction touched.
++  uint64_t PendingDr6 {};
++  // Page whose protection is lifted for the stepped instruction.
++  uint64_t StepPage {};
++};
++
++struct WatchedPage {
++  bool NoAccess {};
++  bool Applied {};
++  ULONG SavedProt {};
++};
++
++// Guards ThreadStates and Pages; never held while taking ThreadCreationMutex.
++std::mutex Mutex;
++std::unordered_map<DWORD, ThreadDebugState> ThreadStates;
++std::unordered_map<uint64_t, WatchedPage> Pages;
++std::atomic<size_t> WatchedPageCount {0};
++// ThreadStates.size(), readable without the lock: lets threads that never touch debug registers skip it.
++std::atomic<size_t> TrackedThreads {0};
++std::atomic<bool> AnyStepping {false};
++
++constexpr uint64_t PageSize = 0x1000;
++constexpr uint32_t RFLAG_RF = 1U << FEXCore::X86State::RFLAG_RF_LOC;
++constexpr uint32_t RFLAG_TF = 1U << FEXCore::X86State::RFLAG_TF_RAW_LOC;
++
++bool IsEnabled(unsigned Index, uint64_t Dr7) {
++  return (Dr7 >> (2 * Index)) & 0b11;
++}
++
++uint64_t AccessType(unsigned Index, uint64_t Dr7) {
++  return (Dr7 >> (16 + 4 * Index)) & 0b11;
++}
++
++bool IsDataBreakpoint(unsigned Index, uint64_t Dr7) {
++  const auto Type = AccessType(Index, Dr7);
++  return IsEnabled(Index, Dr7) && (Type == 0b01 || Type == 0b11);
++}
++
++uint64_t BreakpointLength(unsigned Index, uint64_t Dr7) {
++  return FEXCore::Core::CPUState::BreakpointSize(Index, Dr7);
++}
++
++// Breakpoint ranges are aligned down to their length, as on hardware.
++uint64_t BreakpointBase(uint64_t Address, uint64_t Length) {
++  return Address & ~(Length - 1);
++}
++
++bool IsExecutableProt(ULONG Prot) {
++  switch (Prot & 0xFF) {
++  case PAGE_EXECUTE:
++  case PAGE_EXECUTE_READ:
++  case PAGE_EXECUTE_READWRITE:
++  case PAGE_EXECUTE_WRITECOPY: return true;
++  default: return false;
++  }
++}
++
++// The protection that traps the watched accesses, or Prot itself when there is nothing to take away.
++ULONG TrapProt(ULONG Prot, bool NoAccess) {
++  const ULONG Modifiers = Prot & ~0xFFU;
++  switch (Prot & 0xFF) {
++  case PAGE_READWRITE:
++  case PAGE_WRITECOPY: return NoAccess ? PAGE_NOACCESS : (PAGE_READONLY | Modifiers);
++  case PAGE_READONLY: return NoAccess ? PAGE_NOACCESS : Prot;
++  case PAGE_EXECUTE_READWRITE:
++  case PAGE_EXECUTE_WRITECOPY: return PAGE_EXECUTE_READ | Modifiers;
++  default: return Prot;
++  }
++}
++
++// Mutex must be held.
++void ProtectPage(uint64_t Page, WatchedPage& Watch) {
++  if (Watch.Applied) {
++    return;
++  }
++  MEMORY_BASIC_INFORMATION Info;
++  if (NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(Page), MemoryBasicInformation, &Info, sizeof(Info), nullptr) ||
++      Info.State != MEM_COMMIT) {
++    return;
++  }
++  // Reads can't be trapped on an executable page: FEX decodes guest code from it.
++  const bool NoAccess = Watch.NoAccess && !IsExecutableProt(Info.Protect);
++  const ULONG NewProt = TrapProt(Info.Protect, NoAccess);
++  if (NewProt == Info.Protect) {
++    return;
++  }
++  void* Address = reinterpret_cast<void*>(Page);
++  SIZE_T Size = PageSize;
++  ULONG OldProt;
++  if (!NtProtectVirtualMemory(NtCurrentProcess(), &Address, &Size, NewProt, &OldProt)) {
++    Watch.SavedProt = OldProt;
++    Watch.Applied = true;
++  }
++}
++
++// Mutex must be held.
++void UnprotectPage(uint64_t Page, WatchedPage& Watch) {
++  if (!Watch.Applied) {
++    return;
++  }
++  void* Address = reinterpret_cast<void*>(Page);
++  SIZE_T Size = PageSize;
++  ULONG OldProt;
++  NtProtectVirtualMemory(NtCurrentProcess(), &Address, &Size, Watch.SavedProt, &OldProt);
++  Watch.Applied = false;
++}
++
++// Rebuilds the watched page set from every thread's data breakpoints. Mutex must be held.
++void UpdateWatchedPagesLocked() {
++  std::unordered_map<uint64_t, bool> Wanted; // page -> no-access (a read/write watch covers it)
++  for (const auto& [TID, State] : ThreadStates) {
++    for (unsigned i = 0; i < 4; ++i) {
++      if (!IsDataBreakpoint(i, State.Dr7)) {
++        continue;
++      }
++      const uint64_t Length = BreakpointLength(i, State.Dr7);
++      const uint64_t Base = BreakpointBase(State.Dr[i], Length);
++      const bool ReadWrite = AccessType(i, State.Dr7) == 0b11;
++      for (uint64_t Page = Base & ~(PageSize - 1); Page < Base + Length; Page += PageSize) {
++        Wanted[Page] |= ReadWrite;
++      }
++    }
++  }
++
++  for (auto It = Pages.begin(); It != Pages.end();) {
++    auto WantedIt = Wanted.find(It->first);
++    if (WantedIt == Wanted.end() || WantedIt->second != It->second.NoAccess) {
++      UnprotectPage(It->first, It->second);
++      It = Pages.erase(It);
++    } else {
++      ++It;
++    }
++  }
++  for (const auto& [Page, NoAccess] : Wanted) {
++    auto [It, Inserted] = Pages.try_emplace(Page);
++    if (Inserted) {
++      It->second.NoAccess = NoAccess;
++      LogMan::Msg::IFmt("gn-dbg: watching page {:X} for {}", Page, NoAccess ? "reads and writes" : "writes");
++    }
++    ProtectPage(Page, It->second);
++  }
++  WatchedPageCount.store(Pages.size(), std::memory_order_relaxed);
++}
++
++// Records the current thread's debug registers after a context load.
++void UpdateThread(const FEXCore::Core::CPUState& State) {
++  // Called on every context load (after every syscall): stay lock-free for the usual case of no debug registers.
++  if (!State.Dr7 && !TrackedThreads.load(std::memory_order_relaxed)) {
++    return;
++  }
++  std::scoped_lock Lock(Mutex);
++  auto ThreadIt = ThreadStates.find(GetCurrentThreadId());
++  if (ThreadIt == ThreadStates.end()) {
++    if (!State.Dr7) {
++      return;
++    }
++    ThreadIt = ThreadStates.try_emplace(GetCurrentThreadId()).first;
++    TrackedThreads.store(ThreadStates.size(), std::memory_order_relaxed);
++  }
++  auto& Thread = ThreadIt->second;
++  bool DataChanged = false;
++  for (unsigned i = 0; i < 4; ++i) {
++    const bool WasData = IsDataBreakpoint(i, Thread.Dr7);
++    const bool IsData = IsDataBreakpoint(i, State.Dr7);
++    DataChanged |= WasData != IsData || ((WasData || IsData) && (Thread.Dr[i] != State.Dr[i] || AccessType(i, Thread.Dr7) != AccessType(i, State.Dr7) ||
++                                                                 BreakpointLength(i, Thread.Dr7) != BreakpointLength(i, State.Dr7)));
++    Thread.Dr[i] = State.Dr[i];
++  }
++  Thread.Dr7 = State.Dr7;
++  if (!State.Dr7 && !Thread.Stepping) {
++    ThreadStates.erase(ThreadIt);
++    TrackedThreads.store(ThreadStates.size(), std::memory_order_relaxed);
++  }
++  if (DataChanged) {
++    UpdateWatchedPagesLocked();
++  }
++}
++
++void ForgetThread(DWORD TID) {
++  if (!TrackedThreads.load(std::memory_order_relaxed)) {
++    return;
++  }
++  // The exiting thread may have been suspended while holding Mutex; skip the cleanup rather than deadlock.
++  std::unique_lock Lock(Mutex, std::try_to_lock);
++  if (Lock.owns_lock() && ThreadStates.erase(TID)) {
++    TrackedThreads.store(ThreadStates.size(), std::memory_order_relaxed);
++    UpdateWatchedPagesLocked();
++  }
++}
++
++// Kernel and Wine accesses never trigger hardware breakpoints: lift the traps for the length of a syscall.
++void BeforeSyscall() {
++  if (!WatchedPageCount.load(std::memory_order_relaxed)) {
++    return;
++  }
++  std::scoped_lock Lock(Mutex);
++  for (auto& [Page, Watch] : Pages) {
++    UnprotectPage(Page, Watch);
++  }
++}
++
++// Defined further down, where the JIT helpers it needs are visible.
++void StartResumeStep(FEXCore::Core::InternalThreadState* Thread, uint64_t Suppress, bool GuestTF);
++
++void AfterSyscall() {
++  if (!WatchedPageCount.load(std::memory_order_relaxed)) {
++    return;
++  }
++  std::scoped_lock Lock(Mutex);
++  for (auto& [Page, Watch] : Pages) {
++    bool SteppingOnPage = false;
++    for (const auto& [TID, State] : ThreadStates) {
++      SteppingOnPage |= State.Stepping && State.StepPage == Page;
++    }
++    if (!SteppingOnPage) {
++      ProtectPage(Page, Watch);
++    }
++  }
++}
++} // namespace DebugRegs
++
+ std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
+   THREAD_BASIC_INFORMATION Info;
+   const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
+@@ -247,6 +488,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+   State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
+   State.AbridgedFTW = XSave->TagWord;
+ 
++  // GameNative: report every debug register or trap flag change, so a guest that relies on a kind of
++  // breakpoint FEX doesn't implement (data watchpoints, ...) shows up in the Wine log.
++  if (Context->Dr0 != State.Dr[0] || Context->Dr1 != State.Dr[1] || Context->Dr2 != State.Dr[2] || Context->Dr3 != State.Dr[3] ||
++      Context->Dr7 != State.Dr7 || (Context->EFlags & (1U << FEXCore::X86State::RFLAG_TF_RAW_LOC))) {
++    LogMan::Msg::IFmt("gn-dbg: set context eip {:X} eflags {:X} Dr0 {:X} Dr1 {:X} Dr2 {:X} Dr3 {:X} Dr6 {:X} Dr7 {:X} (was Dr7 {:X})",
++                      Context->Eip, Context->EFlags, Context->Dr0, Context->Dr1, Context->Dr2, Context->Dr3, Context->Dr6, Context->Dr7,
++                      State.Dr7);
++  }
++
+   // If any of the debug register state changed then we need to invalidate.
+   const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
+   const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
+@@ -302,6 +552,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+   State.Dr[3] = Context->Dr3;
+   State.Dr6 = Context->Dr6;
+   State.Dr7 = Context->Dr7;
++
++  // GameNative: track data breakpoints, and honour the resume flag. FEX keeps RF as a plain flag bit that nothing
++  // clears, so consume it here.
++  DebugRegs::UpdateThread(State);
++  State.flags[FEXCore::X86State::RFLAG_RF_LOC] = 0;
++  if ((Context->EFlags & DebugRegs::RFLAG_RF) && State.Dr7) {
++    uint64_t Suppress {};
++    for (unsigned i = 0; i < FEXCore::Core::CPUState::NUM_DEBUG_ADDRESSES; ++i) {
++      if (FEXCore::Core::CPUState::IsInstructionBPEnabled(i, State.Dr7)) {
++        const uint64_t Length = FEXCore::Core::CPUState::BreakpointSize(i, State.Dr7);
++        if (Context->Eip >= State.Dr[i] && Context->Eip < State.Dr[i] + Length) {
++          Suppress |= 0b11ULL << (2 * i);
++        }
++      }
++    }
++    if (Suppress) {
++      DebugRegs::StartResumeStep(Thread, Suppress, Context->EFlags & DebugRegs::RFLAG_TF);
++    }
++  }
+ }
+ 
+ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -358,6 +627,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+   Context->Dr3 = State.Dr[3];
+   Context->Dr6 = State.Dr6;
+   Context->Dr7 = State.Dr7;
++  if (DebugRegs::AnyStepping.load(std::memory_order_relaxed)) {
++    std::scoped_lock Lock(DebugRegs::Mutex);
++    if (auto It = DebugRegs::ThreadStates.find(GetCurrentThreadId()); It != DebugRegs::ThreadStates.end() && It->second.Stepping) {
++      Context->Dr7 |= It->second.SuppressedDr7;
++    }
++  }
+ }
+ 
+ void FlushThreadStateContext() {
+@@ -503,7 +778,9 @@ public:
+ 
+       Context::FlushThreadStateContext();
+       Context::UnlockJITContext();
++      DebugRegs::BeforeSyscall();
+       ReturnRAX = static_cast<uint64_t>(WineUnixCall(StackArgs->Handle, StackArgs->ID, ULongToPtr(StackArgs->Args)));
++      DebugRegs::AfterSyscall();
+       Context::LockJITContext();
+       Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
+     } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
+@@ -515,7 +792,9 @@ public:
+       Context::FlushThreadStateContext();
+       Context::UnlockJITContext();
+       Wow64ProcessPendingCrossProcessItems();
++      DebugRegs::BeforeSyscall();
+       ReturnRAX = static_cast<uint64_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
++      DebugRegs::AfterSyscall();
+       Context::LockJITContext();
+       Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
+     }
+@@ -719,6 +998,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+     }
+ 
+     Threads.erase(it);
++    DebugRegs::ForgetThread(static_cast<DWORD>(ThreadTID));
+     if (StatAllocHandler) {
+       StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
+     }
+@@ -788,6 +1068,187 @@ NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
+   return NtSuspendThread(Thread, Count);
+ }
+ 
++namespace {
++namespace DebugRegs {
++// Mutex must be held.
++void RefreshAnySteppingLocked() {
++  bool Any = false;
++  for (const auto& [TID, State] : ThreadStates) {
++    Any |= State.Stepping;
++  }
++  AnyStepping.store(Any, std::memory_order_relaxed);
++}
++
++// Ends the current thread's internal step: traps its page again and gives back suppressed breakpoints.
++// Returns what the step recorded (Stepping false if none was in progress).
++ThreadDebugState EndStep(FEXCore::Core::InternalThreadState* Thread, WOW64_CONTEXT* WowContext) {
++  ThreadDebugState Done;
++  {
++    std::scoped_lock Lock(Mutex);
++    auto It = ThreadStates.find(GetCurrentThreadId());
++    if (It == ThreadStates.end() || !It->second.Stepping) {
++      return Done;
++    }
++    Done = It->second;
++    It->second.Stepping = false;
++    It->second.GuestTF = false;
++    It->second.SuppressedDr7 = 0;
++    It->second.PendingDr6 = 0;
++    It->second.StepPage = 0;
++    RefreshAnySteppingLocked();
++    if (Done.StepPage) {
++      if (auto PageIt = Pages.find(Done.StepPage); PageIt != Pages.end()) {
++        ProtectPage(PageIt->first, PageIt->second);
++      }
++    }
++  }
++
++  auto& State = Thread->CurrentFrame->State;
++  if (Done.SuppressedDr7) {
++    State.Dr7 |= Done.SuppressedDr7;
++    WowContext->Dr7 = State.Dr7;
++    // The single-stepped instruction may have been cached without its breakpoint.
++    std::scoped_lock Lock(ThreadCreationMutex);
++    for (unsigned i = 0; i < 4; ++i) {
++      if ((Done.SuppressedDr7 >> (2 * i)) & 0b11) {
++        InvalidationTracker->InvalidateAlignedInterval(State.Dr[i], 8, false);
++      }
++    }
++  }
++  return Done;
++}
++
++// Called on a context load whose EFLAGS has RF set at an enabled instruction breakpoint: run that one instruction
++// without the breakpoint, as the CPU does.
++void StartResumeStep(FEXCore::Core::InternalThreadState* Thread, uint64_t Suppress, bool GuestTF) {
++  auto& State = Thread->CurrentFrame->State;
++  {
++    std::scoped_lock Lock(Mutex);
++    auto& TS = ThreadStates[GetCurrentThreadId()];
++    TrackedThreads.store(ThreadStates.size(), std::memory_order_relaxed);
++    if (TS.Stepping) {
++      return;
++    }
++    TS.Stepping = true;
++    TS.GuestTF = GuestTF;
++    TS.SuppressedDr7 = Suppress;
++    TS.PendingDr6 = 0;
++    TS.StepPage = 0;
++    AnyStepping.store(true, std::memory_order_relaxed);
++  }
++  State.Dr7 &= ~Suppress;
++  // Execute one instruction, then trap (bit 1 clear: TF blocked for the first instruction).
++  State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 1;
++  LogMan::Msg::IFmt("gn-dbg: resume flag at eip {:X}, stepping past breakpoint (Dr7 bits {:X})", State.rip, Suppress);
++}
++
++// An access violation on a watched page. Returns true if it was handled and Context now resumes execution.
++bool HandleWatchFault(FEXCore::Core::InternalThreadState* Thread, CONTEXT* Context, const EXCEPTION_RECORD* Exception) {
++  if (!WatchedPageCount.load(std::memory_order_relaxed) || Exception->NumberParameters < 2) {
++    return false;
++  }
++  const uint64_t Access = Exception->ExceptionInformation[0];
++  const uint64_t FaultAddress = Exception->ExceptionInformation[1];
++  if (Access == EXCEPTION_EXECUTE_FAULT) {
++    return false;
++  }
++  const uint64_t Page = FaultAddress & ~(PageSize - 1);
++  const bool InGuestCode = Thread && IsAddressInJit(Context->Pc) && !IsDispatcherAddress(Context->Pc);
++
++  {
++    std::scoped_lock Lock(Mutex);
++    auto PageIt = Pages.find(Page);
++    if (PageIt == Pages.end() || !PageIt->second.Applied) {
++      // Not one of our traps: the page's own protection.
++      return false;
++    }
++    UnprotectPage(PageIt->first, PageIt->second);
++
++    auto& TS = ThreadStates[GetCurrentThreadId()];
++    TrackedThreads.store(ThreadStates.size(), std::memory_order_relaxed);
++    uint64_t Hits = 0;
++    for (unsigned i = 0; i < 4; ++i) {
++      if (!IsDataBreakpoint(i, TS.Dr7)) {
++        continue;
++      }
++      if (AccessType(i, TS.Dr7) == 0b01 && Access != EXCEPTION_WRITE_FAULT) {
++        continue;
++      }
++      const uint64_t Length = BreakpointLength(i, TS.Dr7);
++      const uint64_t Base = BreakpointBase(TS.Dr[i], Length);
++      // The fault reports where the access starts; assume a dword access for the overlap test.
++      if (FaultAddress < Base + Length && FaultAddress + 4 > Base) {
++        Hits |= 1ULL << i;
++      }
++    }
++
++    if (TS.Stepping) {
++      // A second watched page touched by the instruction being stepped: let it through as well.
++      TS.PendingDr6 |= Hits;
++      return true;
++    }
++    if (!InGuestCode) {
++      // FEX's own code touched the page (decoder, helpers); the trap is set again after the next syscall.
++      return true;
++    }
++
++    TS.Stepping = true;
++    TS.GuestTF = Thread->CurrentFrame->State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] != 0;
++    TS.SuppressedDr7 = 0;
++    TS.PendingDr6 = Hits;
++    TS.StepPage = Page;
++    AnyStepping.store(true, std::memory_order_relaxed);
++  }
++
++  // Re-run the faulting instruction on its own with the page accessible, then trap right after it.
++  Context::ReconstructThreadState(Context);
++  Thread->CurrentFrame->State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 1;
++  const auto& Config = SignalDelegator->GetConfig();
++  Context->Pc = Config.AbsoluteLoopTopAddressFillSRA;
++  Context->X1 = 1; // ENTRY_FILL_SRA_SINGLE_INST_REG: single instruction block
++  return true;
++}
++
++// A guest exception is about to be raised. Finishes an internal step if one was running. Returns true when the
++// trap belonged to the internal step alone, Context now resuming the guest without an exception.
++bool HandlePendingStep(FEXCore::Core::InternalThreadState* Thread, CONTEXT* Context, WOW64_CONTEXT* WowContext, EXCEPTION_RECORD& GuestException) {
++  if (!AnyStepping.load(std::memory_order_relaxed)) {
++    return false;
++  }
++  const auto Done = EndStep(Thread, WowContext);
++  if (!Done.Stepping) {
++    return false;
++  }
++
++  auto& State = Thread->CurrentFrame->State;
++  if (GuestException.ExceptionCode != EXCEPTION_SINGLE_STEP) {
++    // The stepped instruction raised something else (a real fault, int3, ...): deliver that one.
++    if (!Done.GuestTF) {
++      State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 0;
++      WowContext->EFlags &= ~RFLAG_TF;
++    }
++    return false;
++  }
++
++  if (!Done.PendingDr6 && !Done.GuestTF) {
++    State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 0;
++    WowContext->EFlags &= ~RFLAG_TF;
++    const auto& Config = SignalDelegator->GetConfig();
++    Context->Pc = Config.AbsoluteLoopTopAddressFillSRA;
++    Context->X1 = 0;
++    return true;
++  }
++
++  // Data breakpoint hit (and/or the guest's own single step): report it after the instruction, as hardware does.
++  const uint64_t Dr6 = Done.PendingDr6 | (Done.GuestTF ? (1ULL << 14) : 0);
++  State.Dr6 = Dr6;
++  WowContext->Dr6 = Dr6;
++  LogMan::Msg::IFmt("gn-dbg: data breakpoint hit, eip {:X} Dr6 {:X}", WowContext->Eip, Dr6);
++  return false;
++}
++} // namespace DebugRegs
++} // namespace
++
+ // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
+ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   auto* Context = Ptrs->ContextRecord;
+@@ -811,6 +1272,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+       return true;
+     }
+ 
++    if (DebugRegs::HandleWatchFault(Thread, Context, Exception)) {
++      return true;
++    }
++
+     if (Thread) {
+       std::scoped_lock Lock(ThreadCreationMutex);
+       FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
+@@ -862,9 +1327,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   BOOL FirstChance = TRUE;
+   EXCEPTION_RECORD GuestException =
+     FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
++  if (DebugRegs::HandlePendingStep(Thread, Context, WowContext, GuestException)) {
++    return true;
++  }
+   if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP) {
+     WowContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
+   }
++  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
++    LogMan::Msg::IFmt("gn-dbg: raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
++                      WowContext->Dr6, WowContext->Dr7);
++  }
+   // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint
+ 
+   Context::UnlockJITContext();
