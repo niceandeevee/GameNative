@@ -45,5 +45,7 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix("t6zm.exe", "Direct3D", mapOf("renderer" to "no3d")),
         WineAppDefaultsFix("t6zm.exe", "DllOverrides", mapOf("gameoverlayrenderer" to "", "xinput1_3" to "native,builtin")),
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
+        // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
+        DotNet32BitFix(listOf("plutonium.exe")),
     ),
 )
