@@ -100,6 +100,14 @@ public abstract class WineUtils {
             FileUtils.symlink(wineFonts.getCanonicalPath(), dosdevicesPath + "/x:");
         }
 
+        // W: = "/", a catch-all so every host file Wine hands to Windows code has a DOS path, whatever folder
+        // it is in (fonts fontconfig finds anywhere on the phone included). Wine maps a unix path through the
+        // deepest drive whose root contains it, so files under C:, Z:, A: and the rest keep those letters;
+        // only paths no other drive covers come out as W:\... instead of an unparseable unix-prefixed path.
+        if (!currentDrives.toUpperCase(Locale.ENGLISH).contains("W:")) {
+            FileUtils.symlink("/", dosdevicesPath + "/w:");
+        }
+
         logUnixPathFonts(container);
 
         // Create Steam symlink if we found the game directory
