@@ -1,5 +1,5 @@
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..9359b4a5 100644
+index b998af8d..e694c728 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -12,7 +12,17 @@ index b998af8d..9359b4a5 100644
  #include <type_traits>
  #include <atomic>
  #include <mutex>
-@@ -149,6 +151,320 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
+@@ -116,6 +118,9 @@ WOW64_CONTEXT* GetWow64Context() {
+ 
+ struct FrontendThreadData {
+   bool InLockedRWXRead {};
++  // GameNative: the guest syscall this thread is in (~0 when none) and where its 32-bit ntdll stub returns to.
++  uint32_t CurrentSyscall {~0U};
++  uint64_t CurrentSyscallReturn {};
+   CHPE_V2_CPU_AREA_INFO CpuArea {};
+ 
+   FrontendThreadData(const TLS& TLS) {
+@@ -149,6 +154,320 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
  
  decltype(__wine_unix_call_dispatcher) WineUnixCall;
  
@@ -333,7 +343,7 @@ index b998af8d..9359b4a5 100644
  std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
    THREAD_BASIC_INFORMATION Info;
    const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
-@@ -247,6 +563,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -247,6 +566,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
    State.AbridgedFTW = XSave->TagWord;
  
@@ -349,7 +359,7 @@ index b998af8d..9359b4a5 100644
    // If any of the debug register state changed then we need to invalidate.
    const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
    const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
-@@ -302,6 +627,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -302,6 +630,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.Dr[3] = Context->Dr3;
    State.Dr6 = Context->Dr6;
    State.Dr7 = Context->Dr7;
@@ -375,7 +385,7 @@ index b998af8d..9359b4a5 100644
  }
  
  void StoreWowContextFromState(WOW64_CONTEXT* Context) {
-@@ -358,6 +702,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -358,6 +705,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Dr3 = State.Dr[3];
    Context->Dr6 = State.Dr6;
    Context->Dr7 = State.Dr7;
@@ -388,7 +398,7 @@ index b998af8d..9359b4a5 100644
  }
  
  void FlushThreadStateContext() {
-@@ -503,7 +853,9 @@ public:
+@@ -503,7 +856,9 @@ public:
  
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
@@ -398,7 +408,7 @@ index b998af8d..9359b4a5 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
-@@ -515,7 +867,12 @@ public:
+@@ -515,7 +870,16 @@ public:
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
        Wow64ProcessPendingCrossProcessItems();
@@ -406,12 +416,16 @@ index b998af8d..9359b4a5 100644
 +        DebugRegs::Log("syscall {:X} from {:X}", EntryRAX, ReturnRIP);
 +      }
 +      DebugRegs::BeforeSyscall();
++      auto* FrontendData = GetFrontendThreadData(Frame->Thread);
++      FrontendData->CurrentSyscall = static_cast<uint32_t>(EntryRAX);
++      FrontendData->CurrentSyscallReturn = ReturnRIP;
        ReturnRAX = static_cast<uint64_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
++      FrontendData->CurrentSyscall = ~0U;
 +      DebugRegs::AfterSyscall();
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      }
-@@ -531,6 +888,10 @@ public:
+@@ -531,6 +895,10 @@ public:
    }
  
    std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
@@ -422,7 +436,7 @@ index b998af8d..9359b4a5 100644
      return ImageTracker->LookupExecutableFileSection(Address);
    }
  
-@@ -567,6 +928,7 @@ void BTCpuProcessInit() {
+@@ -567,6 +935,7 @@ void BTCpuProcessInit() {
    FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
    FEXCore::Config::ReloadMetaLayer();
    FEX::Windows::Logging::Init();
@@ -430,7 +444,7 @@ index b998af8d..9359b4a5 100644
  
    FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
    FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
-@@ -676,6 +1038,9 @@ void BTCpuThreadInit() {
+@@ -676,6 +1045,9 @@ void BTCpuThreadInit() {
  
    auto ThreadTID = GetCurrentThreadId();
    Threads.emplace(ThreadTID, Thread);
@@ -440,7 +454,7 @@ index b998af8d..9359b4a5 100644
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
-@@ -694,6 +1059,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -694,6 +1066,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
  
    LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
@@ -450,7 +464,7 @@ index b998af8d..9359b4a5 100644
    const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
    bool Self = ThreadTID == GetCurrentThreadId();
    if (!Self) {
-@@ -719,6 +1087,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -719,6 +1094,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -458,16 +472,90 @@ index b998af8d..9359b4a5 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -785,9 +1154,197 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -784,10 +1160,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+   Context::UnlockJITContext();
  }
  
++namespace {
++// The syscall number of a 32-bit ntdll export, read from its stub ("mov eax, imm32; ..."). AddressInNtdll is any
++// address inside the 32-bit ntdll image. Returns ~0 when it can't be found.
++uint32_t ResolveNtdll32Syscall(uint64_t AddressInNtdll, std::string_view Name) {
++  MEMORY_BASIC_INFORMATION Info;
++  if (NtQueryVirtualMemory(NtCurrentProcess(), reinterpret_cast<void*>(AddressInNtdll), MemoryBasicInformation, &Info, sizeof(Info), nullptr) ||
++      Info.Type != MEM_IMAGE) {
++    return ~0U;
++  }
++  const auto Base = reinterpret_cast<const uint8_t*>(Info.AllocationBase);
++  const auto Read32 = [&](uint32_t Offset) {
++    uint32_t Value;
++    memcpy(&Value, Base + Offset, sizeof(Value));
++    return Value;
++  };
++  if (Base[0] != 'M' || Base[1] != 'Z') {
++    return ~0U;
++  }
++  const uint32_t PE = Read32(0x3C);
++  if (Read32(PE) != 0x00004550 /* PE\0\0 */ || *reinterpret_cast<const uint16_t*>(Base + PE + 0x18) != 0x10B /* PE32 */) {
++    return ~0U;
++  }
++  // PE32 optional header: the export directory is the first data directory, at offset 0x60.
++  const uint32_t ExportRVA = Read32(PE + 0x18 + 0x60);
++  if (!ExportRVA) {
++    return ~0U;
++  }
++  const uint32_t NumberOfNames = Read32(ExportRVA + 0x18);
++  const uint32_t FunctionsRVA = Read32(ExportRVA + 0x1C);
++  const uint32_t NamesRVA = Read32(ExportRVA + 0x20);
++  const uint32_t OrdinalsRVA = Read32(ExportRVA + 0x24);
++  for (uint32_t i = 0; i < NumberOfNames; ++i) {
++    const auto* ExportName = reinterpret_cast<const char*>(Base + Read32(NamesRVA + i * 4));
++    if (std::string_view {ExportName} != Name) {
++      continue;
++    }
++    const uint16_t Ordinal = *reinterpret_cast<const uint16_t*>(Base + OrdinalsRVA + i * 2);
++    const auto* Stub = Base + Read32(FunctionsRVA + Ordinal * 4);
++    if (Stub[0] != 0xB8 /* mov eax, imm32 */) {
++      return ~0U;
++    }
++    uint32_t Number;
++    memcpy(&Number, Stub + 1, sizeof(Number));
++    return Number;
++  }
++  return ~0U;
++}
++
++std::atomic<uint32_t> NtSuspendThreadSyscall {~0U};
++} // namespace
++
  NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
++  // GameNative: this build's wow64 also asks for a local suspend while reading a thread's context
++  // (NtGetContextThread / ThreadWow64Context), the target included when it is the calling thread itself. Suspending
++  // the caller then never returns: Plutonium's bootstrapper calls GetThreadContext on its own thread and froze
++  // there on every FEX version. Windows never suspends a thread for reading its own context, so only an explicit
++  // NtSuspendThread syscall may suspend the caller; any other path gets success without suspending.
++  THREAD_BASIC_INFORMATION ThreadInfo {};
++  if (!NtQueryInformationThread(Thread, ThreadBasicInformation, &ThreadInfo, sizeof(ThreadInfo), nullptr) &&
++      reinterpret_cast<uint64_t>(ThreadInfo.ClientId.UniqueThread) == GetCurrentThreadId()) {
++    if (auto* Self = GetTLS().ThreadState()) {
++      const auto* FrontendData = GetFrontendThreadData(Self);
++      uint32_t SuspendNumber = NtSuspendThreadSyscall.load(std::memory_order_relaxed);
++      if (SuspendNumber == ~0U && FrontendData->CurrentSyscall != ~0U) {
++        SuspendNumber = ResolveNtdll32Syscall(FrontendData->CurrentSyscallReturn, "NtSuspendThread");
++        NtSuspendThreadSyscall.store(SuspendNumber, std::memory_order_relaxed);
++      }
++      if (SuspendNumber == ~0U || FrontendData->CurrentSyscall != SuspendNumber) {
++        DebugRegs::Log("not suspending self for syscall {:X} (NtSuspendThread is {:X})", FrontendData->CurrentSyscall, SuspendNumber);
++        if (Count) {
++          *Count = 0;
++        }
++        return STATUS_SUCCESS;
++      }
++    }
++  }
++
 +  // Not GetThreadId: FEX's kernel32 shim leaves it unimplemented, which terminates the process.
 +  if (DebugRegs::TraceThreads.load(std::memory_order_relaxed)) {
-+    THREAD_BASIC_INFORMATION Info {};
-+    if (!NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr)) {
-+      DebugRegs::Log("suspend local thread {:X}", reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread));
-+    }
++    DebugRegs::Log("suspend local thread {:X}", reinterpret_cast<uint64_t>(ThreadInfo.ClientId.UniqueThread));
 +  }
    return NtSuspendThread(Thread, Count);
  }
@@ -656,7 +744,7 @@ index b998af8d..9359b4a5 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1368,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1448,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -667,7 +755,7 @@ index b998af8d..9359b4a5 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -862,9 +1423,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -862,9 +1503,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    BOOL FirstChance = TRUE;
    EXCEPTION_RECORD GuestException =
      FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
