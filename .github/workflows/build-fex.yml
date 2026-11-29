@@ -1,0 +1,115 @@
+name: Build FEX
+
+# Builds FEX's Wine DLLs (WoW64 and ARM64EC) from an upstream FEX release plus the patches in
+# tools/fex/patches, and publishes them as a .wcp package that GameNative's Contents Manager can import.
+
+on:
+  workflow_dispatch:
+    inputs:
+      fex_ref:
+        description: Upstream FEX tag or commit
+        default: FEX-2611.1
+      version_name:
+        description: Version name shown in GameNative
+        default: 2611-bp
+      version_code:
+        description: Version code (raise it for every new build)
+        default: '1'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BUILD_TYPE: Release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch FEX
+        run: |
+          git init fex
+          cd fex
+          git remote add origin https://github.com/FEX-Emu/FEX.git
+          git fetch --depth 1 origin "${{ inputs.fex_ref }}"
+          git checkout --detach FETCH_HEAD
+          # Only the submodules the Windows DLLs need (the test binary repos are large).
+          git submodule update --init --depth 1 --recursive \
+            External/fmt External/range-v3 External/vixl External/xxhash External/zydis External/unordered_dense \
+            External/rpmalloc External/tracy External/Vulkan-Headers External/drm-headers External/jemalloc_glibc \
+            Source/Common/cpp-optparse
+          echo "FEX_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Apply GameNative patches
+        run: |
+          cd fex
+          for p in ../tools/fex/patches/*.patch; do
+            echo "Applying $p"
+            git apply --whitespace=nowarn "$p"
+          done
+          echo "PATCH_COUNT=$(ls ../tools/fex/patches/*.patch | wc -l)" >> "$GITHUB_ENV"
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          gh release download -R mstorsjo/llvm-mingw --pattern 'llvm-mingw-*-ucrt-ubuntu-*-x86_64.tar.xz' -D "$RUNNER_TEMP"
+          mkdir -p "$HOME/llvm-mingw"
+          tar -xf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$HOME/llvm-mingw" --strip-components=1
+          echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          cd fex
+          for target in wow64 arm64ec; do
+            case "$target" in
+              wow64) cc=aarch64 ;;
+              arm64ec) cc=arm64ec ;;
+            esac
+            cmake -S . -B "build_$target" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+              -DMINGW_TRIPLE=${cc}-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
+              -DENABLE_LTO=False -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
+              -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF
+            cmake --build "build_$target"
+            DESTDIR="$PWD/install" cmake --build "build_$target" -t install
+          done
+          find install -type f
+
+      - name: Package .wcp
+        run: |
+          name="${{ inputs.version_name }}"
+          code="${{ inputs.version_code }}"
+          pkg="$RUNNER_TEMP/pkg"
+          mkdir -p "$pkg/system32"
+          cp fex/install/usr/lib/wine/aarch64-windows/libwow64fex.dll fex/install/usr/lib/wine/aarch64-windows/libarm64ecfex.dll "$pkg/system32/"
+          cp $(find fex/install -name 'FEXOfflineCompiler*.exe') "$pkg/system32/"
+          files=""
+          for f in "$pkg"/system32/*; do
+            b=$(basename "$f")
+            files="$files{\"source\": \"system32/$b\", \"target\": \"\${system32}/$b\"},"
+          done
+          cat > "$pkg/profile.json" <<EOF
+          {
+            "type": "FEXCore",
+            "versionName": "$name",
+            "versionCode": $code,
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative breakpoint patches",
+            "files": [${files%,}]
+          }
+          EOF
+          cat "$pkg/profile.json"
+          out="FEXCore-$name-$code.wcp"
+          tar -C "$pkg" -cf - profile.json system32 | zstd -19 -o "$out"
+          echo "WCP=$out" >> "$GITHUB_ENV"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="fex-${{ inputs.version_name }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "FEX ${{ inputs.version_name }}" \
+            --notes "FEX built from ${{ inputs.fex_ref }} with tools/fex/patches. Import the .wcp in GameNative's Contents Manager." --prerelease
+          gh release upload "$tag" "$WCP" --clobber
