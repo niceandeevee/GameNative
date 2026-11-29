@@ -1,5 +1,5 @@
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..0025b373 100644
+index b998af8d..7de090bc 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -467,15 +467,28 @@ index b998af8d..0025b373 100644
      return ImageTracker->LookupExecutableFileSection(Address);
    }
  
-@@ -567,6 +966,7 @@ void BTCpuProcessInit() {
+@@ -567,6 +966,20 @@ void BTCpuProcessInit() {
    FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
    FEXCore::Config::ReloadMetaLayer();
    FEX::Windows::Logging::Init();
++  {
++    // GameNative: with SilentLog (FEX's default) none of FEX's messages reach the Wine log, errors included. Still
++    // pass on errors, asserts and unimplemented-function reports (which terminate the process).
++    FEX_CONFIG_OPT(SilentLog, SILENTLOG);
++    if (SilentLog()) {
++      LogMan::Msg::InstallHandler([](LogMan::DebugLevels Level, const char* Message) {
++        if (Level == LogMan::ERROR || Level == LogMan::ASSERT || std::string_view {Message}.starts_with("Unimplemented Function")) {
++          DebugRegs::Log("FEX {}: {}", LogMan::DebugLevelStr(Level), Message);
++        }
++      });
++      LogMan::Throw::InstallHandler([](const char* Message) { DebugRegs::Log("FEX assert: {}", Message); });
++    }
++  }
 +  DebugRegs::InitTrace(ExecutableName);
  
    FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
    FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
-@@ -676,6 +1076,9 @@ void BTCpuThreadInit() {
+@@ -676,6 +1089,9 @@ void BTCpuThreadInit() {
  
    auto ThreadTID = GetCurrentThreadId();
    Threads.emplace(ThreadTID, Thread);
@@ -485,7 +498,7 @@ index b998af8d..0025b373 100644
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
-@@ -694,6 +1097,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -694,6 +1110,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
  
    LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
@@ -495,7 +508,7 @@ index b998af8d..0025b373 100644
    const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
    bool Self = ThreadTID == GetCurrentThreadId();
    if (!Self) {
-@@ -719,6 +1125,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -719,6 +1138,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -503,7 +516,7 @@ index b998af8d..0025b373 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -784,10 +1191,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -784,10 +1204,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
    Context::UnlockJITContext();
  }
  
@@ -775,7 +788,7 @@ index b998af8d..0025b373 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1479,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1492,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -786,7 +799,7 @@ index b998af8d..0025b373 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -859,11 +1531,36 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -859,11 +1544,36 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    LogMan::Msg::DFmt("pc: {:X} eip: {:X} code: {:X}", Context->Pc, WowContext->Eip, Exception->ExceptionCode);
  
    auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
