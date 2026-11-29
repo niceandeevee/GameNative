@@ -23,12 +23,15 @@ Patches:
     since hardware breakpoints never fire for kernel accesses.
   - The resume flag (EFLAGS.RF): continuing from an instruction breakpoint with RF set runs that instruction once
     without the breakpoint instead of re-raising it forever.
-  - Dr6 reports the breakpoint that fired (and BS when the guest's own trap flag was set too).
+  - Dr6 reports the breakpoint that fired, and BS (bit 14) after a trap-flag single step, as hardware does
+    (upstream reported 0, which a handler checking for a genuine single step reads as a debugger).
   - Logging: `gn-dbg <thread>:` lines in the Wine log (Wine debug logging on; written straight to Wine's debug output, so FEX's SilentLog, on by default, doesn't hide them) for every debug register or trap flag change,
     every page watched, every resume-flag step and data breakpoint hit, and every breakpoint or single-step
     exception raised.
 
-  - Tracing for `plutonium-bootstrapper-win32.exe` and `VibeCheck.exe`: the first 20000 newly compiled blocks
+  - Tracing for `plutonium-bootstrapper-win32.exe` and `VibeCheck.exe`: every exception raised (registers, code
+    around eip, top of stack), the first 60000 newly compiled blocks (each address twice, then every 500th
+    recompile)
     (guest address and first 32 bytes) and the first 20000 syscalls (number and return address) are logged, plus
     each of their emulated thread starts/exits and local thread suspensions, so a stall shows the loop it is in as
     the last blocks compiled. Other programs get none of these lines.
