@@ -1,8 +1,8 @@
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..0a4cd7f2 100644
+index b998af8d..0edcb2dc 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -149,6 +149,247 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
+@@ -149,6 +149,260 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
  
  decltype(__wine_unix_call_dispatcher) WineUnixCall;
  
@@ -17,6 +17,19 @@ index b998af8d..0a4cd7f2 100644
 +// - Guest memory is unprotected around every syscall and unix call, as hardware breakpoints never fire for kernel
 +//   accesses.
 +namespace DebugRegs {
++// gn-dbg lines go straight to Wine's debug output: FEX's own log is off unless SilentLog is cleared (its default is
++// on), which would hide them.
++template<typename... Args>
++void Log(::fmt::format_string<Args...> Format, Args&&... args) {
++  static const auto WineDbgOutput =
++    reinterpret_cast<int (*)(const char*)>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "__wine_dbg_output"));
++  if (!WineDbgOutput) {
++    return;
++  }
++  const auto Message = fextl::fmt::format("gn-dbg {:X}: {}\n", GetCurrentThreadId(), fextl::fmt::format(Format, std::forward<Args>(args)...));
++  WineDbgOutput(Message.c_str());
++}
++
 +struct ThreadDebugState {
 +  uint64_t Dr[4] {};
 +  uint64_t Dr7 {};
@@ -163,7 +176,7 @@ index b998af8d..0a4cd7f2 100644
 +    auto [It, Inserted] = Pages.try_emplace(Page);
 +    if (Inserted) {
 +      It->second.NoAccess = NoAccess;
-+      LogMan::Msg::IFmt("gn-dbg: watching page {:X} for {}", Page, NoAccess ? "reads and writes" : "writes");
++      DebugRegs::Log("watching page {:X} for {}", Page, NoAccess ? "reads and writes" : "writes");
 +    }
 +    ProtectPage(Page, It->second);
 +  }
@@ -250,7 +263,7 @@ index b998af8d..0a4cd7f2 100644
  std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
    THREAD_BASIC_INFORMATION Info;
    const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
-@@ -247,6 +488,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -247,6 +501,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
    State.AbridgedFTW = XSave->TagWord;
  
@@ -258,7 +271,7 @@ index b998af8d..0a4cd7f2 100644
 +  // breakpoint FEX doesn't implement (data watchpoints, ...) shows up in the Wine log.
 +  if (Context->Dr0 != State.Dr[0] || Context->Dr1 != State.Dr[1] || Context->Dr2 != State.Dr[2] || Context->Dr3 != State.Dr[3] ||
 +      Context->Dr7 != State.Dr7 || (Context->EFlags & (1U << FEXCore::X86State::RFLAG_TF_RAW_LOC))) {
-+    LogMan::Msg::IFmt("gn-dbg: set context eip {:X} eflags {:X} Dr0 {:X} Dr1 {:X} Dr2 {:X} Dr3 {:X} Dr6 {:X} Dr7 {:X} (was Dr7 {:X})",
++    DebugRegs::Log("set context eip {:X} eflags {:X} Dr0 {:X} Dr1 {:X} Dr2 {:X} Dr3 {:X} Dr6 {:X} Dr7 {:X} (was Dr7 {:X})",
 +                      Context->Eip, Context->EFlags, Context->Dr0, Context->Dr1, Context->Dr2, Context->Dr3, Context->Dr6, Context->Dr7,
 +                      State.Dr7);
 +  }
@@ -266,7 +279,7 @@ index b998af8d..0a4cd7f2 100644
    // If any of the debug register state changed then we need to invalidate.
    const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
    const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
-@@ -302,6 +552,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -302,6 +565,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.Dr[3] = Context->Dr3;
    State.Dr6 = Context->Dr6;
    State.Dr7 = Context->Dr7;
@@ -292,7 +305,7 @@ index b998af8d..0a4cd7f2 100644
  }
  
  void StoreWowContextFromState(WOW64_CONTEXT* Context) {
-@@ -358,6 +627,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -358,6 +640,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Dr3 = State.Dr[3];
    Context->Dr6 = State.Dr6;
    Context->Dr7 = State.Dr7;
@@ -305,7 +318,7 @@ index b998af8d..0a4cd7f2 100644
  }
  
  void FlushThreadStateContext() {
-@@ -503,7 +778,9 @@ public:
+@@ -503,7 +791,9 @@ public:
  
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
@@ -315,7 +328,7 @@ index b998af8d..0a4cd7f2 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
-@@ -515,7 +792,9 @@ public:
+@@ -515,7 +805,9 @@ public:
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
        Wow64ProcessPendingCrossProcessItems();
@@ -325,7 +338,7 @@ index b998af8d..0a4cd7f2 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      }
-@@ -719,6 +998,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -719,6 +1011,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -333,7 +346,7 @@ index b998af8d..0a4cd7f2 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -788,6 +1068,187 @@ NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
+@@ -788,6 +1081,187 @@ NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
    return NtSuspendThread(Thread, Count);
  }
  
@@ -408,7 +421,7 @@ index b998af8d..0a4cd7f2 100644
 +  State.Dr7 &= ~Suppress;
 +  // Execute one instruction, then trap (bit 1 clear: TF blocked for the first instruction).
 +  State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 1;
-+  LogMan::Msg::IFmt("gn-dbg: resume flag at eip {:X}, stepping past breakpoint (Dr7 bits {:X})", State.rip, Suppress);
++  DebugRegs::Log("resume flag at eip {:X}, stepping past breakpoint (Dr7 bits {:X})", State.rip, Suppress);
 +}
 +
 +// An access violation on a watched page. Returns true if it was handled and Context now resumes execution.
@@ -512,7 +525,7 @@ index b998af8d..0a4cd7f2 100644
 +  const uint64_t Dr6 = Done.PendingDr6 | (Done.GuestTF ? (1ULL << 14) : 0);
 +  State.Dr6 = Dr6;
 +  WowContext->Dr6 = Dr6;
-+  LogMan::Msg::IFmt("gn-dbg: data breakpoint hit, eip {:X} Dr6 {:X}", WowContext->Eip, Dr6);
++  DebugRegs::Log("data breakpoint hit, eip {:X} Dr6 {:X}", WowContext->Eip, Dr6);
 +  return false;
 +}
 +} // namespace DebugRegs
@@ -521,7 +534,7 @@ index b998af8d..0a4cd7f2 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1272,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1285,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -532,7 +545,7 @@ index b998af8d..0a4cd7f2 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -862,9 +1327,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -862,9 +1340,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    BOOL FirstChance = TRUE;
    EXCEPTION_RECORD GuestException =
      FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
@@ -543,7 +556,7 @@ index b998af8d..0a4cd7f2 100644
      WowContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
    }
 +  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
-+    LogMan::Msg::IFmt("gn-dbg: raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
++    DebugRegs::Log("raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
 +                      WowContext->Dr6, WowContext->Dr7);
 +  }
    // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint

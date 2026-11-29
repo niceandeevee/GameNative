@@ -18,7 +18,7 @@ Patches:
   - The resume flag (EFLAGS.RF): continuing from an instruction breakpoint with RF set runs that instruction once
     without the breakpoint instead of re-raising it forever.
   - Dr6 reports the breakpoint that fired (and BS when the guest's own trap flag was set too).
-  - Logging: `gn-dbg:` lines in the Wine log (Wine debug logging on) for every debug register or trap flag change,
+  - Logging: `gn-dbg <thread>:` lines in the Wine log (Wine debug logging on; written straight to Wine's debug output, so FEX's SilentLog, on by default, doesn't hide them) for every debug register or trap flag change,
     every page watched, every resume-flag step and data breakpoint hit, and every breakpoint or single-step
     exception raised.
 
