@@ -77,10 +77,16 @@ public final class FEXCoreManager {
 
     /**
      * Plutonium's own native programs: the bootstrapper the game runs inside (32-bit) and VibeCheck.exe
-     * (64-bit). Both are packed, multi-threaded anti-tamper code. On the EXTREME preset (TSO off) the
-     * bootstrapper (Black Ops II Zombies) stalled before loading any game DLL, at one frame a second, until it
-     * was closed. They get x86 memory ordering and no code cache. Multiblock and the reduced x87 precision
-     * stay on because the game itself runs in the bootstrapper and runs with them under Steam.
+     * (64-bit). Both are packed, multi-threaded anti-tamper code. The bootstrapper (Black Ops II Zombies) stalls
+     * in a busy loop right after its environment checks (debugger queries, a process/thread snapshot), before it
+     * loads any game DLL or contacts Plutonium's servers, on every FEX version tried and with TSO on. They run as
+     * close to a real x86 PC as FEX allows:
+     * - HideHypervisorBit: CPUID leaf 1 otherwise reports a hypervisor (and leaf 0x40000000 names FEX), the
+     *   classic "running in a VM or emulator" signal that anti-tamper code answers by hanging.
+     * - X87ReducedPrecision off: the EXTREME preset computes x87 maths at 64-bit precision; self-checking
+     *   code that hashes or decrypts with x87 then gets different results.
+     * - Multiblock off, x86 memory ordering, no code cache.
+     * The game itself runs inside the bootstrapper, so this costs some speed under Plutonium (not under Steam).
      */
     private static final String[] PROTECTED_APP_CONFIG_EXE_NAMES = {
         "plutonium-bootstrapper-win32.exe",
@@ -89,6 +95,9 @@ public final class FEXCoreManager {
 
     private static final String PROTECTED_APP_CONFIG_CONTENT =
         "{\n  \"Config\": {\n" +
+        "    \"HideHypervisorBit\": \"1\",\n" +
+        "    \"X87ReducedPrecision\": \"0\",\n" +
+        "    \"Multiblock\": \"0\",\n" +
         "    \"TSOEnabled\": \"1\",\n" +
         "    \"VectorTSOEnabled\": \"0\",\n" +
         "    \"MemcpySetTSOEnabled\": \"1\",\n" +
