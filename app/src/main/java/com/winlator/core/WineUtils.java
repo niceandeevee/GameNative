@@ -74,6 +74,17 @@ public abstract class WineUtils {
             }
         }
 
+        // Y: = the phone's system fonts. Wine adds the host's fonts (fontconfig finds /system/fonts) to the
+        // registry font list with a DOS path when a drive covers them, else as a raw unix-prefixed NT path.
+        // Z: is the imagefs root, not "/", so without this they get the unix form, which WPF can't turn into a
+        // URI: Plutonium's launcher (Black Ops II) died laying out its first text with "UriFormatException:
+        // Invalid URI" in MS.Internal.FontCache.Util.CombineUriWithFaceIndex. Wine rewrites the stale
+        // entries itself on the next start (update_external_font_keys).
+        File systemFonts = new File("/system/fonts");
+        if (systemFonts.isDirectory() && !currentDrives.toUpperCase(Locale.ENGLISH).contains("Y:")) {
+            FileUtils.symlink(systemFonts.getAbsolutePath(), dosdevicesPath + "/y:");
+        }
+
         // Create Steam symlink if we found the game directory
         if (gameDirectoryPath != null) {
             // Extract game name from path like "/data/data/app.gamenative/Steam/steamapps/common/GameName"
