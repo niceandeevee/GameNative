@@ -99,6 +99,9 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "X11 Driver", mapOf("GrabFullscreen" to "Y")),
         WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "DllOverrides", mapOf("gameoverlayrenderer" to "")),
         WpfSoftwareRenderingFix(),
+        // Plutonium mod tools built on .NET 8 (e.g. the Zombies Declassified updater): CoreCLR's write-xor-execute
+        // double-maps its JIT code, which crashes it under FEX ("internal error in the .NET Runtime").
+        WineEnvVarFix(mapOf("DOTNET_EnableWriteXorExecute" to "0")),
         ControlProfileDefaultFix("Call of Duty (Console Layout)"),
     ),
 )

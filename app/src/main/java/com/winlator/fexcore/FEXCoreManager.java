@@ -59,6 +59,8 @@ public final class FEXCoreManager {
         "plutonium.exe",
         // The launcher plutonium.exe installs and starts; harmless if it turns out to be native code.
         "plutonium-launcher-win32.exe",
+        // Zombies Declassified (Black Ops II Plutonium mod) updater: x64 .NET 8 (CoreCLR) JIT, same memory-ordering needs.
+        "ZombiesDeclassified-Updater.exe",
     };
 
     private static final String MONO_APP_CONFIG_CONTENT =
