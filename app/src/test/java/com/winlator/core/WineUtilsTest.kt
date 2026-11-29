@@ -53,6 +53,7 @@ class WineUtilsTest {
         mockkStatic(ImageFs::class)
         every { ImageFs.find(context) } returns imageFs
         every { imageFs.rootDir } returns nonCanonicalRoot
+        every { imageFs.getWinePath() } returns File(rootDir, "wine").path
 
         mockkStatic(FileUtils::class)
         every { FileUtils.symlink(any<String>(), any<String>()) } just runs
@@ -61,5 +62,7 @@ class WineUtilsTest {
 
         verify { FileUtils.symlink("../drive_c", "$expectedDosdevicesPath/c:") }
         verify { FileUtils.symlink(canonicalRoot, "$expectedDosdevicesPath/z:") }
+        // Catch-all drive so host files outside every other drive still get a DOS path (WPF font URIs).
+        verify { FileUtils.symlink("/", "$expectedDosdevicesPath/w:") }
     }
 }
