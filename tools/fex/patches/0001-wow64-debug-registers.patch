@@ -21,7 +21,7 @@ index 1a036639..4714ea5b 100644
    Src = _Or(OpSize::i64Bit, Src, Constant(0x202));
  
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..82f167ff 100644
+index b998af8d..2edf109f 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -843,7 +843,7 @@ index b998af8d..82f167ff 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -859,11 +1548,36 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -859,11 +1548,49 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    LogMan::Msg::DFmt("pc: {:X} eip: {:X} code: {:X}", Context->Pc, WowContext->Eip, Exception->ExceptionCode);
  
    auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
@@ -873,6 +873,19 @@ index b998af8d..82f167ff 100644
 +    DebugRegs::Log("  code before eip: {}", DebugRegs::HexBytes(WowContext->Eip - 32, 32));
 +    DebugRegs::Log("  code at eip:     {}", DebugRegs::HexBytes(WowContext->Eip, 48));
 +    DebugRegs::Log("  stack:           {}", DebugRegs::HexBytes(WowContext->Esp, 64));
++    // Walk the EBP chain: each frame's return address and the bytes before it (the call site).
++    uint32_t FrameEbp = WowContext->Ebp;
++    for (int Frame = 0; Frame < 12 && FrameEbp && !(FrameEbp & 3) && DebugRegs::IsReadable(FrameEbp, 8); ++Frame) {
++      uint32_t SavedEbp, ReturnAddress;
++      memcpy(&SavedEbp, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp)), sizeof(SavedEbp));
++      memcpy(&ReturnAddress, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp) + 4), sizeof(ReturnAddress));
++      DebugRegs::Log("  frame {} ebp {:X} returns to {:X}, call site: {}", Frame, FrameEbp, ReturnAddress,
++                     DebugRegs::HexBytes(static_cast<uint64_t>(ReturnAddress) - 16, 16));
++      if (SavedEbp <= FrameEbp) {
++        break;
++      }
++      FrameEbp = SavedEbp;
++    }
 +  }
 +  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
 +    DebugRegs::Log("raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
