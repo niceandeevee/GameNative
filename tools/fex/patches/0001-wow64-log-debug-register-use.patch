@@ -1,0 +1,31 @@
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index b998af8d..d931485f 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -247,6 +247,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+   State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
+   State.AbridgedFTW = XSave->TagWord;
+ 
++  // GameNative: report every debug register or trap flag change, so a guest that relies on a kind of
++  // breakpoint FEX doesn't implement (data watchpoints, ...) shows up in the Wine log.
++  if (Context->Dr0 != State.Dr[0] || Context->Dr1 != State.Dr[1] || Context->Dr2 != State.Dr[2] || Context->Dr3 != State.Dr[3] ||
++      Context->Dr7 != State.Dr7 || (Context->EFlags & (1U << FEXCore::X86State::RFLAG_TF_RAW_LOC))) {
++    LogMan::Msg::IFmt("gn-dbg: set context eip {:X} eflags {:X} Dr0 {:X} Dr1 {:X} Dr2 {:X} Dr3 {:X} Dr6 {:X} Dr7 {:X} (was Dr7 {:X})",
++                      Context->Eip, Context->EFlags, Context->Dr0, Context->Dr1, Context->Dr2, Context->Dr3, Context->Dr6, Context->Dr7,
++                      State.Dr7);
++  }
++
+   // If any of the debug register state changed then we need to invalidate.
+   const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
+   const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
+@@ -865,6 +874,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP) {
+     WowContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
+   }
++  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
++    LogMan::Msg::IFmt("gn-dbg: raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
++                      WowContext->Dr6, WowContext->Dr7);
++  }
+   // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint
+ 
+   Context::UnlockJITContext();
