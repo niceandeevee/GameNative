@@ -40,6 +40,9 @@ Patches:
   the process, e.g. GetThreadId) or missing (tolower would import the 64-bit C runtime); check a patched object's
   undefined symbols against upstream's (`llvm-nm --undefined-only`) and add none beyond ntdll calls.
 
+  - FEX's own errors, asserts and unimplemented-function reports go to the Wine log (as `gn-dbg <thread>: FEX ...`)
+    even with SilentLog, FEX's default, which otherwise drops every FEX message.
+
   Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
   step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't
   caught; I/O breakpoints (R/W 10) and general detect (GD) are not emulated.
