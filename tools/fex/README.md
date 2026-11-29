@@ -40,6 +40,11 @@ Patches:
   the process, e.g. GetThreadId) or missing (tolower would import the 64-bit C runtime); check a patched object's
   undefined symbols against upstream's (`llvm-nm --undefined-only`) and add none beyond ntdll calls.
 
+  - EFLAGS as a CPU reports them (also touches `FEXCore/.../OpcodeDispatcher.cpp`, so it applies to 64-bit code
+    too): POPF follows user-mode semantics (only CF, PF, AF, ZF, SF, TF, DF, OF, NT, AC, ID change; IOPL, VM, VIF,
+    VIP stay 0, RF is cleared; a 16-bit POPF keeps AC/ID), and 32-bit contexts carry only architectural flags.
+    Upstream stored the popped value verbatim and packed FEX's own NZCV bytes into bits 24-31 of context EFLAGS;
+    Plutonium's bootstrapper saw EFLAGS 0x80155E07 in a single-step handler and then failed its stack cookie check.
   - FEX's own errors, asserts and unimplemented-function reports go to the Wine log (as `gn-dbg <thread>: FEX ...`)
     even with SilentLog, FEX's default, which otherwise drops every FEX message.
 

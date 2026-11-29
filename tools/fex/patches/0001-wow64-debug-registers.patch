@@ -1,5 +1,27 @@
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+index 1a036639..4714ea5b 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -3772,6 +3772,17 @@ void OpDispatchBuilder::POPFOp(OpcodeArgs) {
+   // Add back our flag constants
+   // Bit 1 is always 1
+   // Bit 9 is always 1 because we always have interrupts enabled
++  //
++  // GameNative: user-mode POPF semantics. At CPL 3 with IOPL 0 only CF, PF, AF, ZF, SF, TF, DF, OF, NT, AC and ID
++  // can change; IF, IOPL, VM, VIF and VIP keep their values (1, 0, 0, 0, 0 for a user program), RF is cleared and
++  // reserved bits read as 0. Storing the popped value verbatim let IOPL/RF/VM/VIF/VIP read back from PUSHF and the
++  // exception context, which no CPU does (anti-tamper code checks exactly this round trip). A 16-bit POPF leaves
++  // the upper half (AC, ID) alone.
++  if (Size == OpSize::i16Bit) {
++    Src = _Or(OpSize::i64Bit, _And(OpSize::i64Bit, Src, Constant(0x4DD5)), _And(OpSize::i64Bit, GetPackedRFLAG(), Constant(0x240000)));
++  } else {
++    Src = _And(OpSize::i64Bit, Src, Constant(0x244DD5));
++  }
+ 
+   Src = _Or(OpSize::i64Bit, Src, Constant(0x202));
+ 
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..7de090bc 100644
+index b998af8d..82f167ff 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -374,7 +396,18 @@ index b998af8d..7de090bc 100644
  std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
    THREAD_BASIC_INFORMATION Info;
    const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
-@@ -247,6 +597,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -212,7 +562,9 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+   State.gregs[FEXCore::X86State::REG_RSP] = Context->Esp;
+ 
+   State.rip = Context->Eip;
+-  CTX->SetFlagsFromCompactedEFLAGS(Thread, Context->EFlags);
++  // GameNative: only architectural user-mode flags, so a context with junk in reserved/system bits (or FEX's own
++  // NZCV bytes, see StoreWowContextFromState) doesn't plant them in the flag state. RF is handled further down.
++  CTX->SetFlagsFromCompactedEFLAGS(Thread, (Context->EFlags & 0x244DD5) | 0x202);
+ 
+   State.es_idx = Context->SegEs & 0xffff;
+   State.cs_idx = Context->SegCs & 0xffff;
+@@ -247,6 +599,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
    State.AbridgedFTW = XSave->TagWord;
  
@@ -390,7 +423,7 @@ index b998af8d..7de090bc 100644
    // If any of the debug register state changed then we need to invalidate.
    const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
    const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
-@@ -302,6 +661,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -302,6 +663,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.Dr[3] = Context->Dr3;
    State.Dr6 = Context->Dr6;
    State.Dr7 = Context->Dr7;
@@ -416,7 +449,18 @@ index b998af8d..7de090bc 100644
  }
  
  void StoreWowContextFromState(WOW64_CONTEXT* Context) {
-@@ -358,6 +736,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -320,7 +700,9 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+   Context->Esp = State.gregs[FEXCore::X86State::REG_RSP];
+ 
+   Context->Eip = State.rip;
+-  Context->EFlags = CTX->ReconstructCompactedEFLAGS(Thread, false, nullptr, 0);
++  // GameNative: ReconstructCompactedEFLAGS packs all 32 flag slots, and slots 24-31 hold FEX's NZCV storage, not
++  // EFLAGS bits: report only the architectural user-mode flags (bit 1 and IF always set), as the CPU would.
++  Context->EFlags = (CTX->ReconstructCompactedEFLAGS(Thread, false, nullptr, 0) & 0x244DD5) | 0x202;
+ 
+   Context->SegEs = State.es_idx;
+   Context->SegCs = State.cs_idx;
+@@ -358,6 +740,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Dr3 = State.Dr[3];
    Context->Dr6 = State.Dr6;
    Context->Dr7 = State.Dr7;
@@ -429,7 +473,7 @@ index b998af8d..7de090bc 100644
  }
  
  void FlushThreadStateContext() {
-@@ -503,7 +887,9 @@ public:
+@@ -503,7 +891,9 @@ public:
  
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
@@ -439,7 +483,7 @@ index b998af8d..7de090bc 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
-@@ -515,7 +901,16 @@ public:
+@@ -515,7 +905,16 @@ public:
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
        Wow64ProcessPendingCrossProcessItems();
@@ -456,7 +500,7 @@ index b998af8d..7de090bc 100644
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
      }
-@@ -531,6 +926,10 @@ public:
+@@ -531,6 +930,10 @@ public:
    }
  
    std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
@@ -467,7 +511,7 @@ index b998af8d..7de090bc 100644
      return ImageTracker->LookupExecutableFileSection(Address);
    }
  
-@@ -567,6 +966,20 @@ void BTCpuProcessInit() {
+@@ -567,6 +970,20 @@ void BTCpuProcessInit() {
    FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
    FEXCore::Config::ReloadMetaLayer();
    FEX::Windows::Logging::Init();
@@ -488,7 +532,7 @@ index b998af8d..7de090bc 100644
  
    FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
    FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
-@@ -676,6 +1089,9 @@ void BTCpuThreadInit() {
+@@ -676,6 +1093,9 @@ void BTCpuThreadInit() {
  
    auto ThreadTID = GetCurrentThreadId();
    Threads.emplace(ThreadTID, Thread);
@@ -498,7 +542,7 @@ index b998af8d..7de090bc 100644
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
-@@ -694,6 +1110,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -694,6 +1114,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
  
    LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
@@ -508,7 +552,7 @@ index b998af8d..7de090bc 100644
    const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
    bool Self = ThreadTID == GetCurrentThreadId();
    if (!Self) {
-@@ -719,6 +1138,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -719,6 +1142,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -516,7 +560,7 @@ index b998af8d..7de090bc 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -784,10 +1204,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -784,10 +1208,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
    Context::UnlockJITContext();
  }
  
@@ -788,7 +832,7 @@ index b998af8d..7de090bc 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1492,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1496,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -799,7 +843,7 @@ index b998af8d..7de090bc 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -859,11 +1544,36 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -859,11 +1548,36 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    LogMan::Msg::DFmt("pc: {:X} eip: {:X} code: {:X}", Context->Pc, WowContext->Eip, Exception->ExceptionCode);
  
    auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
