@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build zstd
           gh release download -R mstorsjo/llvm-mingw --pattern 'llvm-mingw-*-ucrt-ubuntu-*-x86_64.tar.xz' -D "$RUNNER_TEMP"
           mkdir -p "$HOME/llvm-mingw"
           tar -xf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$HOME/llvm-mingw" --strip-components=1
@@ -84,8 +84,10 @@ jobs:
           code="${{ inputs.version_code }}"
           pkg="$RUNNER_TEMP/pkg"
           mkdir -p "$pkg/system32"
+          # Only the two DLLs. GameNative takes FEXOfflineCompiler64.exe in a pack as the sign of its own gn series
+          # (code-map capture and on-device caches), which upstream FEX doesn't implement, so leaving the
+          # compilers out keeps code caching off with this build.
           cp fex/install/usr/lib/wine/aarch64-windows/libwow64fex.dll fex/install/usr/lib/wine/aarch64-windows/libarm64ecfex.dll "$pkg/system32/"
-          cp $(find fex/install -name 'FEXOfflineCompiler*.exe') "$pkg/system32/"
           files=""
           for f in "$pkg"/system32/*; do
             b=$(basename "$f")
