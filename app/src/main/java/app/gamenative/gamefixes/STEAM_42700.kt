@@ -88,6 +88,20 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix("BlackOps.exe", "X11 Driver", mapOf("GrabFullscreen" to "Y")),
         WineAppDefaultsFix("BlackOps.exe", "DllOverrides", mapOf("gameoverlayrenderer" to "", "xinput1_3" to "native,builtin")),
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
+        // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
+        DotNet32BitFix(
+            listOf("plutonium.exe"),
+            // Where plutonium.exe installs the launcher it starts next; .NET ones get the same mark.
+            listOf(PLUTONIUM_DIR, "$PLUTONIUM_DIR/bin"),
+        ),
+        // Plutonium runs the game inside its own bootstrapper process, so the game's per-exe settings go there too.
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "Direct3D", mapOf("renderer" to "no3d")),
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "X11 Driver", mapOf("GrabFullscreen" to "Y")),
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "DllOverrides", mapOf("gameoverlayrenderer" to "")),
+        WpfSoftwareRenderingFix(),
+        // Plutonium mod tools built on .NET 8 (e.g. the Zombies Declassified updater): CoreCLR's write-xor-execute
+        // double-maps its JIT code, which crashes it under FEX ("internal error in the .NET Runtime").
+        WineEnvVarFix(mapOf("DOTNET_EnableWriteXorExecute" to "0")),
         ControlProfileDefaultFix("Call of Duty (Console Layout)"),
     ),
 )
