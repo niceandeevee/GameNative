@@ -1,5 +1,5 @@
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..707457fb 100644
+index b998af8d..e18da584 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,10 @@ $end_info$
@@ -437,11 +437,15 @@ index b998af8d..707457fb 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -785,9 +1133,191 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -785,9 +1133,195 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
  }
  
  NTSTATUS BTCpuSuspendLocalThread(HANDLE Thread, ULONG* Count) {
-+  DebugRegs::Log("suspend local thread {:X}", GetThreadId(Thread));
++  // Not GetThreadId: FEX's kernel32 shim leaves it unimplemented, which terminates the process.
++  THREAD_BASIC_INFORMATION Info {};
++  if (!NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr)) {
++    DebugRegs::Log("suspend local thread {:X}", reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread));
++  }
    return NtSuspendThread(Thread, Count);
  }
  
@@ -629,7 +633,7 @@ index b998af8d..707457fb 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1341,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -811,6 +1345,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -640,7 +644,7 @@ index b998af8d..707457fb 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -862,9 +1396,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -862,9 +1400,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    BOOL FirstChance = TRUE;
    EXCEPTION_RECORD GuestException =
      FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
