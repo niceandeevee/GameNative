@@ -692,6 +692,7 @@
     <string name="height">Height</string>
     <string name="audio_driver">Audio Driver</string>
     <string name="pulseaudio_low_latency">PulseAudio Low Latency Mode</string>
+    <string name="gnaudio_low_latency">GNAudio Low Latency Mode</string>
     <string name="microphone_input">Microphone Input</string>
     <string name="microphone_input_description">Expose the device microphone to Wine/Proton as a recording device. Requires the microphone permission.</string>
     <string name="portrait_mode">Portrait Mode</string>

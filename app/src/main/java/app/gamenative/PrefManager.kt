@@ -379,6 +379,14 @@ object PrefManager {
             setPref(PULSEAUDIO_LOW_LATENCY, value)
         }
 
+    private val GNAUDIO_LOW_LATENCY = booleanPreferencesKey("gnaudio_low_latency")
+    var gnaudioLowLatency: Boolean
+        get() = getPref(GNAUDIO_LOW_LATENCY, false)
+        set(value) {
+            setPref(GNAUDIO_LOW_LATENCY, value)
+        }
+
+
     private val MIC_ENABLED = booleanPreferencesKey("mic_enabled")
     var micEnabled: Boolean
         get() = getPref(MIC_ENABLED, false)
