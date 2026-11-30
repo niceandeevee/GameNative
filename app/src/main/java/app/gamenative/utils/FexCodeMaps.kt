@@ -4,6 +4,7 @@ import android.content.Context
 import app.gamenative.PrefManager
 import com.winlator.container.Container
 import com.winlator.contents.ContentsManager
+import com.winlator.core.WineInfo
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,10 +44,14 @@ object FexCodeMaps {
     fun supportsCodeMaps(context: Context, container: Container): Boolean =
         supportsCodeMaps(context, ContentsManager(context), container)
 
-    /** Same check with a caller's [ContentsManager], which has already scanned the installed packs. */
+    /**
+     * Same check with a caller's [ContentsManager], which has already scanned the installed packs.
+     * An arm64ec Wine runs 64-bit code on FEX whatever the container's emulator setting says: that
+     * setting only picks the emulator for 32-bit code.
+     */
     @JvmStatic
     fun supportsCodeMaps(context: Context, contentsManager: ContentsManager, container: Container): Boolean {
-        if (!"fexcore".equals(container.emulator, ignoreCase = true)) return false
+        if (!WineInfo.fromIdentifier(context, contentsManager, container.wineVersion).isArm64EC) return false
         val profile = contentsManager.getProfileByEntryName("fexcore-${container.fexCoreVersion}") ?: return false
         return packSupportsCodeCaches(ContentsManager.getInstallDir(context, profile))
     }
