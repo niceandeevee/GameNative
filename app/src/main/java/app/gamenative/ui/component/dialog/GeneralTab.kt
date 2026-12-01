@@ -56,6 +56,7 @@ import java.util.Locale
 fun GeneralTabContent(
     state: ContainerConfigState,
     nonzeroResolutionError: String,
+    isSteamGame: Boolean = false,
 ) {
     val config = state.config.value
 
@@ -362,6 +363,23 @@ fun GeneralTabContent(
                         else -> Container.STEAM_TYPE_NORMAL
                     }
                     state.config.value = config.copy(steamType = type)
+                },
+            )
+        }
+        val anticheatAvailable = config.containerVariant.equals(Container.BIONIC, ignoreCase = true) &&
+            config.wineVersion.contains("arm64ec", ignoreCase = true)
+        if (isSteamGame && (anticheatAvailable || config.enableAnticheat)) {
+            SettingsSwitch(
+                colors = settingsTileColorsAlt(),
+                title = { Text(text = stringResource(R.string.anticheat_title)) },
+                subtitle = { Text(text = stringResource(R.string.anticheat_description)) },
+                state = config.enableAnticheat,
+                onCheckedChange = {
+                    state.config.value = if (it) {
+                        config.copy(enableAnticheat = true, anticheatUserSet = true, launchRealSteam = true, launchBionicSteam = false)
+                    } else {
+                        config.copy(enableAnticheat = false, anticheatUserSet = true)
+                    }
                 },
             )
         }

@@ -76,6 +76,7 @@ import app.gamenative.ui.component.dialog.state.MessageDialogState
 import app.gamenative.ui.components.BootingSplash
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.enums.ConnectionState
+import app.gamenative.launch.AnticheatGate
 import app.gamenative.launch.SteamAgreementGate
 import app.gamenative.ui.enums.DialogType
 import app.gamenative.ui.enums.Orientation
@@ -1021,6 +1022,7 @@ fun PluviaMain(
             )
 
             SteamAgreementGate.Prompt()
+            AnticheatGate.Prompt()
 
             val scope = rememberCoroutineScope()
             var containerConfigForDialog by remember(openContainerConfigForAppId) { mutableStateOf<ContainerData?>(null) }
@@ -1565,6 +1567,15 @@ fun preLaunchApp(
         // Check if this is a Custom Game and validate executable selection before installing components
         // Skip the check if booting to container (Open Container menu option)
         val isCustomGame = gameSource == GameSource.CUSTOM_GAME
+
+        if (!bootToContainer && !AnticheatGate.confirm(context, container, gameSource, useTemporaryOverride, setLoadingDialogVisible)) {
+            if (useTemporaryOverride) {
+                IntentLaunchManager.restoreOriginalConfiguration(context, appId)
+                IntentLaunchManager.clearTemporaryOverride(appId)
+            }
+            setLoadingDialogVisible(false)
+            return@launch
+        }
 
         try {
             LaunchDependencies().ensureLaunchDependencies(

@@ -57,6 +57,7 @@ public class XServer {
     private int pendingWarpDy = 0;
     private boolean simulateTouchScreen = false;
     private volatile boolean flatPresentationEnabled = true;
+    private volatile boolean freeExtensionResourcesOnClose = false;
 
     public XServer(ScreenInfo screenInfo) {
         this(screenInfo, false);
@@ -148,6 +149,15 @@ public class XServer {
 
     public boolean isFlatPresentationEnabled() {
         return flatPresentationEnabled;
+    }
+
+    /** A closed connection also frees its DRI3 pixmaps, SYNC fences and Present selections (hybrid sessions). */
+    public void setFreeExtensionResourcesOnClose(boolean enabled) {
+        freeExtensionResourcesOnClose = enabled;
+    }
+
+    public boolean isFreeExtensionResourcesOnClose() {
+        return freeExtensionResourcesOnClose;
     }
 
     public WinHandler getWinHandler() {
