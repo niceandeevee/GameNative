@@ -68,7 +68,6 @@ import com.winlator.container.Container
  *   clips a fullscreen window inside its virtual desktop with this option; while clipped it moves
  *   the cursor from XI raw motion, relative to where the game last put it, and the X server sends no
  *   core motion during that grab (XServer.injectPointerMoveDelta).
- * - Image quality: 16x anisotropic filtering and a mild texture LOD bias through DXVK_CONFIG (d3d9).
  */
 val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -80,10 +79,15 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
             mapOf("version" to "2.4.1-gplasync", "async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
         ),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0")),
-        // Sharper textures on a phone screen: 16x anisotropic filtering (surfaces stay sharp at an angle) and a mild
-        // negative LOD bias (crisper texture detail, small enough not to shimmer). Neither is in the game's menus.
-        // Only set when the container has no DXVK_CONFIG of its own, so a user value replaces this preset.
-        WineEnvVarFix(mapOf("DXVK_CONFIG" to "d3d9.samplerAnisotropy = 16; d3d9.samplerLodBias = -0.3")),
+        // An earlier build set d3d9.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
+        // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
+        // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
+        WineEnvVarRemoveFix(
+            "DXVK_CONFIG",
+            // The preset, and the two values tried while tracking it down (= 0 would also switch off the game's own
+            // texture filtering).
+            setOf("d3d9.samplerAnisotropy = 16; d3d9.samplerLodBias = -0.3", "d3d9.samplerAnisotropy = 16", "d3d9.samplerAnisotropy = 0"),
+        ),
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
