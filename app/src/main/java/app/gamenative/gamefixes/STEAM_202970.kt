@@ -30,6 +30,7 @@ import com.winlator.container.Container
  *
  * Unlike Black Ops the game has controller support, so the virtual gamepad and the controller
  * profile are left at their defaults.
+ * - Image quality: 16x anisotropic filtering and a mild texture LOD bias through DXVK_CONFIG.
  */
 val STEAM_Fix_202970: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -38,6 +39,10 @@ val STEAM_Fix_202970: KeyedGameFix = KeyedCompositeGameFix(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix("dxvk", mapOf("maxDeviceMemory" to "1024")),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1")),
+        // Sharper textures on a phone screen: 16x anisotropic filtering (surfaces stay sharp at an angle) and a mild
+        // negative LOD bias (crisper texture detail, small enough not to shimmer). Neither is in BO2's own menus.
+        // Only set when the container has no DXVK_CONFIG of its own, so a user value replaces this preset.
+        WineEnvVarFix(mapOf("DXVK_CONFIG" to "d3d11.samplerAnisotropy = 16; d3d11.samplerLodBias = -0.3")),
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
