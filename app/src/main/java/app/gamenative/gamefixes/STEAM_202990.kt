@@ -30,7 +30,6 @@ import com.winlator.container.Container
  *
  * Unlike Black Ops the game has controller support, so the virtual gamepad and the controller
  * profile are left at their defaults.
- * - Image quality: 16x anisotropic filtering and a mild texture LOD bias through DXVK_CONFIG.
  */
 val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -39,10 +38,15 @@ val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix("dxvk", mapOf("maxDeviceMemory" to "1024")),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1")),
-        // Sharper textures on a phone screen: 16x anisotropic filtering (surfaces stay sharp at an angle) and a mild
-        // negative LOD bias (crisper texture detail, small enough not to shimmer). Neither is in BO2's own menus.
-        // Only set when the container has no DXVK_CONFIG of its own, so a user value replaces this preset.
-        WineEnvVarFix(mapOf("DXVK_CONFIG" to "d3d11.samplerAnisotropy = 16; d3d11.samplerLodBias = -0.3")),
+        // An earlier build set d3d11.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
+        // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
+        // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
+        WineEnvVarRemoveFix(
+            "DXVK_CONFIG",
+            // The preset, and the two values tried while tracking it down (= 0 would also switch off the game's own
+            // texture filtering).
+            setOf("d3d11.samplerAnisotropy = 16; d3d11.samplerLodBias = -0.3", "d3d11.samplerAnisotropy = 16", "d3d11.samplerAnisotropy = 0"),
+        ),
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
