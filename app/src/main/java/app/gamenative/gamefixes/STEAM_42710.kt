@@ -10,7 +10,7 @@ import com.winlator.container.Container
  *   first launch Steam must regenerate the exe ("Updating executable"), so default to the real Steam
  *   client in headless mode, the configuration known to run it.
  * - 32-bit D3D9 under WoW64, so address space is tight: use DXVK rather than WineD3D's GL -> zink
- *   chain, pinned to 2.4.1-gplasync (DXVK 2.x unmaps the managed textures it isn't using, which 1.x
+ *   chain, tested on 2.4.1-gplasync (the version isn't pinned, so another can be tried; DXVK 2.x unmaps the managed textures it isn't using, which 1.x
  *   keeps mapped in the game's 4 GB; an intro-movie crash once blamed on it was a damaged
  *   en_frontend.ff that Verify Files repaired). Report 1 GB of VRAM (d3d9.maxAvailableMemory, which
  *   DXVK 1.x only reads from dxvk.conf) so the engine sizes its pools for a 32-bit process, and make
@@ -76,7 +76,9 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix(
             "dxvk",
-            mapOf("version" to "2.4.1-gplasync", "async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
+            // No version: the container's choice is kept (2.4.1-gplasync is what's been tested). A changed default
+            // re-applies once, and every Wine change re-applies it, so a pinned version undid the player's pick.
+            mapOf("async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
         ),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0")),
         // Left in the container by the removed Plutonium fixes (a .NET-only setting the game itself never read).
