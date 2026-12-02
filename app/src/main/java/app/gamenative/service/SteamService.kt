@@ -440,6 +440,19 @@ class SteamService : Service(), IChallengeUrlChanged {
         val hasWifiOrEthernet: Boolean get() = NetworkMonitor.hasWifiOrEthernet.value
 
         /** @return true if download may proceed; false if blocked (notifies user) */
+        /** Why the last [downloadApp] call for an app started nothing, for the UI to explain. */
+        enum class DownloadRefusal { WIFI_ONLY, NO_APP_INFO, NO_DEPOTS }
+
+        private val downloadRefusals = java.util.concurrent.ConcurrentHashMap<Int, DownloadRefusal>()
+
+        /** Takes the reason recorded for [appId]'s last refused download, if any. */
+        fun takeDownloadRefusal(appId: Int): DownloadRefusal? = downloadRefusals.remove(appId)
+
+        private fun refuse(appId: Int, reason: DownloadRefusal): DownloadInfo? {
+            downloadRefusals[appId] = reason
+            return null
+        }
+
         private fun checkWifiOrNotify(): Boolean {
             if (PrefManager.downloadOnWifiOnly && !hasWifiOrEthernet) {
                 val svc = instance
@@ -2356,7 +2369,8 @@ class SteamService : Service(), IChallengeUrlChanged {
             branch: String = "public",
             mode: SteamDownloadMode,
         ): DownloadInfo? {
-            if (!checkWifiOrNotify()) return null
+            downloadRefusals.remove(appId)
+            if (!checkWifiOrNotify()) return refuse(appId, DownloadRefusal.WIFI_ONLY)
             // A queued (auto-paused) entry being resumed keeps showing "Queued" until the
             // fresh DownloadInfo replaces it below, and depot resolution can take a moment;
             // re-seed its status now so the screen reflects the resume immediately.
@@ -2364,7 +2378,10 @@ class SteamService : Service(), IChallengeUrlChanged {
                 instance?.let { svc -> stale.updateStatusMessage(svc.getString(R.string.download_preparing)) }
             }
             val appInfoOrNull = getAppInfoOf(appId)
-            if (appInfoOrNull == null) Timber.w("downloadApp: no app info for $appId (mode $mode)")
+            if (appInfoOrNull == null) {
+                Timber.w("downloadApp: no app info for $appId (mode $mode)")
+                return refuse(appId, DownloadRefusal.NO_APP_INFO)
+            }
             return appInfoOrNull?.let { appInfo ->
                 val container = ContainerManager(instance!!.applicationContext).getContainerById("STEAM_${appId}")
                 val containerLanguage = if (container != null) {
@@ -2716,7 +2733,7 @@ class SteamService : Service(), IChallengeUrlChanged {
         ): DownloadInfo? {
             val appDirPath = getAppDirPath(appId)
 
-            if (!checkWifiOrNotify()) return null
+            if (!checkWifiOrNotify()) return refuse(appId, DownloadRefusal.WIFI_ONLY)
             downloadJobs[appId]?.let { existing ->
                 if (existing.isActive()) return existing
                 // A finished or cancelled job that was never taken out of the map would make every
@@ -2726,7 +2743,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             }
             if (downloadableDepots.isEmpty()) {
                 Timber.w("downloadApp: no downloadable depots for $appId (mode $mode)")
-                return null
+                return refuse(appId, DownloadRefusal.NO_DEPOTS)
             }
 
             val indirectDlcAppIds = getDownloadableDlcAppsOf(appId).orEmpty().map { it.id }
@@ -2757,19 +2774,8 @@ class SteamService : Service(), IChallengeUrlChanged {
                 mainAppDepots = mainAppDepots.filter { it.key !in appInfo.downloadedDepots }
             }
 
-            // A VERIFY can only re-check depots whose installed manifest this app recorded. Skip
-            // the rest HERE, before the run and before completion: `completeAppDownload` records
-            // every selected depot as downloaded, so a skipped depot left in the list would make a
-            // later INSTALL skip content that was never installed.
-            if (mode == SteamDownloadMode.VERIFY && installedGids.isNotEmpty()) {
-                val before = mainAppDepots.keys + dlcAppDepots.keys
-                mainAppDepots = mainAppDepots.filterKeys { installedGids.containsKey(it) }
-                dlcAppDepots = dlcAppDepots.filterKeys { installedGids.containsKey(it) }
-                val skipped = (before - (mainAppDepots.keys + dlcAppDepots.keys)).sorted()
-                if (skipped.isNotEmpty()) {
-                    Timber.w("Verify: skipping depot(s) with no recorded manifest: $skipped")
-                }
-            }
+            // A VERIFY re-checks every selected depot: those with a recorded installed manifest against it, the
+            // rest against the current manifest (GameDownloadService.resolveDepot).
 
             // Combine main app and DLC depots
             val selectedDepots = mainAppDepots + dlcAppDepots
@@ -2807,7 +2813,7 @@ class SteamService : Service(), IChallengeUrlChanged {
 
             if (selectedDepots.isEmpty()) {
                 Timber.w("downloadApp: no depots selected for $appId (mode $mode) — nothing to do")
-                return null
+                return refuse(appId, DownloadRefusal.NO_DEPOTS)
             }
 
             Timber.i("Starting download for $appId")

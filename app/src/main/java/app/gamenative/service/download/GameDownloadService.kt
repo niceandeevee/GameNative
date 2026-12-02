@@ -728,14 +728,22 @@ object GameDownloadService {
         val gid = if (mode == SteamDownloadMode.VERIFY) {
             val installed = installedGids[depotId]?.toLong() ?: 0L
             if (installed == 0L) {
-                Timber.tag(TAG).w("Verify: depot $depotId has no installed manifest — skipped")
+                // Installs older than the manifest record (or a depot it never covered) have nothing to pin
+                // to. Check them against the current manifest, as Steam's own verify does; skipping them made
+                // Verify Files do nothing at all for such games.
+                val current = resolveManifestGid(steamApps, appId, depotId, depot, branch, branchPassword)
+                Timber.tag(TAG).w(
+                    "Verify: depot $depotId has no installed manifest recorded — verifying against current " +
+                        java.lang.Long.toUnsignedString(current),
+                )
+                current
             } else {
                 Timber.tag(TAG).i(
                     "Verify: depot $depotId pinned to installed manifest " +
                         java.lang.Long.toUnsignedString(installed),
                 )
+                installed
             }
-            installed
         } else {
             val current = resolveManifestGid(steamApps, appId, depotId, depot, branch, branchPassword)
             // UPDATE: a depot whose current manifest IS the installed one has nothing to do. It is
