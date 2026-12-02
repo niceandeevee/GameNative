@@ -9,7 +9,7 @@ import org.junit.Test
 
 class ContainerFileExporterZipTest {
     @Test
-    fun zipFolder_keepsTheFolderNameAndSkipsSymlinks() = runBlocking {
+    fun zipFolder_keepsTheFolderNameAndSkipsSymlinks(): Unit = runBlocking {
         val dir = Files.createTempDirectory("export").toFile()
         val mp = File(dir, "raw/maps/mp").apply { mkdirs() }
         File(mp, "_bot.gsc").writeText("bot")
