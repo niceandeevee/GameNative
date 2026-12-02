@@ -216,6 +216,9 @@ import app.gamenative.utils.CustomGameScanner
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Why the last [SteamService.downloadApp] call for an app started nothing, for the UI to explain. */
+enum class DownloadRefusal { WIFI_ONLY, NO_APP_INFO, NO_DEPOTS }
+
 @AndroidEntryPoint
 class SteamService : Service(), IChallengeUrlChanged {
 
@@ -440,9 +443,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         val hasWifiOrEthernet: Boolean get() = NetworkMonitor.hasWifiOrEthernet.value
 
         /** @return true if download may proceed; false if blocked (notifies user) */
-        /** Why the last [downloadApp] call for an app started nothing, for the UI to explain. */
-        enum class DownloadRefusal { WIFI_ONLY, NO_APP_INFO, NO_DEPOTS }
-
         private val downloadRefusals = java.util.concurrent.ConcurrentHashMap<Int, DownloadRefusal>()
 
         /** Takes the reason recorded for [appId]'s last refused download, if any. */

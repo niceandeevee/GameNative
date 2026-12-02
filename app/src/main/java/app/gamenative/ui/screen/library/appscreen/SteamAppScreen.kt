@@ -1268,9 +1268,9 @@ class SteamAppScreen : BaseAppScreen() {
                                     // depots, nothing recorded to verify), which looked like the button
                                     // doing nothing. Say so, and leave the install and markers alone.
                                     val reason = when (SteamService.takeDownloadRefusal(gameId)) {
-                                        SteamService.DownloadRefusal.WIFI_ONLY -> R.string.steam_verify_update_wifi_only
-                                        SteamService.DownloadRefusal.NO_APP_INFO -> R.string.steam_verify_update_no_app_info
-                                        SteamService.DownloadRefusal.NO_DEPOTS -> R.string.steam_verify_update_no_depots
+                                        app.gamenative.service.DownloadRefusal.WIFI_ONLY -> R.string.steam_verify_update_wifi_only
+                                        app.gamenative.service.DownloadRefusal.NO_APP_INFO -> R.string.steam_verify_update_no_app_info
+                                        app.gamenative.service.DownloadRefusal.NO_DEPOTS -> R.string.steam_verify_update_no_depots
                                         null -> R.string.steam_verify_update_not_started
                                     }
                                     SnackbarManager.show(context.getString(reason))
