@@ -4421,6 +4421,7 @@ private fun setupXEnvironment(
             runSteamHostCegPass(appId, imageFs, guestProgramLauncherComponent, onGameLaunchError)
         }
         if (preInstallCommands.isNotEmpty()) {
+            PreInstallSteps.beforeStep(container, preInstallCommands.first().marker)
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Installing prerequisites..."))
         } else if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
@@ -4560,6 +4561,11 @@ private fun setupXEnvironment(
                 Timber.w("Ignoring pre-install step termination of a previous game session (status %d)", status)
                 return@setTerminationCallback
             }
+            // A step the player quit is not done: its marker stays off, so the next launch runs it again.
+            if (isExiting.get()) {
+                Timber.i("Launch exited during pre-install step %s", remaining.first().marker.name)
+                return@setTerminationCallback
+            }
             val current = remaining.first()
             PreInstallSteps.markStepDone(container, current.marker)
             guestProgramLauncherComponent.setPreUnpack(null)
@@ -4568,7 +4574,9 @@ private fun setupXEnvironment(
             } catch (e: Exception) {
                 Timber.w(e, "wineserver -k between pre-install steps (non-fatal)")
             }
-            val nextRemaining = remaining.drop(1)
+            PreInstallSteps.afterStep(container, current.marker)
+            val nextRemaining = remaining.drop(1).filterNot { PreInstallSteps.isDone(container, it.marker) }
+            nextRemaining.firstOrNull()?.let { PreInstallSteps.beforeStep(container, it.marker) }
             if (nextRemaining.isEmpty() && container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
                 PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
                 SteamHostStatusWatch.start(context, ImageFs.find(context), onGameLaunchError)

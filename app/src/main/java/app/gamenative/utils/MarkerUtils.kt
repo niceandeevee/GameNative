@@ -14,6 +14,8 @@ object MarkerUtils {
         Marker.XNA_INSTALLED,
         Marker.UBISOFT_CONNECT_INSTALLED,
         Marker.KNOWN_INSTALL_SCRIPT_RUN,
+        Marker.DOTNET_FRAMEWORK_40_RUN,
+        Marker.DOTNET_FRAMEWORK_RUN,
     )
 
     fun hasMarker(dirPath: String, type: Marker): Boolean {

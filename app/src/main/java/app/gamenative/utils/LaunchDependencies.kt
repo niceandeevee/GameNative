@@ -6,6 +6,7 @@ import android.content.Context
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.utils.launchdependencies.BionicDefaultProtonDependency
+import app.gamenative.utils.launchdependencies.DotNetFramework40Dependency
 import app.gamenative.utils.launchdependencies.HybridAcRuntimesDependency
 import app.gamenative.utils.launchdependencies.HybridX64FilesDependency
 import app.gamenative.utils.launchdependencies.LaunchDependencyCallbacks
@@ -27,6 +28,7 @@ class LaunchDependencies {
             BionicSteamAssetsDependency,
             HybridX64FilesDependency,
             HybridAcRuntimesDependency,
+            DotNetFramework40Dependency,
         )
 
         private var dependenciesProvider: () -> List<LaunchDependency> = { launchDependencies }
