@@ -229,6 +229,20 @@ fun ImportFilesDialog(
                                 }
                             }
                         }
+                        // Right under the picked files, where it's seen: only offered when a .zip is among them.
+                        if (selectedFiles.any { it.name.endsWith(".zip", ignoreCase = true) }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable(enabled = !importing) { unpackZips = !unpackZips },
+                            ) {
+                                Checkbox(
+                                    checked = unpackZips,
+                                    onCheckedChange = { unpackZips = it },
+                                    enabled = !importing,
+                                )
+                                Text(stringResource(R.string.import_files_unpack_zips))
+                            }
+                        }
                     }
 
                     ContainerFilesSection(
@@ -257,18 +271,6 @@ fun ImportFilesDialog(
                             enabled = !importing,
                         )
                         Text(stringResource(R.string.import_files_replace_existing))
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable(enabled = !importing) { unpackZips = !unpackZips },
-                    ) {
-                        Checkbox(
-                            checked = unpackZips,
-                            onCheckedChange = { unpackZips = it },
-                            enabled = !importing,
-                        )
-                        Text(stringResource(R.string.import_files_unpack_zips))
                     }
 
                     if (importing) {
