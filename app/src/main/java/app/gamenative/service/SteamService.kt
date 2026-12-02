@@ -2363,7 +2363,9 @@ class SteamService : Service(), IChallengeUrlChanged {
             downloadJobs[appId]?.takeIf { !it.isActive() }?.let { stale ->
                 instance?.let { svc -> stale.updateStatusMessage(svc.getString(R.string.download_preparing)) }
             }
-            return getAppInfoOf(appId)?.let { appInfo ->
+            val appInfoOrNull = getAppInfoOf(appId)
+            if (appInfoOrNull == null) Timber.w("downloadApp: no app info for $appId (mode $mode)")
+            return appInfoOrNull?.let { appInfo ->
                 val container = ContainerManager(instance!!.applicationContext).getContainerById("STEAM_${appId}")
                 val containerLanguage = if (container != null) {
                     container.language
@@ -2715,9 +2717,17 @@ class SteamService : Service(), IChallengeUrlChanged {
             val appDirPath = getAppDirPath(appId)
 
             if (!checkWifiOrNotify()) return null
-            if (downloadJobs.containsKey(appId)) return getAppDownloadInfo(appId)
-            Timber.d("depots is empty? " + downloadableDepots.isEmpty())
-            if (downloadableDepots.isEmpty()) return null
+            downloadJobs[appId]?.let { existing ->
+                if (existing.isActive()) return existing
+                // A finished or cancelled job that was never taken out of the map would make every
+                // later Verify/Update tap return it and start nothing.
+                Timber.w("downloadApp: dropping a stale, inactive download job for $appId")
+                removeDownloadJob(appId)
+            }
+            if (downloadableDepots.isEmpty()) {
+                Timber.w("downloadApp: no downloadable depots for $appId (mode $mode)")
+                return null
+            }
 
             val indirectDlcAppIds = getDownloadableDlcAppsOf(appId).orEmpty().map { it.id }
 
