@@ -2968,6 +2968,9 @@ async fn run_async_fetch_driver(
     let mut retry: VecDeque<PendingChunk> = VecDeque::new();
     let mut next_job = 0usize;
     let mut verify_since_yield: u32 = 0;
+    // Files a verify found damaged on disk (an existing chunk failed its checksum), logged once each so a
+    // repair says WHAT it repaired.
+    let mut repaired_files: std::collections::HashSet<usize> = std::collections::HashSet::new();
     // Resume/verify UI state, hoisted out of the driver loop so the reported file index is
     // monotonic across dispatch passes: 1-based index of the file being re-hashed among the
     // depot's verify candidates (files with pre-existing on-disk bytes).
@@ -3113,6 +3116,17 @@ async fn run_async_fetch_driver(
                             break;
                         }
                         continue;
+                    }
+                    // Bytes already on disk at this chunk's offset that don't match it: the file is damaged
+                    // or a different version (a chunk past EOF is just missing, as in a resumed download).
+                    let on_disk = handle.metadata().map(|m| m.len()).unwrap_or(0);
+                    if on_disk > chunk.offset && repaired_files.insert(file_idx) {
+                        if let (Some(log), Some(file)) = (log, manifest.files.get(file_idx)) {
+                            log(&format!(
+                                "verify-repair depot={depot_id} file={} size_on_disk={on_disk} size={} first_bad_offset={}",
+                                file.filename, file.size, chunk.offset
+                            ));
+                        }
                     }
                 }
                 ready.push_back(job);
