@@ -77,6 +77,7 @@ fun ImportFilesDialog(
 
     val selectedFiles = remember { mutableStateListOf<ContainerFileImporter.PendingFile>() }
     var replaceExisting by remember { mutableStateOf(false) }
+    var unpackZips by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var failedNames by remember { mutableStateOf<List<String>>(emptyList()) }
 
@@ -128,7 +129,7 @@ fun ImportFilesDialog(
         progressTotal = -1L
         importJob = scope.launch {
             try {
-                val result = ContainerFileImporter.import(context, files, destDir, replaceExisting) { index, name, copied, total ->
+                val result = ContainerFileImporter.import(context, files, destDir, replaceExisting, unpackZips) { index, name, copied, total ->
                     progressIndex = index
                     progressFileName = name
                     progressBytes = copied
@@ -256,6 +257,18 @@ fun ImportFilesDialog(
                             enabled = !importing,
                         )
                         Text(stringResource(R.string.import_files_replace_existing))
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = !importing) { unpackZips = !unpackZips },
+                    ) {
+                        Checkbox(
+                            checked = unpackZips,
+                            onCheckedChange = { unpackZips = it },
+                            enabled = !importing,
+                        )
+                        Text(stringResource(R.string.import_files_unpack_zips))
                     }
 
                     if (importing) {

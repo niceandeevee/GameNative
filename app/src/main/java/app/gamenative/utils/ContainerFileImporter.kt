@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,6 +61,7 @@ object ContainerFileImporter {
         files: List<PendingFile>,
         destDir: File,
         overwrite: Boolean,
+        unpackZips: Boolean = false,
         onProgress: (index: Int, fileName: String, bytesCopied: Long, bytesTotal: Long) -> Unit,
     ): ImportResult = withContext(Dispatchers.IO) {
         var copied = 0
@@ -67,6 +69,21 @@ object ContainerFileImporter {
         val failed = mutableListOf<String>()
         files.forEachIndexed { index, file ->
             currentCoroutineContext().ensureActive()
+            if (unpackZips && file.name.endsWith(".zip", ignoreCase = true)) {
+                try {
+                    onProgress(index, file.name, 0L, file.size)
+                    val input = context.contentResolver.openInputStream(file.uri) ?: throw IOException("Unable to open ${file.uri}")
+                    val result = input.use { unzipInto(it, destDir, overwrite) }
+                    copied += result.first
+                    skipped += result.second
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to unpack %s", file.name)
+                    failed.add(file.name)
+                }
+                return@forEachIndexed
+            }
             val target = File(destDir, file.name)
             if (target.exists() && !overwrite) {
                 skipped++
@@ -100,6 +117,45 @@ object ContainerFileImporter {
             }
         }
         ImportResult(copied, skipped, failed)
+    }
+
+    /**
+     * Unpacks a zip into [destDir], keeping its folders. An entry that would land outside [destDir] ("../" or an
+     * absolute path) fails the whole zip. Returns (files written, files skipped because they existed).
+     */
+    internal suspend fun unzipInto(input: java.io.InputStream, destDir: File, overwrite: Boolean): Pair<Int, Int> {
+        var written = 0
+        var skipped = 0
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val entry = zip.nextEntry ?: break
+                val target = File(destDir, entry.name)
+                if (!ensureInside(destDir, target)) throw IOException("Zip entry outside the folder: ${entry.name}")
+                if (entry.isDirectory) {
+                    target.mkdirs()
+                    continue
+                }
+                if (target.exists() && !overwrite) {
+                    skipped++
+                    continue
+                }
+                target.parentFile?.mkdirs()
+                if (target.isDirectory) throw IOException("${target.absolutePath} is a directory")
+                val part = File(target.parentFile, "${target.name}.part")
+                try {
+                    FileOutputStream(part).use { out -> zip.copyTo(out, COPY_BUFFER_SIZE) }
+                    if (!part.renameTo(target) && !(target.delete() && part.renameTo(target))) {
+                        throw IOException("Unable to rename ${part.absolutePath}")
+                    }
+                } catch (e: Throwable) {
+                    part.delete()
+                    throw e
+                }
+                written++
+            }
+        }
+        return written to skipped
     }
 
     private suspend fun copyToPart(

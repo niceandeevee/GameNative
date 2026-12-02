@@ -1423,6 +1423,7 @@
     <string name="import_files_remove">Remove</string>
     <string name="import_files_selection_summary">%1$d files, %2$s</string>
     <string name="import_files_replace_existing">Replace existing files</string>
+    <string name="import_files_unpack_zips">Unpack .zip files into this folder (keeps their folders)</string>
     <string name="import_files_copy_summary">%1$d files will be copied to %2$s</string>
     <string name="import_files_copy_button">Copy %1$d files</string>
     <string name="import_files_progress">Importing %1$d/%2$d</string>
