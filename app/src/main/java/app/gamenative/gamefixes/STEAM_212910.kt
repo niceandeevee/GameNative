@@ -37,6 +37,8 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix("dxvk", mapOf("maxDeviceMemory" to "1024")),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1")),
+        // Left in the container by the removed Plutonium fixes (a .NET-only setting the game itself never read).
+        WineEnvVarRemoveFix("DOTNET_EnableWriteXorExecute", setOf("0")),
         // An earlier build set d3d11.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
@@ -54,18 +56,5 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix("t6zm.exe", "Direct3D", mapOf("renderer" to "no3d")),
         WineAppDefaultsFix("t6zm.exe", "DllOverrides", mapOf("gameoverlayrenderer" to "", "xinput1_3" to "native,builtin")),
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
-        // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
-        DotNet32BitFix(
-            listOf("plutonium.exe"),
-            // Where plutonium.exe installs the launcher it starts next; .NET ones get the same mark.
-            listOf(PLUTONIUM_DIR, "$PLUTONIUM_DIR/bin"),
-        ),
-        // Plutonium runs the game inside its own bootstrapper process, so the game's per-exe settings go there too.
-        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "Direct3D", mapOf("renderer" to "no3d")),
-        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "DllOverrides", mapOf("gameoverlayrenderer" to "")),
-        WpfSoftwareRenderingFix(),
-        // Plutonium mod tools built on .NET 8 (e.g. the Zombies Declassified updater): CoreCLR's write-xor-execute
-        // double-maps its JIT code, which crashes it under FEX ("internal error in the .NET Runtime").
-        WineEnvVarFix(mapOf("DOTNET_EnableWriteXorExecute" to "0")),
     ),
 )

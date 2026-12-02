@@ -5095,14 +5095,12 @@ private fun unpackExecutableFile(
     WineMsiCache.deleteCachedCopies(imageFs, monoMsi)
     WineMono.ensureBase(container, monoMsi, guestProgramLauncherComponent)
     WineMono.markOwnInstall(container, imageFs)
-    WineMono.ensureArm64Runtime(container, imageFs)
     if (needsUnpacking || containerVariantChanged){
         try {
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Installing Mono..."))
             val monoOutput = WineMono.install(container, imageFs, monoMsi, guestProgramLauncherComponent)
             output.append(monoOutput)
             Timber.i("Result of mono command " + output)
-            WineMono.ensureArm64Runtime(container, imageFs)
         } catch (e: Exception) {
             Timber.e("Error during mono installation: $e")
         }
