@@ -1263,6 +1263,13 @@ class SteamAppScreen : BaseAppScreen() {
                                     SteamDownloadMode.UPDATE
                                 }
                                 val downloadInfo = SteamService.downloadApp(gameId, mode)
+                                if (downloadInfo == null) {
+                                    // Every refusal inside downloadApp is silent (no app info, no
+                                    // depots, nothing recorded to verify), which looked like the button
+                                    // doing nothing. Say so, and leave the install and markers alone.
+                                    SnackbarManager.show(context.getString(R.string.steam_verify_update_not_started))
+                                    return@launch
+                                }
                                 MarkerUtils.removeMarker(getAppDirPath(gameId), Marker.STEAM_DLL_REPLACED)
                                 MarkerUtils.removeMarker(getAppDirPath(gameId), Marker.STEAM_DLL_RESTORED)
                                 MarkerUtils.removeMarker(getAppDirPath(gameId), Marker.STEAM_COLDCLIENT_USED)

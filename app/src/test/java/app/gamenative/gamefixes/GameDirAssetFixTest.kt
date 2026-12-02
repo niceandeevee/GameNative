@@ -25,4 +25,23 @@ class GameDirAssetFixTest {
         assertFalse(File(dir, "xinput1_3.dll.tmp").exists())
         dir.deleteRecursively()
     }
+
+    @Test
+    fun removeTakesThePlacedFileOutAndRestoresTheGameCopy() {
+        val dir = Files.createTempDirectory("gamedir").toFile()
+        val target = File(dir, "xinput1_3.dll")
+        val bytes = byteArrayOf(0x4D, 0x5A, 1, 2, 3)
+
+        GameDirAssetFix.place(target, bytes)
+        assertTrue(GameDirAssetFix.remove(target))
+        assertFalse(target.exists())
+        assertFalse(GameDirAssetFix.remove(target))
+
+        target.writeBytes(byteArrayOf(9, 9))
+        GameDirAssetFix.place(target, bytes)
+        assertTrue(GameDirAssetFix.remove(target))
+        assertArrayEquals(byteArrayOf(9, 9), target.readBytes())
+        assertFalse(File(dir, "xinput1_3.dll.orig").exists())
+        dir.deleteRecursively()
+    }
 }
