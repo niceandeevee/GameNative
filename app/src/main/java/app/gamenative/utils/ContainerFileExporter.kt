@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -42,9 +44,17 @@ object ContainerFileExporter {
         val failed = mutableListOf<String>()
         val scanned = mutableListOf<String>()
         try {
-            files.forEachIndexed { index, file ->
+            files.forEachIndexed { index, selected ->
                 currentCoroutineContext().ensureActive()
+                // A folder is exported as one <name>.zip of everything under it.
+                var zipped: File? = null
                 try {
+                    val file = if (selected.isDirectory) {
+                        onProgress(index, "${selected.name}.zip", 0L, -1L)
+                        zipFolder(selected, File(context.cacheDir, "export-zips").apply { mkdirs() }).also { zipped = it }
+                    } else {
+                        selected
+                    }
                     val total = file.length()
                     onProgress(index, file.name, 0L, total)
                     val onBytes: (Long) -> Unit = { bytes -> onProgress(index, file.name, bytes, total) }
@@ -57,8 +67,10 @@ object ContainerFileExporter {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.w(e, "Failed to export %s", file.name)
-                    failed.add(file.name)
+                    Timber.w(e, "Failed to export %s", selected.name)
+                    failed.add(selected.name)
+                } finally {
+                    zipped?.delete()
                 }
             }
         } finally {
@@ -125,6 +137,42 @@ object ContainerFileExporter {
             throw e
         }
         return target
+    }
+
+    /**
+     * Zips [folder] (entries named relative to its parent, so the zip opens to `<folder>/...`) into [workDir]. Symlinks
+     * are not followed, so a link to elsewhere in the prefix can't pull a whole drive into the archive.
+     */
+    internal suspend fun zipFolder(folder: File, workDir: File): File {
+        val zip = File(workDir, "${folder.name}.zip")
+        zip.delete()
+        val base = folder.absoluteFile.parentFile ?: folder.absoluteFile
+        try {
+            ZipOutputStream(FileOutputStream(zip).buffered()).use { out ->
+                val stack = ArrayDeque<File>().apply { add(folder.absoluteFile) }
+                while (stack.isNotEmpty()) {
+                    currentCoroutineContext().ensureActive()
+                    val dir = stack.removeLast()
+                    val children = dir.listFiles()?.sortedBy { it.name } ?: continue
+                    val rel = dir.relativeTo(base).invariantSeparatorsPath
+                    if (children.isEmpty()) out.putNextEntry(ZipEntry("$rel/")).also { out.closeEntry() }
+                    for (child in children) {
+                        if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
+                        if (child.isDirectory) {
+                            stack.add(child)
+                        } else if (child.isFile) {
+                            out.putNextEntry(ZipEntry(child.relativeTo(base).invariantSeparatorsPath))
+                            FileInputStream(child).use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            zip.delete()
+            throw e
+        }
+        return zip
     }
 
     private fun uniqueTarget(dir: File, name: String): File {

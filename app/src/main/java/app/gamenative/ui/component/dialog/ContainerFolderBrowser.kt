@@ -282,6 +282,8 @@ internal fun ContainerFolderBrowser(
     showFiles: Boolean = false,
     selectedFiles: Set<File> = emptySet(),
     onToggleFile: (file: File, size: Long) -> Unit = { _, _ -> },
+    // Folders get a checkbox too (toggled through onToggleFile with size -1), e.g. to export a folder as a zip.
+    selectableFolders: Boolean = false,
     showNewFolderControl: Boolean = false,
     onCreateFolderResult: (success: Boolean) -> Unit = {},
 ) {
@@ -466,6 +468,17 @@ internal fun ContainerFolderBrowser(
                     },
                     headlineContent = {
                         Text(text = sub.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    trailingContent = if (selectableFolders) {
+                        {
+                            Checkbox(
+                                checked = sub in selectedFiles,
+                                onCheckedChange = { onToggleFile(sub, -1L) },
+                                enabled = enabled,
+                            )
+                        }
+                    } else {
+                        null
                     },
                     modifier = Modifier.clickable(enabled = enabled) {
                         state.currentDir = sub

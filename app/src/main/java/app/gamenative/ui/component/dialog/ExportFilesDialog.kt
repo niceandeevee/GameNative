@@ -172,6 +172,7 @@ fun ExportFilesDialog(
                             enabled = !exporting,
                             noContainerText = stringResource(R.string.export_files_no_container),
                             showFiles = true,
+                            selectableFolders = true,
                             selectedFiles = selectedFiles.keys,
                             onToggleFile = { file, size ->
                                 if (selectedFiles.containsKey(file)) {
@@ -209,7 +210,7 @@ fun ExportFilesDialog(
                                         stringResource(
                                             R.string.export_files_selection_summary,
                                             selectedFiles.size,
-                                            FormatUtils.formatBytes(selectedFiles.values.sum()),
+                                            FormatUtils.formatBytes(selectedFiles.values.filter { it > 0 }.sum()),
                                         )
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
