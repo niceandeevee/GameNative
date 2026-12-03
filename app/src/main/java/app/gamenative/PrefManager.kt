@@ -19,6 +19,7 @@ import app.gamenative.data.GameSource
 import app.gamenative.data.SteamApp
 import app.gamenative.data.filterForCountry
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.powercontrol.autotuning.DeviceGate
 import app.gamenative.enums.AppTheme
 import app.gamenative.ui.enums.AppFilter
@@ -249,6 +250,48 @@ object PrefManager {
             setPref(GAMESCOPE_GUEST_GL, value)
         }
 
+    private val NEURALSCALE_BACKEND = stringPreferencesKey("neuralscaleBackend")
+    var neuralscaleBackend: String
+        get() = getPref(NEURALSCALE_BACKEND, NeuralscaleSettings.BACKEND_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_BACKEND, value)
+        }
+
+    private val NEURALSCALE_SYNC = stringPreferencesKey("neuralscaleSync")
+    var neuralscaleSync: String
+        get() = getPref(NEURALSCALE_SYNC, NeuralscaleSettings.SYNC_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SYNC, value)
+        }
+
+    private val NEURALSCALE_SHARPNESS = intPreferencesKey("neuralscaleSharpness")
+    var neuralscaleSharpness: Int
+        get() = getPref(NEURALSCALE_SHARPNESS, NeuralscaleSettings.SHARPNESS_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SHARPNESS, value)
+        }
+
+    private val NEURALSCALE_SPOOF = stringPreferencesKey("neuralscaleSpoof")
+    var neuralscaleSpoof: String
+        get() = getPref(NEURALSCALE_SPOOF, NeuralscaleSettings.SPOOF_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SPOOF, value)
+        }
+
+    private val NEURALSCALE_POWER = stringPreferencesKey("neuralscalePower")
+    var neuralscalePower: String
+        get() = getPref(NEURALSCALE_POWER, NeuralscaleSettings.POWER_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_POWER, value)
+        }
+
+    private val NEURALSCALE_ULTRAPERF = booleanPreferencesKey("neuralscaleUltraPerf")
+    var neuralscaleUltraPerf: Boolean
+        get() = getPref(NEURALSCALE_ULTRAPERF, false)
+        set(value) {
+            setPref(NEURALSCALE_ULTRAPERF, value)
+        }
+
     private val DISPLAY_RENDERER_MODE = stringPreferencesKey("display_renderer_mode")
     var displayRendererMode: String
         get() {
@@ -412,7 +455,7 @@ object PrefManager {
     var quickMenuLastTab: Int
         get() = getPref(QUICK_MENU_LAST_TAB, 0)
         set(value) {
-            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 8))
+            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 9))
         }
 
     private val SHOW_FPS = booleanPreferencesKey("show_fps")
