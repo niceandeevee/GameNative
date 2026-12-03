@@ -37,6 +37,7 @@ object ContainerFileExporter {
         context: Context,
         files: List<File>,
         gameName: String,
+        splitLargeFiles: Boolean = false,
         onProgress: (index: Int, fileName: String, bytesCopied: Long, bytesTotal: Long) -> Unit,
     ): ExportResult = withContext(Dispatchers.IO) {
         val relativePath = destinationLabel(gameName)
@@ -55,13 +56,28 @@ object ContainerFileExporter {
                     } else {
                         selected
                     }
-                    val total = file.length()
-                    onProgress(index, file.name, 0L, total)
-                    val onBytes: (Long) -> Unit = { bytes -> onProgress(index, file.name, bytes, total) }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        exportToMediaStore(context, file, relativePath, total, onBytes)
+                    val createdParts = mutableListOf<File>()
+                    val pieces = if (splitLargeFiles && file.length() > SPLIT_PART_BYTES) {
+                        splitIntoParts(file, File(context.cacheDir, "export-parts").apply { mkdirs() }).onEach { createdParts += it }
                     } else {
-                        scanned += exportToPublicDir(file, relativePath, total, onBytes).absolutePath
+                        sequenceOf(file)
+                    }
+                    try {
+                        for (piece in pieces) {
+                            currentCoroutineContext().ensureActive()
+                            val total = piece.length()
+                            onProgress(index, piece.name, 0L, total)
+                            val onBytes: (Long) -> Unit = { bytes -> onProgress(index, piece.name, bytes, total) }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                exportToMediaStore(context, piece, relativePath, total, onBytes)
+                            } else {
+                                scanned += exportToPublicDir(piece, relativePath, total, onBytes).absolutePath
+                            }
+                            // Parts are copied one at a time, so only one sits in the cache at once.
+                            if (piece != file) piece.delete()
+                        }
+                    } finally {
+                        createdParts.forEach { it.delete() }
                     }
                     copied++
                 } catch (e: CancellationException) {
@@ -137,6 +153,34 @@ object ContainerFileExporter {
             throw e
         }
         return target
+    }
+
+    /** Parts stay under upload limits of 25-30 MB. */
+    const val SPLIT_PART_BYTES = 24L * 1024 * 1024
+
+    /**
+     * Splits [file] into `<name>.001`, `<name>.002`, ... of at most [partBytes] each, written lazily: each part is
+     * created only when the returned sequence reaches it, so the caller can export and delete one before the next.
+     * Joining them back is a plain concatenation (`cat name.0* > name`, `copy /b`, 7-Zip opens `.001`).
+     */
+    internal fun splitIntoParts(file: File, workDir: File, partBytes: Long = SPLIT_PART_BYTES): Sequence<File> = sequence {
+        val count = ((file.length() + partBytes - 1) / partBytes).toInt().coerceAtLeast(1)
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(256 * 1024)
+            for (i in 1..count) {
+                val part = File(workDir, "%s.%03d".format(file.name, i))
+                FileOutputStream(part).use { out ->
+                    var left = partBytes
+                    while (left > 0) {
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        left -= read
+                    }
+                }
+                yield(part)
+            }
+        }
     }
 
     /**
