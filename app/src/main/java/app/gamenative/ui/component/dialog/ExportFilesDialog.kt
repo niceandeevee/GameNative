@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +66,7 @@ fun ExportFilesDialog(
     val browser = rememberContainerFolderBrowserState(gameRootDir, winePrefix)
 
     val selectedFiles = remember { mutableStateMapOf<File, Long>() }
+    var splitLargeFiles by remember { mutableStateOf(false) }
     var failedNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var permissionDenied by remember { mutableStateOf(false) }
     val destinationLabel = remember(gameName) { ContainerFileExporter.destinationLabel(gameName) }
@@ -88,7 +91,7 @@ fun ExportFilesDialog(
         progressTotal = -1L
         exportJob = scope.launch {
             try {
-                val result = ContainerFileExporter.export(context, files, gameName) { index, name, copied, total ->
+                val result = ContainerFileExporter.export(context, files, gameName, splitLargeFiles) { index, name, copied, total ->
                     progressIndex = index
                     progressFileName = name
                     progressBytes = copied
@@ -182,6 +185,20 @@ fun ExportFilesDialog(
                                 }
                             },
                         )
+                        // Offered once something big is ticked: parts fit upload limits (e.g. to send a file for help).
+                        if (selectedFiles.values.any { it > ContainerFileExporter.SPLIT_PART_BYTES }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable(enabled = !exporting) { splitLargeFiles = !splitLargeFiles },
+                            ) {
+                                Checkbox(
+                                    checked = splitLargeFiles,
+                                    onCheckedChange = { splitLargeFiles = it },
+                                    enabled = !exporting,
+                                )
+                                Text(stringResource(R.string.export_files_split_large))
+                            }
+                        }
                     }
 
                     if (exporting) {

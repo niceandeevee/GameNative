@@ -1435,6 +1435,7 @@
     <string name="import_files_failed_header">These files could not be imported:</string>
     <string name="export_files_title">Export Files</string>
     <string name="export_files_source">Choose files to export</string>
+    <string name="export_files_split_large">Split files over 24 MB into numbered parts (.001, .002, …)</string>
     <string name="export_files_source_hint">Tick the files you want to copy out of the game\'s container. A ticked folder is saved as one .zip.</string>
     <string name="export_files_selection_summary">%1$d files selected · %2$s</string>
     <string name="export_files_clear">Clear</string>
