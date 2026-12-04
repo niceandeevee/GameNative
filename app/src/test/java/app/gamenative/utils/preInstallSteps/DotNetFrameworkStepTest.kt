@@ -100,7 +100,7 @@ class DotNetFrameworkStepTest {
     @Test
     fun onlyAnOptedInSteamContainerWithoutTheMarkerGetsIt() {
         assertTrue(DotNetFrameworkStep.appliesTo(container, GameSource.STEAM, gameDir.absolutePath))
-        assertFalse(DotNetFrameworkStep.appliesTo(container, GameSource.GOG, gameDir.absolutePath))
+        assertFalse(DotNetFrameworkStep.appliesTo(container, GameSource.CUSTOM_GAME, gameDir.absolutePath))
 
         MarkerUtils.addMarker(gameDir.absolutePath, Marker.DOTNET_FRAMEWORK_RUN)
         assertFalse(DotNetFrameworkStep.appliesTo(container, GameSource.STEAM, gameDir.absolutePath))

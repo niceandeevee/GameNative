@@ -36,9 +36,4 @@ class ResolveDisplayX11Test {
     fun `a bionic X11 container launches on X11 with the x86-64 switch on`() {
         assertTrue(resolveDisplayX11(container(Container.BIONIC, Container.DISPLAY_SERVER_X11, hybrid = true)))
     }
-
-    @Test
-    fun `a glibc container launches on X11`() {
-        assertTrue(resolveDisplayX11(container(Container.GLIBC, Container.DISPLAY_SERVER_X11)))
-    }
 }

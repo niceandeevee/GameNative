@@ -147,16 +147,25 @@ public class Keyboard {
                 device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
+    /**
+     * A soft keyboard with no text field to type into sends text it has no key events for (a non-Latin letter,
+     * several characters at once) as one ACTION_MULTIPLE event that carries the text. Android deprecated that
+     * event and getCharacters() without a replacement and still delivers it, so this is the only way to read it.
+     * Returns null when the event is not such a text event.
+     */
+    @SuppressWarnings("deprecation")
+    private Boolean injectTextEvent(KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_MULTIPLE || event.getKeyCode() != KeyEvent.KEYCODE_UNKNOWN) return null;
+        String characters = event.getCharacters();
+        if (characters == null) return false;
+        characters.codePoints().forEach(xServer::injectCharacter);
+        return true;
+    }
+
     public boolean onVirtualKeyEvent(KeyEvent event) {
+        Boolean typedText = injectTextEvent(event);
+        if (typedText != null) return typedText;
         int action = event.getAction();
-        if (action == KeyEvent.ACTION_MULTIPLE && event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN) {
-            // A soft keyboard with no text field to type into sends text it has no key events for (a non-Latin letter,
-            // several characters at once) as one event that carries the text.
-            String characters = event.getCharacters();
-            if (characters == null) return false;
-            characters.codePoints().forEach(xServer::injectCharacter);
-            return true;
-        }
         if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
             int keyCode = event.getKeyCode();
             if (keyCode >= keycodeMap.length) return false;
