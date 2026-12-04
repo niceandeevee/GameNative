@@ -1,7 +1,8 @@
 name: Compile check
 
 # Fast feedback for refactors on working branches: compiles the Modern debug app and its unit
-# tests (no test run, no APK). The PR check runs the tests.
+# tests (no test run, no APK). The PR check runs the tests. A push to a branch that already has an
+# open pull request into master is skipped: that PR's check compiles the same commit and tests it.
 on:
   push:
     branches-ignore: [ "master" ]
@@ -13,8 +14,32 @@ concurrency:
   group: compile-check-${{ github.sha }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
+  pr-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      open-pr: ${{ steps.lookup.outputs.open-pr }}
+    steps:
+      - name: Look for an open pull request into master from this branch
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # On a failed lookup, compile anyway: skipping is only an optimisation
+          count=$(gh api -X GET "repos/${{ github.repository }}/pulls" -f state=open -f base=master \
+            -f head="${{ github.repository_owner }}:$BRANCH" --jq length) || count=0
+          echo "open-pr=$([ "${count:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Open pull requests into master from $BRANCH: ${count:-0}"
+
   compile:
+    needs: pr-check
+    if: needs.pr-check.outputs.open-pr != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
