@@ -122,8 +122,8 @@ private fun downloadsPath(context: Context, docId: String): String? = when {
 }
 
 private fun needsAllFilesAccess(uri: Uri): Boolean =
-    !BuildConfig.MODERN_ANDROID &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+    // This fork declares MANAGE_EXTERNAL_STORAGE, so a Downloads pick can ask for it.
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
         uri.authority == DOWNLOADS_AUTHORITY &&
         DocumentsContract.getTreeDocumentId(uri).startsWith("msd:") &&
         !Environment.isExternalStorageManager()
