@@ -231,7 +231,6 @@ class MainViewModel @Inject constructor(
         bootAwaitingGameWindow = false
         bootingSplashTimeoutJob?.cancel()
         bootingSplashTimeoutJob = null
-        bootAwaitingGameWindow = false
         setShowBootingSplash(false)
     }
 
