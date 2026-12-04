@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +35,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.gamenative.R
 import app.gamenative.launch.AnticheatGate
-import app.gamenative.ui.component.RingButton
-import app.gamenative.ui.component.RingCheckbox
-import app.gamenative.ui.component.RingTextButton
-import app.gamenative.ui.theme.PluviaTheme
-import app.gamenative.ui.theme.ThemedDialogSurface
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -49,12 +48,12 @@ fun AnticheatWarningDialog(onChoice: (AnticheatGate.Choice) -> Unit) {
             dismissOnClickOutside = false,
         ),
     ) {
-        ThemedDialogSurface(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight(),
             shape = RoundedCornerShape(20.dp),
-            color = PluviaTheme.colors.surfaceElevated,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
@@ -87,7 +86,7 @@ fun AnticheatWarningDialog(onChoice: (AnticheatGate.Choice) -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RingCheckbox(
+                        Checkbox(
                             checked = accepted,
                             onCheckedChange = { accepted = it },
                             modifier = Modifier.focusRequester(checkboxFocusRequester),
@@ -106,16 +105,16 @@ fun AnticheatWarningDialog(onChoice: (AnticheatGate.Choice) -> Unit) {
                         .padding(top = 16.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    RingTextButton(onClick = { onChoice(AnticheatGate.Choice.CANCEL) }) {
+                    TextButton(onClick = { onChoice(AnticheatGate.Choice.CANCEL) }) {
                         Text(stringResource(R.string.cancel))
                     }
-                    RingTextButton(
+                    TextButton(
                         onClick = { onChoice(AnticheatGate.Choice.PLAY_WITHOUT) },
                         modifier = Modifier.padding(start = 8.dp),
                     ) {
                         Text(stringResource(R.string.anticheat_warning_play_without))
                     }
-                    RingButton(
+                    Button(
                         onClick = { onChoice(AnticheatGate.Choice.PLAY) },
                         enabled = accepted,
                         modifier = Modifier.padding(start = 8.dp),

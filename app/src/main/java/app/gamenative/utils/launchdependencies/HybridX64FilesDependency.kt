@@ -4,7 +4,7 @@ import android.content.Context
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.service.SteamService
-import app.gamenative.ui.screen.support.SupportGameFiles
+import app.gamenative.utils.FileHashes
 import app.gamenative.utils.LOADING_PROGRESS_UNKNOWN
 import com.winlator.container.Container
 import com.winlator.core.FileUtils
@@ -106,7 +106,7 @@ object HybridX64FilesDependency : LaunchDependency {
         try {
             download(context, LinuxFexHybrid.RUNTIME_ARCHIVE, archive, onProgress)
             onProgress(LOADING_PROGRESS_UNKNOWN)
-            val sha256 = SupportGameFiles.sha256(archive)
+            val sha256 = FileHashes.sha256(archive)
             if (!sha256.equals(LinuxFexHybrid.RUNTIME_SHA256, ignoreCase = true)) {
                 Timber.tag(TAG).e("%s has sha256 %s", LinuxFexHybrid.RUNTIME_ARCHIVE, sha256)
                 throw IllegalStateException(context.getString(R.string.anticheat_download_failed))

@@ -250,11 +250,8 @@ fun GeneralTabContent(
                 onCheckedChange = { state.config.value = config.copy(portraitBelowCutout = it) },
             )
         }
-        val audioDrivers = if (config.containerVariant.equals(Container.GLIBC, ignoreCase = true)) {
-            state.audioDrivers.filterNot { StringUtils.parseIdentifier(it) == Container.AUDIO_DRIVER_GNAUDIO }
-        } else {
-            state.audioDrivers
-        }
+        // Bionic only in this fork, so GNAudio is always offered.
+        val audioDrivers = state.audioDrivers
         SettingsListDropdown(
             colors = settingsTileColors(),
             title = { Text(text = stringResource(R.string.audio_driver)) },

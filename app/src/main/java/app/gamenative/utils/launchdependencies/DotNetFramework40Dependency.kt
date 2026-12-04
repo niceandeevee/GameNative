@@ -5,11 +5,10 @@ import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.service.SteamService
 import app.gamenative.utils.DotNetFramework40Step
+import app.gamenative.utils.FileHashes
 import app.gamenative.utils.DotNetFrameworkStep
 import app.gamenative.utils.PreInstallSteps
 import com.winlator.container.Container
-import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
@@ -45,7 +44,7 @@ object DotNetFramework40Dependency : LaunchDependency {
         try {
             dest.parentFile?.mkdirs()
             SteamService.fetchFile(DotNetFramework40Step.URL, dest, callbacks.setLoadingProgress)
-            val sha256 = sha256(dest)
+            val sha256 = FileHashes.sha256(dest)
             if (!sha256.equals(DotNetFramework40Step.SHA256, ignoreCase = true)) {
                 dest.delete()
                 Timber.tag(TAG).e("%s has sha256 %s, deleted", DotNetFramework40Step.FILE_NAME, sha256)
@@ -60,18 +59,5 @@ object DotNetFramework40Dependency : LaunchDependency {
             Timber.tag(TAG).w(e, "Download of %s failed", DotNetFramework40Step.FILE_NAME)
         }
         callbacks.setLoadingProgress(1f)
-    }
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(1 shl 16)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

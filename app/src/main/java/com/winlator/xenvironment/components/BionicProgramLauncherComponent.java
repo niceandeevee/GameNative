@@ -130,8 +130,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             return null;
         }
     }
-        return imageFs.getLibDir() + "/" + BuildConfig.PRELOAD_BIONIC_SO;
-    }
 
     /** Numeric Steam appid for the game in this container (e.g. "221380").
      *  Set from XServerScreen before start(); only consumed in real-Steam mode

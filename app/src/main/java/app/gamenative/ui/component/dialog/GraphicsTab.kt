@@ -757,14 +757,13 @@ private fun NeuralscaleRows(state: ContainerConfigState) {
         }
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(text = stringResource(R.string.neuralscale_sharpness))
-            ThemedSlider(
+            Slider(
                 value = config.neuralscaleSharpness.toFloat(),
                 onValueChange = { newValue ->
                     val clamped = newValue.roundToInt().coerceIn(0, 100)
                     state.config.value = config.copy(neuralscaleSharpness = clamped)
                 },
                 valueRange = 0f..100f,
-                colors = PluviaTheme.sliderColors(),
             )
             Text(text = "${config.neuralscaleSharpness}%")
         }
