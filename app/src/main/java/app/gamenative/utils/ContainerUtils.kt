@@ -6,6 +6,7 @@ import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.enums.Marker
 import app.gamenative.inputcontrols.ControlProfileService
 import app.gamenative.service.SteamService
@@ -36,12 +37,19 @@ object ContainerUtils {
     )
 
     const val WRAPPER_TURNIP_CAPABLE = "Turnip v26.2.0 R4"
+    const val WRAPPER_ADRENO_85X = "Rutabaga-26.10.10"
     const val WRAPPER_ADRENO_8ELITE_GEN5 = "Turnip Adreno Driver T26 (@Mr_Purple_666)"
     const val WRAPPER_ADRENO_8ELITE = "Turnip Gen8 V30"
     const val WRAPPER_ADRENO_A12 = "Turnip v26.1.0 A12 Fix"
 
     val wrapperDriverDefaults: List<String> =
-        listOf(WRAPPER_TURNIP_CAPABLE, WRAPPER_ADRENO_8ELITE_GEN5, WRAPPER_ADRENO_8ELITE, WRAPPER_ADRENO_A12)
+        listOf(
+            WRAPPER_TURNIP_CAPABLE,
+            WRAPPER_ADRENO_85X,
+            WRAPPER_ADRENO_8ELITE_GEN5,
+            WRAPPER_ADRENO_8ELITE,
+            WRAPPER_ADRENO_A12,
+        )
 
     fun setContainerDefaults(context: Context) {
         // Override default driver and DXVK version based on Turnip capability
@@ -62,6 +70,14 @@ object ContainerUtils {
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_A12
+            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
+            DefaultVersion.ASYNC_CACHE = "1"
+        } else if (GPUInformation.isAdreno85x(context)) {
+            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
+            DefaultVersion.DXVK = "2.4.1-gplasync"
+            DefaultVersion.VKD3D = "2.14.1"
+            DefaultVersion.WRAPPER = WRAPPER_ADRENO_85X
             DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8EliteGen5(context)) {
@@ -124,6 +140,7 @@ object ContainerUtils {
             dxwrapperConfig = PrefManager.dxWrapperConfig,
             audioDriver = PrefManager.audioDriver,
             pulseaudioLowLatency = PrefManager.pulseaudioLowLatency,
+            gnaudioLowLatency = PrefManager.gnaudioLowLatency,
             micEnabled = PrefManager.micEnabled,
             wincomponents = PrefManager.winComponents,
             drives = PrefManager.drives,
@@ -167,6 +184,12 @@ object ContainerUtils {
             hdrEnabled = PrefManager.hdrEnabled,
             gamescopeOutputResolution = PrefManager.gamescopeOutputResolution,
             gamescopeGuestGl = PrefManager.gamescopeGuestGl,
+            neuralscaleBackend = PrefManager.neuralscaleBackend,
+            neuralscaleSync = PrefManager.neuralscaleSync,
+            neuralscaleSharpness = PrefManager.neuralscaleSharpness,
+            neuralscaleSpoof = PrefManager.neuralscaleSpoof,
+            neuralscalePower = PrefManager.neuralscalePower,
+            neuralscaleUltraPerf = PrefManager.neuralscaleUltraPerf,
             useSteamInput = PrefManager.useSteamInput,
             enableXInput = PrefManager.xinputEnabled,
 			enableDInput = PrefManager.dinputEnabled,
@@ -197,6 +220,7 @@ object ContainerUtils {
         PrefManager.dxWrapperConfig = containerData.dxwrapperConfig
         PrefManager.audioDriver = containerData.audioDriver
         PrefManager.pulseaudioLowLatency = containerData.pulseaudioLowLatency
+        PrefManager.gnaudioLowLatency = containerData.gnaudioLowLatency
         PrefManager.micEnabled = containerData.micEnabled
         PrefManager.winComponents = containerData.wincomponents
         PrefManager.drives = containerData.drives
@@ -220,6 +244,12 @@ object ContainerUtils {
         PrefManager.hdrEnabled = containerData.hdrEnabled
         PrefManager.gamescopeOutputResolution = containerData.gamescopeOutputResolution
         PrefManager.gamescopeGuestGl = containerData.gamescopeGuestGl
+        PrefManager.neuralscaleBackend = containerData.neuralscaleBackend
+        PrefManager.neuralscaleSync = containerData.neuralscaleSync
+        PrefManager.neuralscaleSharpness = containerData.neuralscaleSharpness
+        PrefManager.neuralscaleSpoof = containerData.neuralscaleSpoof
+        PrefManager.neuralscalePower = containerData.neuralscalePower
+        PrefManager.neuralscaleUltraPerf = containerData.neuralscaleUltraPerf
         PrefManager.disableMouseInput = containerData.disableMouseInput
         PrefManager.externalDisplayInputMode = containerData.externalDisplayMode
         PrefManager.externalDisplaySwap = containerData.externalDisplaySwap
@@ -323,14 +353,17 @@ object ContainerUtils {
             dxwrapperConfig = container.dxWrapperConfig,
             audioDriver = container.audioDriver,
             pulseaudioLowLatency = container.getPulseaudioLowLatency(),
+            gnaudioLowLatency = container.getGnaudioLowLatency(),
             micEnabled = container.getMicEnabled(),
             wincomponents = container.winComponents,
             drives = container.drives,
             execArgs = container.execArgs,
             executablePath = container.executablePath,
             showFPS = false,
-            launchRealSteam = container.isLaunchRealSteam,
-            launchBionicSteam = container.isLaunchBionicSteam,
+            launchRealSteam = container.isLaunchRealSteamSetting,
+            launchBionicSteam = container.isLaunchBionicSteamSetting,
+            enableAnticheat = container.isEnableAnticheat,
+            anticheatUserSet = container.isAnticheatUserSet,
             allowSteamUpdates = container.isAllowSteamUpdates,
             steamType = container.getSteamType(),
             cpuList = container.cpuList,
@@ -383,6 +416,31 @@ object ContainerUtils {
                 GamescopeSettings.EXTRA_GUEST_GL,
                 GamescopeSettings.GUEST_GL_DEFAULT,
             ),
+            neuralscaleBackend = container.getExtra(
+                NeuralscaleSettings.EXTRA_BACKEND,
+                NeuralscaleSettings.BACKEND_DEFAULT,
+            ),
+            neuralscaleSync = container.getExtra(
+                NeuralscaleSettings.EXTRA_SYNC,
+                NeuralscaleSettings.SYNC_DEFAULT,
+            ),
+            neuralscaleSharpness = container.getExtra(
+                NeuralscaleSettings.EXTRA_SHARPNESS,
+                NeuralscaleSettings.SHARPNESS_DEFAULT.toString(),
+            ).toIntOrNull() ?: NeuralscaleSettings.SHARPNESS_DEFAULT,
+            neuralscaleSpoof = container.getExtra(
+                NeuralscaleSettings.EXTRA_SPOOF,
+                NeuralscaleSettings.SPOOF_DEFAULT,
+            ),
+            neuralscalePower = container.getExtra(
+                NeuralscaleSettings.EXTRA_POWER,
+                NeuralscaleSettings.POWER_DEFAULT,
+            ),
+            neuralscaleUltraPerf = container.getExtra(
+                NeuralscaleSettings.EXTRA_ULTRAPERF,
+                "0",
+            ) == "1",
+            neuralscaleGameApis = NeuralscaleSettings.gameApisCsv(container),
             videoMemorySize = videoMemorySize,
             mouseWarpOverride = mouseWarpOverride,
             sharpnessEffect = container.getExtra("sharpnessEffect", "None"),
@@ -474,6 +532,11 @@ object ContainerUtils {
                 "wincomponents" -> value?.let { updatedData.copy(wincomponents = it as? String ?: updatedData.wincomponents) } ?: updatedData
                 "videoMemorySize" -> value?.let { updatedData.copy(videoMemorySize = it as? String ?: updatedData.videoMemorySize) } ?: updatedData
                 "launchBionicSteam" -> value?.let { updatedData.copy(launchBionicSteam = it as? Boolean ?: updatedData.launchBionicSteam) } ?: updatedData
+                // a known config only offers the x86-64 switch; the user's own choice stays
+                "enableAnticheat" -> (value as? Boolean)
+                    ?.takeUnless { updatedData.anticheatUserSet }
+                    ?.let { updatedData.copy(enableAnticheat = it) }
+                    ?: updatedData
                 "launchRealSteam" -> value?.let { updatedData.copy(launchRealSteam = it as? Boolean ?: updatedData.launchRealSteam) } ?: updatedData
                 "steamType" -> value?.let { updatedData.copy(steamType = (it as? String)?.takeIf { s -> s.isNotBlank() } ?: updatedData.steamType) } ?: updatedData
                 else -> updatedData
@@ -498,8 +561,9 @@ object ContainerUtils {
         val previousSteamOfflineMode: Boolean = container.isSteamOfflineMode()
 
         val previousUnpackFiles: Boolean = container.isUnpackFiles
-        val previousLaunchBionicSteam: Boolean = container.isLaunchBionicSteam
-        val previousLaunchRealSteam: Boolean = container.isLaunchRealSteam
+        val previousLaunchBionicSteam: Boolean = container.isLaunchBionicSteamSetting
+        val previousLaunchRealSteam: Boolean = container.isLaunchRealSteamSetting
+        val previousAnticheat: Boolean = container.isAnticheatEnabled
         val userRegFile = File(container.rootDir, ".wine/user.reg")
         WineRegistryEditor(userRegFile).use { registryEditor ->
             registryEditor.setStringValue("Software\\Wine\\Direct3D", "renderer", containerData.renderer)
@@ -532,6 +596,7 @@ object ContainerUtils {
         container.dxWrapperConfig = containerData.dxwrapperConfig
         container.audioDriver = containerData.audioDriver
         container.setPulseaudioLowLatency(containerData.pulseaudioLowLatency)
+        container.setGnaudioLowLatency(containerData.gnaudioLowLatency)
         container.setMicEnabled(containerData.micEnabled)
         container.winComponents = containerData.wincomponents
         container.drives = containerData.drives
@@ -543,8 +608,11 @@ object ContainerUtils {
         container.isShowFPS = false
         container.isLaunchRealSteam = containerData.launchRealSteam
         container.isLaunchBionicSteam = containerData.launchBionicSteam
+        container.isEnableAnticheat = containerData.enableAnticheat
+        container.isAnticheatUserSet = containerData.anticheatUserSet
         if (previousLaunchBionicSteam != containerData.launchBionicSteam ||
-            previousLaunchRealSteam != containerData.launchRealSteam) {
+            previousLaunchRealSteam != containerData.launchRealSteam ||
+            previousAnticheat != container.isAnticheatEnabled) {
             container.setNeedsUnpacking(true)
         }
         container.isAllowSteamUpdates = containerData.allowSteamUpdates
@@ -588,6 +656,12 @@ object ContainerUtils {
         container.putExtra("sharpnessEffect", containerData.sharpnessEffect)
         container.putExtra(GamescopeSettings.EXTRA_OUTPUT_RESOLUTION, containerData.gamescopeOutputResolution)
         container.putExtra(GamescopeSettings.EXTRA_GUEST_GL, containerData.gamescopeGuestGl)
+        container.putExtra(NeuralscaleSettings.EXTRA_BACKEND, containerData.neuralscaleBackend)
+        container.putExtra(NeuralscaleSettings.EXTRA_SYNC, containerData.neuralscaleSync)
+        container.putExtra(NeuralscaleSettings.EXTRA_SHARPNESS, containerData.neuralscaleSharpness.toString())
+        container.putExtra(NeuralscaleSettings.EXTRA_SPOOF, containerData.neuralscaleSpoof)
+        container.putExtra(NeuralscaleSettings.EXTRA_POWER, containerData.neuralscalePower)
+        container.putExtra(NeuralscaleSettings.EXTRA_ULTRAPERF, if (containerData.neuralscaleUltraPerf) "1" else "0")
         container.putExtra("sharpnessLevel", containerData.sharpnessLevel.toString())
         container.putExtra("sharpnessDenoise", containerData.sharpnessDenoise.toString())
         container.putExtra("vibrationIntensity", containerData.vibrationIntensity.coerceIn(0, 100).toString())
@@ -854,6 +928,7 @@ object ContainerUtils {
                 dxwrapperConfig = PrefManager.dxWrapperConfig,
                 audioDriver = PrefManager.audioDriver,
                 pulseaudioLowLatency = PrefManager.pulseaudioLowLatency,
+                gnaudioLowLatency = PrefManager.gnaudioLowLatency,
                 micEnabled = PrefManager.micEnabled,
                 wincomponents = PrefManager.winComponents,
                 drives = drives,
@@ -884,6 +959,12 @@ object ContainerUtils {
                 hdrEnabled = PrefManager.hdrEnabled,
                 gamescopeOutputResolution = PrefManager.gamescopeOutputResolution,
                 gamescopeGuestGl = PrefManager.gamescopeGuestGl,
+                neuralscaleBackend = PrefManager.neuralscaleBackend,
+                neuralscaleSync = PrefManager.neuralscaleSync,
+                neuralscaleSharpness = PrefManager.neuralscaleSharpness,
+                neuralscaleSpoof = PrefManager.neuralscaleSpoof,
+                neuralscalePower = PrefManager.neuralscalePower,
+                neuralscaleUltraPerf = PrefManager.neuralscaleUltraPerf,
                 videoMemorySize = PrefManager.videoMemorySize,
                 mouseWarpOverride = PrefManager.mouseWarpOverride,
                 enableXInput = PrefManager.xinputEnabled,

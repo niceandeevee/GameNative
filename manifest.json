@@ -1,8 +1,26 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-13",
+  "updatedAt": "2026-11-25",
   "items": {
     "driver": [
+      {
+        "id": "Rutabaga-26.10.10",
+        "name": "Turnip_Rutabaga_26.10.10",
+        "url": "https://downloads.gamenative.app/drivers/Turnip_Rutabaga_26.10.10.zip",
+        "variant": "bionic"
+      },
+      {
+        "id": "Turnip Gen8 V38",
+        "name": "Turnip_Gen8_V38",
+        "url": "https://downloads.gamenative.app/drivers/Turnip_Gen8_V38.zip",
+        "variant": "bionic"
+      },
+      {
+        "id": "Turnip v27.0.0-R1",
+        "name": "Turnip_v27.0.0-R1",
+        "url": "https://downloads.gamenative.app/drivers/Turnip_v27.0.0-R1.zip",
+        "variant": "bionic"
+      },
       {
         "id": "Turnip Gen8 V37",
         "name": "Turnip_Gen8_V37",
@@ -887,6 +905,42 @@
         "id": "proton-11.0-2-arm64ec-9",
         "name": "Proton 11.0-2 ARM64ec (9)",
         "url": "https://downloads.gamenative.app/proton-11.0-2-arm64ec-9.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-2-x86_64-12",
+        "name": "Proton 11.0-2 x86-64 (12)",
+        "url": "https://downloads.gamenative.app/proton-11.0-2-x86_64-12.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-2-arm64ec-12",
+        "name": "Proton 11.0-2 ARM64ec (12)",
+        "url": "https://downloads.gamenative.app/proton-11.0-2-arm64ec-12.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-2-x86_64-13",
+        "name": "Proton 11.0-2 x86-64 (13)",
+        "url": "https://downloads.gamenative.app/proton-11.0-2-x86_64-13.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-2-arm64ec-13",
+        "name": "Proton 11.0-2 ARM64ec (13)",
+        "url": "https://downloads.gamenative.app/proton-11.0-2-arm64ec-13.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-3-x86_64-1",
+        "name": "Proton 11.0-3 x86-64 (1)",
+        "url": "https://downloads.gamenative.app/proton-11.0-3-x86_64-1.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "proton-11.0-3-arm64ec-1",
+        "name": "Proton 11.0-3 ARM64ec (1)",
+        "url": "https://downloads.gamenative.app/proton-11.0-3-arm64ec-1.wcp",
         "variant": "bionic"
       }
     ],

@@ -47,6 +47,8 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Keyboard
@@ -96,6 +98,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
+import app.gamenative.neuralscale.NeuralscaleSettings
+import app.gamenative.neuralscale.NeuralScalePayload
+import app.gamenative.neuralscale.NeuralscaleQuickMenuTab
 import app.gamenative.R
 import app.gamenative.data.GyroSettings
 import app.gamenative.powercontrol.PowerManager
@@ -144,6 +149,7 @@ private object QuickMenuTab {
     const val INVITE = 6
     const val POWER = 7
     const val GAMESCOPE = 8
+    const val NEURALSCALE = 9
 }
 
 private class GyroQuickMenuState(private val container: Container) {
@@ -524,10 +530,23 @@ fun QuickMenu(
     // The effects tab drives the XServer renderer; a gamescope session applies its effects through
     // the gamescope tab instead.
     val hasEffectsTab = !isGamescopeSession && (renderer != null || glRenderer != null)
+    val nsContext = LocalContext.current.applicationContext
+    val nsReady by NeuralScalePayload.ready
+    val nsInstalled = nsReady || remember(nsContext) { NeuralScalePayload.isReady(nsContext.filesDir) }
+    val nsBionic = container == null || container.containerVariant.equals(Container.BIONIC, ignoreCase = true)
+    val nsBackendOn = remember(container?.id) {
+        NeuralscaleSettings.backend(container) != NeuralscaleSettings.BACKEND_OFF
+    }
+    // Read once per container (it stats file_detection.json), and only when upscaling is on.
+    val nsGameOk = remember(container?.id, nsBackendOn) {
+        nsBackendOn && NeuralscaleSettings.gameCanUpscale(NeuralscaleSettings.gameApisCsv(container)) != false
+    }
+    val hasNeuralscaleTab = nsInstalled && nsBionic && nsBackendOn && nsGameOk
     var selectedTab by rememberSaveable {
         mutableIntStateOf(
             when {
                 PrefManager.quickMenuLastTab == QuickMenuTab.LSFG && !isLsfgAvailable -> QuickMenuTab.HUD
+                PrefManager.quickMenuLastTab == QuickMenuTab.NEURALSCALE && !hasNeuralscaleTab -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.INVITE && inviteMenu == null -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.POWER -> QuickMenuTab.HUD
                 PrefManager.quickMenuLastTab == QuickMenuTab.GAMESCOPE && !isGamescopeSession -> QuickMenuTab.HUD
@@ -539,6 +558,7 @@ fun QuickMenu(
     val selectedTabLabelResId = when (selectedTab) {
         QuickMenuTab.HUD -> R.string.performance_hud
         QuickMenuTab.LSFG -> R.string.lsfg_tab_title
+        QuickMenuTab.NEURALSCALE -> R.string.neuralscale_tab_title
         QuickMenuTab.EFFECTS -> R.string.screen_effects
         QuickMenuTab.TOOLS -> R.string.task_manager
         QuickMenuTab.INVITE -> R.string.steam_invite_tab_title
@@ -550,6 +570,9 @@ fun QuickMenu(
     val hudScrollState = rememberScrollState()
     val effectsScrollState = rememberScrollState()
     val lsfgScrollState = rememberScrollState()
+    val neuralscaleScrollState = rememberScrollState()
+    val neuralscaleTabFocusRequester = remember { FocusRequester() }
+    val neuralscaleItemFocusRequester = remember { FocusRequester() }
     val effectsTabFocusRequester = remember { FocusRequester() }
     val controllerScrollState = rememberScrollState()
     val lsfgTabFocusRequester = remember { FocusRequester() }
@@ -580,6 +603,9 @@ fun QuickMenu(
                 delay(1000)
             }
         }
+        LaunchedEffect(isVisible, selectedTab) {
+            if (isVisible && selectedTab == QuickMenuTab.INVITE) inviteMenu.keepGameRunningWhileShown()
+        }
     }
     val powerItemFocusRequester = remember { FocusRequester() }
     val gamescopeScrollState = rememberScrollState()
@@ -602,11 +628,12 @@ fun QuickMenu(
 
     // Only the tabs actually shown in the rail, in on-screen order — mirrors the conditions each
     // QuickMenuTabButton below is gated on (isLsfgAvailable, a renderer being available, etc).
-    val availableTabs = remember(isLsfgAvailable, hasEffectsTab, inviteMenu, isGamescopeSession) {
+    val availableTabs = remember(isLsfgAvailable, hasEffectsTab, hasNeuralscaleTab, inviteMenu, isGamescopeSession) {
         buildList {
             add(QuickMenuTab.HUD)
             add(QuickMenuTab.POWER)
             if (isGamescopeSession) add(QuickMenuTab.GAMESCOPE)
+            if (hasNeuralscaleTab) add(QuickMenuTab.NEURALSCALE)
             if (isLsfgAvailable) add(QuickMenuTab.LSFG)
             if (inviteMenu != null) add(QuickMenuTab.INVITE)
             if (hasEffectsTab) add(QuickMenuTab.EFFECTS)
@@ -656,6 +683,7 @@ fun QuickMenu(
                 // Gamescope is narrower than PowerControl but wide enough for the
                 // Scaling Filter's six tick labels to sit unclipped under their stops.
                 QuickMenuTab.GAMESCOPE -> adaptivePanelWidth(500.dp, 0.9f)
+                QuickMenuTab.NEURALSCALE -> adaptivePanelWidth(500.dp, 0.9f)
                 else -> adaptivePanelWidth(400.dp)
             }
 
@@ -751,6 +779,20 @@ fun QuickMenu(
                                         },
                                         modifier = Modifier.width(56.dp),
                                         focusRequester = gamescopeTabFocusRequester,
+                                    )
+                                }
+                                if (hasNeuralscaleTab) {
+                                    QuickMenuTabButton(
+                                        icon = Icons.Default.Memory,
+                                        contentDescriptionResId = R.string.neuralscale_tab_title,
+                                        selected = selectedTab == QuickMenuTab.NEURALSCALE,
+                                        accentColor = PluviaTheme.colors.accentPurple,
+                                        onSelected = {
+                                            selectedTab = QuickMenuTab.NEURALSCALE
+                                            PrefManager.quickMenuLastTab = selectedTab
+                                        },
+                                        modifier = Modifier.width(56.dp),
+                                        focusRequester = neuralscaleTabFocusRequester,
                                     )
                                 }
                                 if (isLsfgAvailable) {
@@ -882,6 +924,15 @@ fun QuickMenu(
                                             onFpsLimiterChanged = onFpsLimiterChanged,
                                             scrollState = hudScrollState,
                                             focusRequester = hudItemFocusRequester,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+
+                                    QuickMenuTab.NEURALSCALE -> {
+                                        NeuralscaleQuickMenuTab(
+                                            container = container,
+                                            scrollState = neuralscaleScrollState,
+                                            focusRequester = neuralscaleItemFocusRequester,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
@@ -1152,6 +1203,7 @@ fun QuickMenu(
                 try {
                     when (selectedTab) {
                         QuickMenuTab.HUD -> hudItemFocusRequester.requestFocus()
+                        QuickMenuTab.NEURALSCALE -> neuralscaleItemFocusRequester.requestFocus()
                         QuickMenuTab.LSFG -> lsfgItemFocusRequester.requestFocus()
                         QuickMenuTab.INVITE -> inviteItemFocusRequester.requestFocus()
                         QuickMenuTab.EFFECTS -> effectsItemFocusRequester.requestFocus()

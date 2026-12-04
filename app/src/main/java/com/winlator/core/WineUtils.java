@@ -74,6 +74,42 @@ public abstract class WineUtils {
             }
         }
 
+        // Y: = the phone's system fonts. Wine adds the host's fonts (fontconfig finds /system/fonts) to the
+        // registry font list with a DOS path when a drive covers them, else as a raw unix-prefixed NT path.
+        // Z: is the imagefs root, not "/", so without this they get the unix form, which WPF can't turn into a
+        // URI: Plutonium's launcher (Black Ops II) died laying out its first text with "UriFormatException:
+        // Invalid URI" in MS.Internal.FontCache.Util.CombineUriWithFaceIndex. Wine rewrites the stale
+        // entries itself on the next start (update_external_font_keys).
+        File systemFonts = new File("/system/fonts");
+        if (systemFonts.isDirectory() && !currentDrives.toUpperCase(Locale.ENGLISH).contains("Y:")) {
+            FileUtils.symlink(systemFonts.getAbsolutePath(), dosdevicesPath + "/y:");
+        }
+
+        // X: = Wine's own fonts (Tahoma, Marlett, Symbol, Wingdings), loaded from its data directory. For
+        // Proton builds that lives in imagefs_shared, outside Z:, so they had the same unix-path problem,
+        // and Tahoma is a common fallback for text WPF lays out.
+        File wineFonts = null;
+        for (String wineDir : new String[] {
+                ImageFs.find(context).getWinePath(),
+                new File(imagefsRoot, "opt/" + container.getWineVersion()).getPath()}) {
+            if (wineDir == null) continue;
+            File candidate = new File(wineDir, "share/wine/fonts");
+            if (candidate.isDirectory()) { wineFonts = candidate; break; }
+        }
+        if (wineFonts != null && !currentDrives.toUpperCase(Locale.ENGLISH).contains("X:")) {
+            FileUtils.symlink(wineFonts.getCanonicalPath(), dosdevicesPath + "/x:");
+        }
+
+        // W: = "/", a catch-all so every host file Wine hands to Windows code has a DOS path, whatever folder
+        // it is in (fonts fontconfig finds anywhere on the phone included). Wine maps a unix path through the
+        // deepest drive whose root contains it, so files under C:, Z:, A: and the rest keep those letters;
+        // only paths no other drive covers come out as W:\... instead of an unparseable unix-prefixed path.
+        if (!currentDrives.toUpperCase(Locale.ENGLISH).contains("W:")) {
+            FileUtils.symlink("/", dosdevicesPath + "/w:");
+        }
+
+        logUnixPathFonts(container);
+
         // Create Steam symlink if we found the game directory
         if (gameDirectoryPath != null) {
             // Extract game name from path like "/data/data/app.gamenative/Steam/steamapps/common/GameName"
@@ -433,6 +469,31 @@ public abstract class WineUtils {
                 int value = onlyEssential ? 4 : Character.getNumericValue(service.charAt(service.length()-1));
                 registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\"+name, "Start", value);
             }
+        }
+    }
+
+    /**
+     * Logs registry font entries Wine wrote with a unix path (no drive covered the file) in the last session.
+     * WPF can't load those (UriFormatException in CombineUriWithFaceIndex), so any left after the X:/Y: drives
+     * name the folder that still needs one.
+     */
+    private static void logUnixPathFonts(Container container) {
+        // Only a diagnostic for Plutonium's WPF launcher; system.reg is several MB, so skip the read otherwise.
+        if (!new File(container.getRootDir(), ".wine/drive_c/users/xuser/AppData/Local/Plutonium").isDirectory()) return;
+        File systemReg = new File(container.getRootDir(), ".wine/system.reg");
+        if (!systemReg.isFile()) return;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(systemReg))) {
+            String line;
+            int found = 0;
+            while ((line = reader.readLine()) != null && found < 20) {
+                String lower = line.toLowerCase(Locale.ENGLISH);
+                if (lower.contains("unix") && (lower.contains(".ttf") || lower.contains(".otf") || lower.contains(".ttc"))) {
+                    Timber.w("Font registered with a unix path (WPF can't load it): %s", line);
+                    found++;
+                }
+            }
+        } catch (IOException e) {
+            Timber.w(e, "Could not scan system.reg for unix-path fonts");
         }
     }
 

@@ -27,6 +27,8 @@ import android.hardware.input.InputManager
 import android.view.InputDevice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import app.gamenative.audio.GameNativeAudio
+import app.gamenative.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,6 +90,8 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
+import app.gamenative.neuralscale.NeuralScalePayload
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.SteamBootstrap
 import app.gamenative.data.GameSource
 import app.gamenative.data.GyroSettings
@@ -116,6 +120,7 @@ import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.component.SteamInviteState
+import app.gamenative.ui.component.dialog.MessageDialog
 import app.gamenative.ui.component.parseBooleanExtra
 import app.gamenative.ui.component.parsePositiveFpsLimit
 import app.gamenative.ui.data.PerformanceHudConfig
@@ -209,6 +214,7 @@ import com.winlator.xenvironment.XEnvironment
 import com.winlator.xenvironment.components.ALSAServerComponent
 import com.winlator.xenvironment.components.BionicProgramLauncherComponent
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent
+import com.winlator.xenvironment.components.LinuxFexHybrid
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent
 import com.winlator.xenvironment.components.MicrophoneComponent
 import com.winlator.xenvironment.components.PulseAudioComponent
@@ -451,16 +457,38 @@ private fun extractExecutableBasename(path: String): String {
     return normalizeProcessName(path)
 }
 
-private fun windowMatchesExecutable(window: Window, targetExecutable: String): Boolean {
+private fun windowMatchesExecutable(window: Window, targetExecutable: String, byProcess: Boolean = false): Boolean {
     if (targetExecutable.isBlank()) return false
     val normalizedTarget = normalizeProcessName(targetExecutable)
     val candidates = listOf(window.name, window.className)
-    return candidates.any { candidate ->
+    val byName = candidates.any { candidate ->
         candidate.split('\u0000')
             .asSequence()
             .map { normalizeProcessName(it) }
             .any { it == normalizedTarget }
     }
+    return byName || (byProcess && processRunsExecutable(window.processId, normalizedTarget))
+}
+
+/** Command lines of the processes that mapped windows of the x86-64 Wine, by process id. */
+private val x64WindowCommandLines = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+/**
+ * The x86-64 Wine of a hybrid launch names its windows steam_proton or steam_app_<id> instead of the
+ * executable, so its windows are matched through the process that owns them. The command line is read
+ * when the window is mapped, since the process can be gone by the time the window is unmapped.
+ */
+private fun rememberX64WindowProcess(window: Window) {
+    if (window.processId <= 0 || !window.className.startsWith("steam_")) return
+    runCatching { String(File("/proc/${window.processId}/cmdline").readBytes()) }.getOrNull()
+        ?.let { x64WindowCommandLines[window.processId] = it }
+}
+
+private fun processRunsExecutable(pid: Int, normalizedTarget: String): Boolean {
+    if (pid <= 0) return false
+    val args = x64WindowCommandLines[pid]
+        ?: runCatching { String(File("/proc/$pid/cmdline").readBytes()) }.getOrNull() ?: return false
+    return args.split('\u0000').any { normalizeProcessName(it) == normalizedTarget }
 }
 
 // Basenames (normalized, no ".exe") of the programs in a game's install folder, by folder.
@@ -699,6 +727,7 @@ fun XServerScreen(
     var isKeyboardVisible = false
     // Snapshot of element positions before entering edit mode (for cancel behavior)
     var showPlayingBlockedDialog by rememberSaveable { mutableStateOf(false) }
+    var steamHostFailure by remember { mutableStateOf<String?>(null) }
     var playingBlockedRemoteName by rememberSaveable { mutableStateOf<String?>(null) }
     fun shouldShowMouseCursor(): Boolean {
         return !container.isDisableMouseInput &&
@@ -1076,7 +1105,7 @@ fun XServerScreen(
         val targetExecutable = extractExecutableBasename(
             if (container.isLaunchRealSteam && realSteamGameExecutable.isNotEmpty()) realSteamGameExecutable else container.executablePath,
         )
-        if (!windowMatchesExecutable(window, targetExecutable) &&
+        if (!windowMatchesExecutable(window, targetExecutable, LinuxFexHybrid.isEnabled(container)) &&
             !(ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM &&
                 !windowIsSetupProgram(window) &&
                 windowIsInstallExecutable(window, runCatching { SteamService.getAppDirPath(gameId) }.getOrDefault("")))
@@ -1835,7 +1864,10 @@ fun XServerScreen(
     val onGuestProgramTerminated: (AndroidEvent.GuestProgramTerminated) -> Unit = {
         Timber.i("onGuestProgramTerminated")
         SteamHostStatusWatch.stop()
-        exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "guest_terminated")
+        // steamhost quits right after reporting a failure; the session ends when its dialog is closed.
+        if (steamHostFailure == null) {
+            exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "guest_terminated")
+        }
     }
     val onForceCloseApp: (SteamEvent.ForceCloseApp) -> Unit = {
         Timber.i("onForceCloseApp")
@@ -1850,6 +1882,10 @@ fun XServerScreen(
             showPlayingBlockedDialog = true
         }
     }
+    val onSteamHostFailed: (AndroidEvent.SteamHostFailed) -> Unit = { event ->
+        Timber.i("onSteamHostFailed")
+        steamHostFailure = event.message
+    }
     val debugCallback = Callback<String> { outputLine ->
         if (ProcessHelper.echoToLogcat) Timber.i(outputLine ?: "")
     }
@@ -1861,6 +1897,7 @@ fun XServerScreen(
         PluviaApp.events.on<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
         PluviaApp.events.on<SteamEvent.ForceCloseApp, Unit>(onForceCloseApp)
         PluviaApp.events.on<SteamEvent.PlayingBlocked, Unit>(onPlayingBlocked)
+        PluviaApp.events.on<AndroidEvent.SteamHostFailed, Unit>(onSteamHostFailed)
         ProcessHelper.addDebugCallback(debugCallback)
 
         onDispose {
@@ -1870,6 +1907,7 @@ fun XServerScreen(
             PluviaApp.events.off<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
             PluviaApp.events.off<SteamEvent.ForceCloseApp, Unit>(onForceCloseApp)
             PluviaApp.events.off<SteamEvent.PlayingBlocked, Unit>(onPlayingBlocked)
+            PluviaApp.events.off<AndroidEvent.SteamHostFailed, Unit>(onSteamHostFailed)
             ProcessHelper.removeDebugCallback(debugCallback)
         }
     }
@@ -2099,6 +2137,7 @@ fun XServerScreen(
                 mouseDragCompatibility,
             )
             xServerToUse.setForceRelativeMouseMovement(GameInputCompatibility.needsWin32RelativeMouse(appId))
+            xServerToUse.setFreeExtensionResourcesOnClose(LinuxFexHybrid.isEnabled(container))
 
             // VirGL containers always need GL (shared EGL context for the
             // VirGL passthrough). Default to the legacy GL renderer for all
@@ -2338,6 +2377,7 @@ fun XServerScreen(
 
                         override fun onMapWindow(window: Window) {
                             if (getxServer().isDesktopWindow(window)) refreshTouchTransform()
+                            if (LinuxFexHybrid.isEnabled(container)) rememberX64WindowProcess(window)
                             Timber.i(
                                 "onMapWindow:" +
                                         "\n\twindowName: ${window.name}" +
@@ -2499,6 +2539,20 @@ fun XServerScreen(
                                         }
                                     }
                                 }
+                            }
+                            if (NeuralscaleSettings.enabled(container)) {
+                                runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
+                                    .onFailure {
+                                        Timber.w(
+                                            it,
+                                            "NeuralScale payload unavailable; launching without the upscaler",
+                                        )
+                                    }
+                            }
+                            if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+                                GameNativeAudio.install(context, container, xServerState.value.wineInfo)
+                            } else {
+                                GameNativeAudio.uninstall(context)
                             }
                             extractArm64ecInputDLLs(context, container) // REQUIRED: Uses updated xinput1_3 main.c from x86_64 build, prevents crashes with 3+ players, avoids need for input shim dlls.
 
@@ -3139,6 +3193,21 @@ fun XServerScreen(
                     Text(text = stringResource(R.string.cancel))
                 }
             },
+        )
+    }
+
+    steamHostFailure?.let { message ->
+        val closeSession = {
+            steamHostFailure = null
+            exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "steamhost_failed")
+        }
+        MessageDialog(
+            visible = true,
+            onDismissRequest = closeSession,
+            onDismissClick = closeSession,
+            dismissBtnText = stringResource(R.string.ok),
+            title = stringResource(R.string.library_source_steam),
+            message = message,
         )
     }
 
@@ -4347,10 +4416,12 @@ private fun setupXEnvironment(
             containerVariantChanged = containerVariantChanged,
             onError = onGameLaunchError
         )
-        if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
+        // Hybrid runs the game's files as shipped; the pass rewrites the executable.
+        if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer && !LinuxFexHybrid.isEnabled(container)) {
             runSteamHostCegPass(appId, imageFs, guestProgramLauncherComponent, onGameLaunchError)
         }
         if (preInstallCommands.isNotEmpty()) {
+            PreInstallSteps.beforeStep(container, preInstallCommands.first().marker)
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Installing prerequisites..."))
         } else if (container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
@@ -4402,12 +4473,17 @@ private fun setupXEnvironment(
 
     // Microphone support is published through PulseAudio (module-pipe-source), which Wine/Proton's
     // winepulse.drv enumerates as a normal recording device. Opt-in per container.
-    val micEnabled = container.getMicEnabled() && PulseAudioComponent.isMicModuleAvailable(context)
+    val micEnabled = container.getMicEnabled() &&
+        xServerState.value.audioDriver != Container.AUDIO_DRIVER_GNAUDIO &&
+        PulseAudioComponent.isMicModuleAvailable(context)
     if (container.getMicEnabled() && !micEnabled) {
         Timber.w("Microphone enabled for this container but module-pipe-source.so is missing; skipping")
     }
 
-    if (xServerState.value.audioDriver == "alsa") {
+    if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+        envVars.put("ALSA_CONFIG_PATH", GameNativeAudio.configPath(context))
+        envVars.put("GNAUDIO_LOW_LATENCY", if (container.gnaudioLowLatency) "1" else "0")
+    } else if (xServerState.value.audioDriver == "alsa") {
         envVars.put("ANDROID_ALSA_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.ALSA_SERVER_PATH)
         envVars.put("ANDROID_ASERVER_USE_SHM", "true")
         val options = ALSAClient.Options.fromKeyValueSet(null)
@@ -4485,6 +4561,11 @@ private fun setupXEnvironment(
                 Timber.w("Ignoring pre-install step termination of a previous game session (status %d)", status)
                 return@setTerminationCallback
             }
+            // A step the player quit is not done: its marker stays off, so the next launch runs it again.
+            if (isExiting.get()) {
+                Timber.i("Launch exited during pre-install step %s", remaining.first().marker.name)
+                return@setTerminationCallback
+            }
             val current = remaining.first()
             PreInstallSteps.markStepDone(container, current.marker)
             guestProgramLauncherComponent.setPreUnpack(null)
@@ -4493,7 +4574,9 @@ private fun setupXEnvironment(
             } catch (e: Exception) {
                 Timber.w(e, "wineserver -k between pre-install steps (non-fatal)")
             }
-            val nextRemaining = remaining.drop(1)
+            PreInstallSteps.afterStep(container, current.marker)
+            val nextRemaining = remaining.drop(1).filterNot { PreInstallSteps.isDone(container, it.marker) }
+            nextRemaining.firstOrNull()?.let { PreInstallSteps.beforeStep(container, it.marker) }
             if (nextRemaining.isEmpty() && container.isLaunchHeadlessSteam && gameSource == GameSource.STEAM && !bootToContainer) {
                 PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.steam_starting)))
                 SteamHostStatusWatch.start(context, ImageFs.find(context), onGameLaunchError)
@@ -5095,12 +5178,14 @@ private fun unpackExecutableFile(
     WineMsiCache.deleteCachedCopies(imageFs, monoMsi)
     WineMono.ensureBase(container, monoMsi, guestProgramLauncherComponent)
     WineMono.markOwnInstall(container, imageFs)
+    WineMono.ensureArm64Runtime(container, imageFs)
     if (needsUnpacking || containerVariantChanged){
         try {
             PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Installing Mono..."))
             val monoOutput = WineMono.install(container, imageFs, monoMsi, guestProgramLauncherComponent)
             output.append(monoOutput)
             Timber.i("Result of mono command " + output)
+            WineMono.ensureArm64Runtime(container, imageFs)
         } catch (e: Exception) {
             Timber.e("Error during mono installation: $e")
         }
@@ -5131,7 +5216,9 @@ private fun unpackExecutableFile(
             // a:/.../GameDir/orig_dll_path.txt  (same dir as the EXE inside A:)
             val origTxtFile  = File("${imageFs.wineprefix}/dosdevices/a:/orig_dll_path.txt")
 
-            if (origTxtFile.exists()) {
+            if (LinuxFexHybrid.isEnabled(container)) {
+                Timber.i("Skipping interface generation (hybrid launch)")
+            } else if (origTxtFile.exists()) {
                 val relDllPaths = origTxtFile.readLines().map { it.trim() }.filter { it.isNotBlank() }
                 if (relDllPaths.isNotEmpty()) {
                     Timber.i("Found ${relDllPaths.size} DLL path(s) in orig_dll_path.txt")
@@ -6306,12 +6393,11 @@ private fun changeWineAudioDriver(audioDriver: String, container: Container, ima
         val rootDir = imageFs.rootDir
         val userRegFile = File(rootDir, ImageFs.WINEPREFIX + "/user.reg")
         WineRegistryEditor(userRegFile).use { registryEditor ->
-            if (audioDriver == "alsa") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa")
-            } else if (audioDriver == "pulseaudio") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse")
-            } else if (audioDriver == "disabled") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "")
+            when (audioDriver) {
+                "alsa", Container.AUDIO_DRIVER_GNAUDIO ->
+                    registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa")
+                "pulseaudio" -> registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse")
+                "disabled" -> registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "")
             }
         }
         container.putExtra("audioDriver", audioDriver)

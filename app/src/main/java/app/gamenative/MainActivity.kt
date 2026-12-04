@@ -193,6 +193,21 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(newBase)
     }
 
+    /**
+     * Asks once for All files access. Containers see the phone's Download folder as drive D:, and
+     * without the permission Android lists only the files this app created there, so an installer or
+     * exe saved by the browser (Plutonium for Black Ops II) can't be seen or copied from Wine.
+     */
+    private fun requestAllFilesAccessOnce() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
+        if (android.os.Environment.isExternalStorageManager() || PrefManager.allFilesAccessPrompted) return
+        PrefManager.allFilesAccessPrompted = true
+        app.gamenative.ui.util.SnackbarManager.show(
+            "Allow All files access so games can see your Download folder (drive D:)",
+        )
+        app.gamenative.utils.CustomGameScanner.requestManageExternalStoragePermission(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Full immersive mode - transparent system bars for console-like experience
         enableEdgeToEdge(
@@ -213,6 +228,8 @@ class MainActivity : ComponentActivity() {
 
         // Apply immersive mode based on user preference
         applyImmersiveMode()
+
+        requestAllFilesAccessOnce()
 
         // Initialize the controller management system
         ControllerManager.getInstance().init(applicationContext)

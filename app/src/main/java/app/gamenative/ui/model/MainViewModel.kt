@@ -24,6 +24,7 @@ import app.gamenative.ui.data.MainState
 import app.gamenative.ui.enums.ConnectionState
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.PreInstallSteps
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.WineProcessSnapshotHelper
@@ -217,11 +218,19 @@ class MainViewModel @Inject constructor(
             setShowBootingSplash(true)
     }
 
+    /**
+     * The gamescope counterpart of [onWindowMapped]'s Steam report: the game maps its window on
+     * gamescope's Xwayland, which this X server never sees, so the first frame gamescope puts on
+     * the panel stands in for the map.
+     */
+    private val onGamescopeGameContent: (AndroidEvent.GamescopeGameContent) -> Unit = {
+        announceGamescopeGameToSteam()
+    }
+
     private val onClearBootingSplash: (AndroidEvent.ClearBootingSplash) -> Unit = {
         bootAwaitingGameWindow = false
         bootingSplashTimeoutJob?.cancel()
         bootingSplashTimeoutJob = null
-        bootAwaitingGameWindow = false
         setShowBootingSplash(false)
     }
 
@@ -260,6 +269,7 @@ class MainViewModel @Inject constructor(
         PluviaApp.events.on<AndroidEvent.ExternalGameLaunch, Unit>(onExternalGameLaunch)
         PluviaApp.events.on<AndroidEvent.SetBootingSplashText, Unit>(onSetBootingSplashText)
         PluviaApp.events.on<AndroidEvent.ClearBootingSplash, Unit>(onClearBootingSplash)
+        PluviaApp.events.on<AndroidEvent.GamescopeGameContent, Unit>(onGamescopeGameContent)
         PluviaApp.events.on<SteamEvent.Connected, Unit>(onSteamConnected)
         PluviaApp.events.on<SteamEvent.Disconnected, Unit>(onSteamDisconnected)
         PluviaApp.events.on<SteamEvent.RemotelyDisconnected, Unit>(onRemotelyDisconnected)
@@ -287,6 +297,7 @@ class MainViewModel @Inject constructor(
         PluviaApp.events.off<AndroidEvent.ExternalGameLaunch, Unit>(onExternalGameLaunch)
         PluviaApp.events.off<AndroidEvent.SetBootingSplashText, Unit>(onSetBootingSplashText)
         PluviaApp.events.off<AndroidEvent.ClearBootingSplash, Unit>(onClearBootingSplash)
+        PluviaApp.events.off<AndroidEvent.GamescopeGameContent, Unit>(onGamescopeGameContent)
         PluviaApp.events.off<SteamEvent.Connected, Unit>(onSteamConnected)
         PluviaApp.events.off<SteamEvent.Disconnected, Unit>(onSteamDisconnected)
         PluviaApp.events.off<SteamEvent.RemotelyDisconnected, Unit>(onRemotelyDisconnected)
@@ -579,6 +590,8 @@ class MainViewModel @Inject constructor(
                 SteamService.gameRunning = false
                 SteamService.notifyRunningProcesses()
 
+                // read once per exit, so a failure is never left for a later game
+                app.gamenative.ui.screen.xserver.SteamHostStatusWatch.takeFailure()
                 handleExitCloudSync(context, appId, gameId)
                 closeSync.complete()
 
@@ -650,7 +663,9 @@ class MainViewModel @Inject constructor(
                 gameWindowSeen = true
             }
             val windowClass = window.className.trim().lowercase()
-            if (bootAwaitingGameWindow && (windowClass.isEmpty() || windowClass == "explorer.exe")) {
+            if (PreInstallSteps.keepsBootSplash()) {
+                Timber.tag("BootTrace").i("ignoring window map during a pre-install step: %s", window.className)
+            } else if (bootAwaitingGameWindow && (windowClass.isEmpty() || windowClass == "explorer.exe")) {
                 Timber.tag("BootTrace").i("ignoring shell window map: %s", window.className)
             } else {
                 bootAwaitingGameWindow = false
@@ -699,29 +714,55 @@ class MainViewModel @Inject constructor(
                         processes.add(process)
                     } while (parentWindow != null)
 
-                    val installedBranch = SteamService.getInstalledApp(gameId)?.branch ?: "public"
-                    GameProcessInfo(appId = gameId, branch = installedBranch, processes = processes).let {
-                        // Only notify Steam if we're not using real Steam
-                        // When launchRealSteam is true, let the real Steam client handle the "game is running" notification
-                        val shouldLaunchRealSteam = try {
-                            val container = ContainerUtils.getContainer(context, appId)
-                            container.isLaunchRealSteam() || container.isLaunchBionicSteam()
-                        } catch (e: Exception) {
-                            // Container might not exist, default to notifying Steam
-                            false
-                        }
-
-                        SteamService.gameRunning = true
-                        if (!shouldLaunchRealSteam) {
-                            ActiveGameRegistry.set(it)
-                            SteamService.notifyRunningProcesses(it)
-                        } else {
-                            ActiveGameRegistry.clear()
-                            Timber.tag("MainViewModel").i("Skipping Steam process notification - real Steam will handle this")
-                        }
-                    }
+                    announceSteamGame(context, appId, gameId, processes)
                 }
             }
+        }
+    }
+
+    /**
+     * The gamescope counterpart of [onWindowMapped]'s Steam report: no game window maps on this X
+     * server, so the game's process comes from the Wine process list once gamescope shows content.
+     */
+    private fun announceGamescopeGameToSteam() {
+        viewModelScope.launch {
+            val appId = _state.value.launchedAppId
+            if (appId.isEmpty() || ContainerUtils.extractGameSourceFromContainerId(appId) != GameSource.STEAM) {
+                return@launch
+            }
+            val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
+            if (SteamService.getAppInfoOf(gameId) == null || ActiveGameRegistry.get()?.appId == gameId) {
+                return@launch
+            }
+            val steamProcessId = Process.myPid()
+            val processes = withContext(Dispatchers.IO) { WineProcessSnapshotHelper.readFromProc() }
+                .filterNot { WineProcessSnapshotHelper.isSystemProcessName(it.name) }
+                .take(1)
+                .map { AppProcessInfo(it.pid, steamProcessId, true) }
+            announceSteamGame(appContext, appId, gameId, processes)
+        }
+    }
+
+    private suspend fun announceSteamGame(context: Context, appId: String, gameId: Int, processes: List<AppProcessInfo>) {
+        val installedBranch = SteamService.getInstalledApp(gameId)?.branch ?: "public"
+        val game = GameProcessInfo(appId = gameId, branch = installedBranch, processes = processes)
+        // Only notify Steam if we're not using real Steam
+        // When launchRealSteam is true, let the real Steam client handle the "game is running" notification
+        val shouldLaunchRealSteam = try {
+            val container = ContainerUtils.getContainer(context, appId)
+            container.isLaunchRealSteam() || container.isLaunchBionicSteam()
+        } catch (e: Exception) {
+            // Container might not exist, default to notifying Steam
+            false
+        }
+
+        SteamService.gameRunning = true
+        if (!shouldLaunchRealSteam) {
+            ActiveGameRegistry.set(game)
+            SteamService.notifyRunningProcesses(game)
+        } else {
+            ActiveGameRegistry.clear()
+            Timber.tag("MainViewModel").i("Skipping Steam process notification - real Steam will handle this")
         }
     }
 

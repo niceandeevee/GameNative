@@ -1229,7 +1229,10 @@ fun ContainerConfigDialog(
                                 .verticalScroll(scrollState)
                                 .weight(1f),
                         ) {
-                            if (selectedTab == 0) GeneralTabContent(state, nonzeroResolutionError)
+                            if (selectedTab == 0) {
+                                // the default config has no game; every per-game container here is a Steam game or a custom one
+                                GeneralTabContent(state, nonzeroResolutionError, isSteamGame = !default)
+                            }
                             if (selectedTab == 1) GraphicsTabContent(state, default)
                             if (selectedTab == 2) EmulationTabContent(state)
                             if (selectedTab == 3) ControllerTabContent(state, default)

@@ -19,7 +19,7 @@ class StorageUtilsTest {
     fun getFolderSize_countsHardlinkedFilesOnce() {
         val folder = tempFolder.newFolder("game")
         File(folder, "private.bin").writeBytes(ByteArray(1024))
-        val original = File(folder, "mods/original.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4096)) }
+        val original = File(folder, "mods/original.bin").apply { parentFile?.mkdirs(); writeBytes(ByteArray(4096)) }
         Files.createLink(File(folder, "linked.bin").toPath(), original.toPath())
         Files.createLink(File(folder, "mods/linked-again.bin").toPath(), original.toPath())
 
@@ -166,5 +166,17 @@ class StorageUtilsTest {
                 defaultStorageUuid = defaultStorageUuid,
             ),
         )
+    }
+
+    @Test
+    fun `path inside a media_rw volume root is on that volume`() {
+        assertTrue(StorageUtils.isPathOnVolume("/mnt/media_rw/B004-C89B", "/mnt/media_rw/B004-C89B/Android/data/app.gamenative/files"))
+        assertTrue(StorageUtils.isPathOnVolume("/mnt/media_rw/B004-C89B/", "/mnt/media_rw/B004-C89B"))
+    }
+
+    @Test
+    fun `sibling volume with a shared name prefix is not matched`() {
+        assertFalse(StorageUtils.isPathOnVolume("/mnt/media_rw/B004", "/mnt/media_rw/B004-C89B/GameNative"))
+        assertFalse(StorageUtils.isPathOnVolume("", "/mnt/media_rw/B004-C89B"))
     }
 }

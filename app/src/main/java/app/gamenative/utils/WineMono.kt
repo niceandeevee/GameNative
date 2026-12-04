@@ -16,6 +16,7 @@ object WineMono {
     private const val MONO_DIR = "drive_c/windows/mono"
     private const val PRODUCT_MARK = "\"ProductName\"=\"Wine Mono"
     private val REGISTRY_FILES = listOf("system.reg", "user.reg")
+    private val INSTALLER_RECORDS = listOf("\\\\Installer\\\\", "\\\\Uninstall\\\\")
 
     fun markOwnInstall(container: Container, imageFs: ImageFs) {
         if (!container.isOverlay) return
@@ -41,6 +42,29 @@ object WineMono {
         }
     }
 
+    /**
+     * Lets 64-bit .NET programs start. Wine runs an AnyCPU .NET exe as a 64-bit process, and on this
+     * ARM64EC Wine its mscoree.dll is ARM code, so it looks for bin\libmono-2.0-arm64.dll, which Wine
+     * Mono does not ship (only x86 and x86_64): "err:mscoree:load_mono Could not load Mono into this
+     * process" and the program never starts (Plutonium's plutonium.exe for Black Ops II). An ARM64EC
+     * process loads x86_64 DLLs under emulation, so the x86_64 runtime is provided under the ARM name.
+     */
+    fun ensureArm64Runtime(container: Container, imageFs: ImageFs) {
+        val prefixes = buildList {
+            if (container.isOverlay) add(File(container.basePrefix))
+            add(File(imageFs.wineprefix))
+        }
+        for (prefix in prefixes) {
+            val bin = File(prefix, "$MONO_DIR/mono-2.0/bin")
+            val x64 = File(bin, "libmono-2.0-x86_64.dll")
+            val arm64 = File(bin, "libmono-2.0-arm64.dll")
+            if (!x64.isFile || (arm64.isFile && arm64.length() == x64.length())) continue
+            runCatching { x64.copyTo(arm64, overwrite = true) }
+                .onSuccess { Timber.i("Mono: provided ${arm64.path} from the x86_64 runtime") }
+                .onFailure { Timber.w(it, "Mono: could not provide ${arm64.path}") }
+        }
+    }
+
     private fun dropDuplicates(upperDir: File, baseDir: File): Int {
         var removed = 0
         upperDir.walkBottomUp().forEach { file ->
@@ -62,6 +86,10 @@ object WineMono {
 
     fun install(container: Container, imageFs: ImageFs, monoMsi: File, launcher: GuestProgramLauncherComponent): String {
         val upper = File(imageFs.wineprefix)
+        if (DotNetFrameworkStep.isInstalled(upper)) {
+            Timber.i("${container.id} runs .NET Framework, not registering Mono")
+            return ""
+        }
         if (container.isOverlay && launcher is BionicProgramLauncherComponent) {
             ensureBase(container, monoMsi, launcher)
             val baseWine = File(container.basePrefix)
@@ -126,6 +154,31 @@ object WineMono {
         val reg = File(wineDir, "system.reg")
         if (!reg.isFile) return false
         return reg.bufferedReader().useLines { lines -> lines.any { it.startsWith(PRODUCT_MARK) } }
+    }
+
+    /** Takes the installer records that registering the base Mono merged into [wineDir] back out. */
+    fun unregister(container: Container, wineDir: File): Boolean {
+        if (!container.isOverlay) return false
+        val fragmentDir = File(container.basePrefix).parentFile?.listFiles()
+            ?.firstOrNull { it.isDirectory && it.name.startsWith(".mono-") } ?: return false
+        var removed = 0
+        for (name in REGISTRY_FILES) {
+            val fragment = File(fragmentDir, name)
+            val target = File(wineDir, name)
+            if (!fragment.isFile || !target.isFile) continue
+            val records = sections(fragment).keys.filter { key -> INSTALLER_RECORDS.any { it in key } }.toSet()
+            val kept = StringBuilder()
+            var skipping = false
+            target.forEachLine { line ->
+                if (line.startsWith("[")) {
+                    skipping = line.substring(0, line.lastIndexOf(']') + 1) in records
+                    if (skipping) removed++
+                }
+                if (!skipping) kept.append(line).append('\n')
+            }
+            target.writeText(kept.toString())
+        }
+        return removed > 0
     }
 
     private fun mergeFragments(fragmentDir: File, wineDir: File): Boolean {

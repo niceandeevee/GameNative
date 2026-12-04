@@ -107,6 +107,7 @@
 
     <!-- Custom Games -->
     <string name="custom_game_folder_picker_error">Failed to resolve folder path</string>
+    <string name="custom_game_folder_add_failed">Could not add this folder. In the folder picker, open the device storage and select the folder there.</string>
     <string name="container_config_drive_letter_missing">Drive letter is missing</string>
     <string name="container_config_invalid_drive_path">Invalid drive path</string>
     <string name="custom_game_delete_title">Delete Game</string>
@@ -165,6 +166,7 @@
     <string name="intent_launch_failed">Could not launch game: invalid launch shortcut</string>
     <string name="intent_launch_steam_pending">Game will launch when Steam connects</string>
     <string name="intent_launch_service_pending">Game will launch when service is ready</string>
+    <string name="intent_launch_sign_in_required">Sign in to %1$s to launch this game</string>
     <string name="intent_launch_steam_login_failed">Steam login failed — game launch cancelled</string>
     <string name="intent_launch_service_timeout">Game service failed to start — game launch cancelled</string>
     <string name="back_press_exit_warning">Press back again to exit</string>
@@ -185,8 +187,6 @@
     <string name="processor_affinity">Processor Affinity</string>
     <string name="faster_external_loading_title">Faster loading from external storage</string>
     <string name="faster_external_loading_subtitle">Can significantly speed up game boot from external storage, but may cause issues in some games</string>
-    <string name="disable_libredirect_title">Disable libredirect</string>
-    <string name="disable_libredirect_subtitle">May improve performance but may also cause unexpected issues</string>
     <string name="bring_to_front">Bring to Front</string>
     <string name="end_process">End Process</string>
     <string name="new_file">New File</string>
@@ -693,6 +693,7 @@
     <string name="height">Height</string>
     <string name="audio_driver">Audio Driver</string>
     <string name="pulseaudio_low_latency">PulseAudio Low Latency Mode</string>
+    <string name="gnaudio_low_latency">GNAudio Low Latency Mode</string>
     <string name="microphone_input">Microphone Input</string>
     <string name="microphone_input_description">Expose the device microphone to Wine/Proton as a recording device. Requires the microphone permission.</string>
     <string name="portrait_mode">Portrait Mode</string>
@@ -709,11 +710,26 @@
     <string name="force_dlc">Force DLC</string>
     <string name="force_dlc_description">Only enable if DLCs are not detected or saves with DLC are not working</string>
     <string name="launch_steam_client_beta">Launch Steam Client</string>
-    <string name="launch_steam_client_description">Headless is recommended\nRequired for games that need their publisher\'s launcher\nEnables multiplayer and fixes DRM and controller issues</string>
+    <string name="launch_steam_client_description">Headless is recommended\nRequired for games that need their publisher\'s launcher\nEnables multiplayer and fixes DRM and controller issues\nAlso needed for Anti-Cheat</string>
+    <string name="anticheat_title">Enable Anti-Cheat</string>
+    <string name="anticheat_description">Enables Anti-Cheat for games that have opted in to Proton (Steam Deck) support</string>
+    <string name="anticheat_wine_unsupported">This Wine version cannot run games with Anti-Cheat. Choose Proton 11.0-3 or newer in the container settings.</string>
+    <string name="anticheat_download_failed">The download of the Anti-Cheat files failed. Check your connection and try again.</string>
+    <string name="anticheat_steam_sign_in">Sign in to Steam to play this game with Anti-Cheat, then try again.</string>
+    <string name="anticheat_runtime_download_failed">The Anti-Cheat runtime could not be downloaded from Steam. Try again.</string>
+    <string name="anticheat_incomplete">The Anti-Cheat files are incomplete. Try again.</string>
+    <string name="anticheat_warning_title">This Game Uses Anti-Cheat</string>
+    <string name="anticheat_warning_message">GameNative can run this game with the same Anti-Cheat components that the Steam Deck uses. The game does not officially support this device, so your account could be banned. GameNative accepts no responsibility for bans or other actions on your account.\n\nYou can also play without Anti-Cheat. Online play will probably not work then.</string>
+    <string name="anticheat_warning_accept">I understand the risk and accept it</string>
+    <string name="anticheat_warning_play_without">Play without Anti-Cheat</string>
     <string name="steam_starting">Starting Steam…</string>
     <string name="steam_logging_in">Logging in to Steam…</string>
     <string name="steam_connecting">Connecting to Steam servers… this can take a minute on a slow network</string>
     <string name="steam_retrying_login">Retrying Steam login…</string>
+    <string name="steam_waiting">Waiting for Steam to respond… this can take a minute on a slow network</string>
+    <string name="steam_launch_failed_connection">Steam could not connect or took too long to respond. Check your connection and try again, or turn on %1$s in this game\'s settings.</string>
+    <string name="steam_launch_failed_refused">Steam refused to start the game (status %1$d). Try again in a moment.</string>
+    <string name="steam_launch_failed">Steam could not start the game. Try again, or turn on %1$s in this game\'s settings.</string>
     <string name="launch_bionic_steam">Enable Experimental Bionic Steam</string>
     <string name="launch_bionic_steam_description">Enables online play, improves compatibility\nDoes not always work\nBack up your saves before trying this</string>
     <string name="steam_offline_mode">Steam Offline Mode</string>
@@ -764,6 +780,51 @@
     <string name="gamescope_guest_gl_description">Kopper presents through the compositor, so frame limiting and frame generation reach OpenGL titles. Zink renders into the X server instead.</string>
     <string name="gamescope_guest_gl_zink">Zink</string>
     <string name="gamescope_guest_gl_kopper">Kopper</string>
+    <string name="neuralscale_upscaler">In-Game Upscaler</string>
+    <string name="graphics_section_driver">Driver</string>
+    <string name="graphics_section_display">Display</string>
+    <string name="graphics_section_translation">Translation</string>
+    <string name="graphics_section_upscaling">Upscaling</string>
+    <string name="graphics_section_frame_gen">Frame Generation</string>
+    <string name="graphics_section_advanced">Advanced</string>
+    <string name="neuralscale_backend_off">Off</string>
+    <string name="neuralscale_backend_fsr3">FSR 3.1 (GPU)</string>
+    <string name="neuralscale_backend_xess3">XeSS 3.0 (GPU)</string>
+    <string name="neuralscale_backend_sgsr2">SGSR 2 (GPU)</string>
+    <string name="neuralscale_backend_gpu_lite">FSR 4.1 Lite (GPU)</string>
+    <string name="neuralscale_backend_gpu_full">FSR 4.1 Full (GPU)</string>
+    <string name="neuralscale_backend_npu_40">FSR 4.0 (NPU)</string>
+    <string name="neuralscale_backend_npu">FSR 4.1 Lite (NPU)</string>
+    <string name="neuralscale_backend_npu_full">FSR 4.1 Full (NPU)</string>
+    <string name="neuralscale_npu_unavailable">This device cannot reach a Hexagon compute node, so the NPU options are hidden.</string>
+    <string name="neuralscale_full_gpu_withdrawn">FSR 4.1 Full is withdrawn on this device, so FSR 4.1 Lite is used instead.</string>
+    <string name="neuralscale_no_game_api">No DLSS, XeSS or FSR call found, so the native upscaler is not usable on this game.</string>
+    <string name="neuralscale_no_resolution">FSR 4 renders at a fixed %1$s, so it is not listed at this screen size.</string>
+    <string name="neuralscale_sync">NPU Sync</string>
+    <string name="neuralscale_sync_async">Async</string>
+    <string name="neuralscale_sync_sync">Sync</string>
+    <string name="neuralscale_sync_description">Waits for each AI inference instead of running one frame ahead.</string>
+    <string name="neuralscale_sharpness">Sharpen</string>
+    <string name="neuralscale_spoof">Reported GPU</string>
+    <string name="neuralscale_spoof_off">Device (no spoof)</string>
+    <string name="neuralscale_spoof_dlss">RTX 2060 (DLSS games)</string>
+    <string name="neuralscale_spoof_rdna4">RX 9070 XT (native FSR 4)</string>
+    <string name="neuralscale_power">NPU Power</string>
+    <string name="neuralscale_power_turbo">Turbo</string>
+    <string name="neuralscale_power_balanced">Balanced</string>
+    <string name="neuralscale_power_low">Low</string>
+    <string name="neuralscale_ultraperf">Ultra Performance (3x)</string>
+    <string name="neuralscale_tab_title">Upscaler</string>
+    <string name="neuralscale_next_launch">Applies on the next launch</string>
+    <string name="neuralscale_status">Status</string>
+    <string name="neuralscale_status_none">No report yet — the layer publishes one once the game creates its device.</string>
+    <string name="neuralscale_status_backend">Backend</string>
+    <string name="neuralscale_status_frame">Frame</string>
+    <string name="neuralscale_status_gpu">GPU</string>
+    <string name="neuralscale_status_npu">NPU</string>
+    <string name="neuralscale_status_dispatches">Dispatches</string>
+    <string name="neuralscale_status_reason">State</string>
+    <string name="neuralscale_status_idle">Idle</string>
     <string name="gamescope_look_grayscale">Grayscale</string>
     <string name="gamescope_look_invertcolors">Invert Colors</string>
     <string name="gamescope_look_invertbrightness">Invert Brightness</string>
@@ -988,6 +1049,8 @@
 
     <!-- Settings: Interface Group -->
     <string name="settings_interface_title">Interface</string>
+    <string name="settings_interface_network_connectivity_title">Launcher connectivity notification</string>
+    <string name="settings_interface_network_connectivity_subtitle">Toggle connectivity notification in the main launcher when Steam disconnects or reconnects.</string>
     <string name="settings_interface_external_links_title">Open web links externally</string>
     <string name="settings_interface_external_links_subtitle">Links open with your main web browser</string>
     <string name="settings_interface_hide_statusbar_title">Hide status bar when not in game</string>
@@ -1372,6 +1435,11 @@
 
     <!-- App option menu labels -->
     <string name="option_open_store_page">Open store page</string>
+    <string name="store_page_open_failed_title">Couldn’t open store page</string>
+    <string name="store_page_open_failed_message">GameNative couldn’t open the store page for this game.</string>
+    <string name="store_page_link_clipboard_label">Store page link</string>
+    <string name="store_page_link_copied">Store page link copied</string>
+    <string name="copy_link">Copy link</string>
     <string name="option_export_for_frontend">Export for frontend</string>
     <string name="option_copy_launch_link">Copy launch link</string>
     <string name="option_open_container">Open container</string>

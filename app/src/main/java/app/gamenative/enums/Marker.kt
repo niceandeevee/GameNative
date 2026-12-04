@@ -9,6 +9,8 @@ enum class Marker(val fileName: String ) {
     VCREDIST_INSTALLED(".vcredist_installed"),
     STEAM_INSTALL_SCRIPT_INSTALLED(".steam_install_script_installed"),
     KNOWN_INSTALL_SCRIPT_RUN(".known_install_script_run"),
+    DOTNET_FRAMEWORK_40_RUN(".dotnet_framework_40_run"),
+    DOTNET_FRAMEWORK_RUN(".dotnet_framework_run"),
     STEAM_CEG_WRAPPED(".steam_ceg_wrapped"),
     PHYSX_INSTALLED(".physx_installed"),
     OPENAL_INSTALLED(".openal_installed"),

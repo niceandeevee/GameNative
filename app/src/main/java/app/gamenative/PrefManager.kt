@@ -19,6 +19,7 @@ import app.gamenative.data.GameSource
 import app.gamenative.data.SteamApp
 import app.gamenative.data.filterForCountry
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.powercontrol.autotuning.DeviceGate
 import app.gamenative.enums.AppTheme
 import app.gamenative.ui.enums.AppFilter
@@ -249,6 +250,48 @@ object PrefManager {
             setPref(GAMESCOPE_GUEST_GL, value)
         }
 
+    private val NEURALSCALE_BACKEND = stringPreferencesKey("neuralscaleBackend")
+    var neuralscaleBackend: String
+        get() = getPref(NEURALSCALE_BACKEND, NeuralscaleSettings.BACKEND_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_BACKEND, value)
+        }
+
+    private val NEURALSCALE_SYNC = stringPreferencesKey("neuralscaleSync")
+    var neuralscaleSync: String
+        get() = getPref(NEURALSCALE_SYNC, NeuralscaleSettings.SYNC_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SYNC, value)
+        }
+
+    private val NEURALSCALE_SHARPNESS = intPreferencesKey("neuralscaleSharpness")
+    var neuralscaleSharpness: Int
+        get() = getPref(NEURALSCALE_SHARPNESS, NeuralscaleSettings.SHARPNESS_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SHARPNESS, value)
+        }
+
+    private val NEURALSCALE_SPOOF = stringPreferencesKey("neuralscaleSpoof")
+    var neuralscaleSpoof: String
+        get() = getPref(NEURALSCALE_SPOOF, NeuralscaleSettings.SPOOF_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_SPOOF, value)
+        }
+
+    private val NEURALSCALE_POWER = stringPreferencesKey("neuralscalePower")
+    var neuralscalePower: String
+        get() = getPref(NEURALSCALE_POWER, NeuralscaleSettings.POWER_DEFAULT)
+        set(value) {
+            setPref(NEURALSCALE_POWER, value)
+        }
+
+    private val NEURALSCALE_ULTRAPERF = booleanPreferencesKey("neuralscaleUltraPerf")
+    var neuralscaleUltraPerf: Boolean
+        get() = getPref(NEURALSCALE_ULTRAPERF, false)
+        set(value) {
+            setPref(NEURALSCALE_ULTRAPERF, value)
+        }
+
     private val DISPLAY_RENDERER_MODE = stringPreferencesKey("display_renderer_mode")
     var displayRendererMode: String
         get() {
@@ -379,6 +422,14 @@ object PrefManager {
             setPref(PULSEAUDIO_LOW_LATENCY, value)
         }
 
+    private val GNAUDIO_LOW_LATENCY = booleanPreferencesKey("gnaudio_low_latency")
+    var gnaudioLowLatency: Boolean
+        get() = getPref(GNAUDIO_LOW_LATENCY, false)
+        set(value) {
+            setPref(GNAUDIO_LOW_LATENCY, value)
+        }
+
+
     private val MIC_ENABLED = booleanPreferencesKey("mic_enabled")
     var micEnabled: Boolean
         get() = getPref(MIC_ENABLED, false)
@@ -404,7 +455,7 @@ object PrefManager {
     var quickMenuLastTab: Int
         get() = getPref(QUICK_MENU_LAST_TAB, 0)
         set(value) {
-            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 8))
+            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 9))
         }
 
     private val SHOW_FPS = booleanPreferencesKey("show_fps")
@@ -1430,6 +1481,12 @@ object PrefManager {
         get() = getPref(FEX_CODE_CACHE_ENABLED, true)
         set(value) { setPref(FEX_CODE_CACHE_ENABLED, value) }
 
+    // Whether the app has asked once for All files access (MainActivity), so it doesn't ask on every start.
+    private val ALL_FILES_ACCESS_PROMPTED = booleanPreferencesKey("all_files_access_prompted")
+    var allFilesAccessPrompted: Boolean
+        get() = getPref(ALL_FILES_ACCESS_PROMPTED, false)
+        set(value) { setPref(ALL_FILES_ACCESS_PROMPTED, value) }
+
     private val NEXUS_LAST_PLACEMENT_JSON = stringPreferencesKey("nexus_last_placement_json")
     var nexusLastPlacementJson: String
         get() = getPref(NEXUS_LAST_PLACEMENT_JSON, "{}")
@@ -1518,4 +1575,10 @@ object PrefManager {
     var powerControlDefaultEnabled: Boolean
         get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, DeviceGate.isDeviceSupported())
         set(value) { setPref(POWER_CONTROL_DEFAULT_ENABLED, value) }
+
+    // Setting that Toggles internal banner for Launcher that bypasses Connectivity notifications.
+    private val ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION = booleanPreferencesKey("enable_network_launcher_connectivity_notification")
+    var enable_network_launcher_connectivity_notification: Boolean
+        get() = getPref(ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION, true)
+        set(value) { setPref(ENABLE_NETWORK_LAUNCHER_CONNECTIVITY_NOTIFICATION, value) }
 }

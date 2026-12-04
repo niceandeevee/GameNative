@@ -11,12 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.component.settings.SettingsListDropdownSearchable
 import app.gamenative.ui.component.settings.SettingsMultiListDropdown
@@ -371,6 +373,9 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
         // Frame Generation (LSFG) — hooks the Vulkan swapchain for
         // transparent frame generation. Only effective on Bionic containers
         // with a Vortek/Adreno graphics driver.
+        // In-game upscaling: replaces the game's own DLSS / FSR / XeSS calls (Bionic only).
+        if (config.containerVariant.equals(Container.BIONIC, ignoreCase = true)) NeuralscaleRows(state)
+
         if (!default) LsfgSection(state)
 
         SettingsSwitch(
@@ -605,6 +610,162 @@ private fun LsfgSection(state: ContainerConfigState) {
                     onCheckedChange = {},
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NeuralscaleRows(state: ContainerConfigState) {
+    val config = state.config.value
+    val nsCtx = LocalContext.current.applicationContext
+    val nsAll = listOf(
+        NeuralscaleSettings.BACKEND_OFF,
+        NeuralscaleSettings.BACKEND_FSR3_GPU,
+        NeuralscaleSettings.BACKEND_XESS3_GPU,
+        NeuralscaleSettings.BACKEND_SGSR2_GPU,
+        NeuralscaleSettings.BACKEND_GPU_LITE,
+        NeuralscaleSettings.BACKEND_GPU_FULL,
+        NeuralscaleSettings.BACKEND_FSR4_0_NPU,
+        NeuralscaleSettings.BACKEND_NPU_LITE,
+        NeuralscaleSettings.BACKEND_NPU_FULL,
+    )
+    val nsLabels = listOf(
+        stringResource(R.string.neuralscale_backend_off),
+        stringResource(R.string.neuralscale_backend_fsr3),
+        stringResource(R.string.neuralscale_backend_xess3),
+        stringResource(R.string.neuralscale_backend_sgsr2),
+        stringResource(R.string.neuralscale_backend_gpu_lite),
+        stringResource(R.string.neuralscale_backend_gpu_full),
+        stringResource(R.string.neuralscale_backend_npu_40),
+        stringResource(R.string.neuralscale_backend_npu),
+        stringResource(R.string.neuralscale_backend_npu_full),
+    )
+    val nsUsable = remember(config.neuralscaleGameApis, config.screenSize) {
+        nsAll.map {
+            NeuralscaleSettings.offered(it, nsCtx.filesDir, config.neuralscaleGameApis, config.screenSize)
+        }
+    }
+    val nsBackends = nsAll.filterIndexed { i, _ -> nsUsable[i] }
+    val nsBackendLabels = nsLabels.filterIndexed { i, _ -> nsUsable[i] }
+    val nsSelected = NeuralscaleSettings.serveBackendFor(config.neuralscaleBackend, config.screenSize)
+        .takeIf { it in nsBackends }
+        ?: NeuralscaleSettings.BACKEND_GPU_LITE.takeIf { it in nsBackends }
+        ?: nsBackends.first()
+    val nsBlocked = NeuralscaleSettings.gameCanUpscale(config.neuralscaleGameApis) == false
+    val nsResolutionOk = NeuralscaleSettings.resolutionOk(config.screenSize)
+    SettingsListDropdown(
+        colors = settingsTileColors(),
+        enabled = !nsBlocked,
+        title = { Text(text = stringResource(R.string.neuralscale_upscaler)) },
+        subtitle = {
+            if (nsBlocked) {
+                Text(text = stringResource(R.string.neuralscale_no_game_api))
+            } else if (!nsResolutionOk) {
+                Text(
+                    text = stringResource(
+                        R.string.neuralscale_no_resolution,
+                        "${NeuralscaleSettings.OUT_W}x${NeuralscaleSettings.OUT_H}",
+                    ),
+                )
+            } else if (config.neuralscaleBackend !in nsBackends) {
+                Text(
+                    text = stringResource(
+                        if (config.neuralscaleBackend == NeuralscaleSettings.BACKEND_GPU_FULL) {
+                            R.string.neuralscale_full_gpu_withdrawn
+                        } else {
+                            R.string.neuralscale_npu_unavailable
+                        },
+                    ),
+                )
+            }
+        },
+        value = nsBackends.indexOf(nsSelected).coerceAtLeast(0),
+        items = nsBackendLabels,
+        onItemSelected = { idx ->
+            if (idx >= 0 && idx < nsBackends.size) {
+                state.config.value = config.copy(neuralscaleBackend = nsBackends[idx])
+            }
+        },
+    )
+    if (NeuralscaleSettings.isNpu(nsSelected)) {
+        val nsSync = listOf(NeuralscaleSettings.SYNC_ASYNC, NeuralscaleSettings.SYNC_SYNC)
+        SettingsListDropdown(
+            colors = settingsTileColors(),
+            title = { Text(text = stringResource(R.string.neuralscale_sync)) },
+            value = nsSync.indexOf(config.neuralscaleSync).coerceAtLeast(0),
+            items = listOf(
+                stringResource(R.string.neuralscale_sync_async),
+                stringResource(R.string.neuralscale_sync_sync),
+            ),
+            onItemSelected = { idx ->
+                if (idx >= 0 && idx < nsSync.size) {
+                    state.config.value = config.copy(neuralscaleSync = nsSync[idx])
+                }
+            },
+        )
+    }
+    if (nsSelected != NeuralscaleSettings.BACKEND_OFF) {
+        val nsSpoof = listOf(
+            NeuralscaleSettings.SPOOF_OFF,
+            NeuralscaleSettings.SPOOF_DLSS,
+            NeuralscaleSettings.SPOOF_RDNA4,
+        )
+        SettingsListDropdown(
+            colors = settingsTileColors(),
+            title = { Text(text = stringResource(R.string.neuralscale_spoof)) },
+            value = nsSpoof.indexOf(config.neuralscaleSpoof).coerceAtLeast(0),
+            items = listOf(
+                stringResource(R.string.neuralscale_spoof_off),
+                stringResource(R.string.neuralscale_spoof_dlss),
+                stringResource(R.string.neuralscale_spoof_rdna4),
+            ),
+            onItemSelected = { idx ->
+                if (idx >= 0 && idx < nsSpoof.size) {
+                    state.config.value = config.copy(neuralscaleSpoof = nsSpoof[idx])
+                }
+            },
+        )
+        if (NeuralscaleSettings.isNpu(nsSelected)) {
+            val nsPower = listOf(
+                NeuralscaleSettings.POWER_TURBO,
+                NeuralscaleSettings.POWER_BALANCED,
+                NeuralscaleSettings.POWER_LOW,
+            )
+            SettingsListDropdown(
+                colors = settingsTileColors(),
+                title = { Text(text = stringResource(R.string.neuralscale_power)) },
+                value = nsPower.indexOf(config.neuralscalePower).coerceAtLeast(0),
+                items = listOf(
+                    stringResource(R.string.neuralscale_power_turbo),
+                    stringResource(R.string.neuralscale_power_balanced),
+                    stringResource(R.string.neuralscale_power_low),
+                ),
+                onItemSelected = { idx ->
+                    if (idx >= 0 && idx < nsPower.size) {
+                        state.config.value = config.copy(neuralscalePower = nsPower[idx])
+                    }
+                },
+            )
+            SettingsSwitch(
+                colors = settingsTileColorsAlt(),
+                title = { Text(text = stringResource(R.string.neuralscale_ultraperf)) },
+                state = config.neuralscaleUltraPerf,
+                onCheckedChange = {
+                    state.config.value = config.copy(neuralscaleUltraPerf = it)
+                },
+            )
+        }
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(text = stringResource(R.string.neuralscale_sharpness))
+            Slider(
+                value = config.neuralscaleSharpness.toFloat(),
+                onValueChange = { newValue ->
+                    val clamped = newValue.roundToInt().coerceIn(0, 100)
+                    state.config.value = config.copy(neuralscaleSharpness = clamped)
+                },
+                valueRange = 0f..100f,
+            )
+            Text(text = "${config.neuralscaleSharpness}%")
         }
     }
 }
