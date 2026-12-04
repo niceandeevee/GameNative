@@ -17,6 +17,7 @@ object GameNativeAudio {
     private const val PLUGIN_DIR = "alsa-lib"
     private const val CONFIG = "gamenative.conf"
     private const val WINE_GUEST_DIR = "/lib/wine"
+    private const val PAYLOAD_STAMP = ".gamenative-audio-payload"
 
     @JvmStatic
     fun configPath(context: Context): String {
@@ -24,9 +25,20 @@ object GameNativeAudio {
         return "$root/usr/share/alsa/alsa.conf:$root/usr/share/alsa/gamenative.conf"
     }
 
+    /** Unpacks the payload only when it is missing or the app was updated since it was unpacked (not on every launch). */
     @JvmStatic
     fun ensurePayload(context: Context): Boolean {
         val guestDir = guestDir(context)
+        val stamp = File(guestDir, PAYLOAD_STAMP)
+        val build = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        }.getOrDefault("")
+        if (build.isNotEmpty() &&
+            File(File(guestDir, PLUGIN_DIR), PLUGIN).isFile && File(guestDir, CONFIG).isFile &&
+            runCatching { stamp.readText() }.getOrNull() == build
+        ) {
+            return true
+        }
         if (!TarCompressorUtils.extract(
                 TarCompressorUtils.Type.ZSTD,
                 context.assets,
@@ -37,6 +49,7 @@ object GameNativeAudio {
             Log.w(TAG, "could not unpack $PAYLOAD_ASSET into ${guestDir.path}")
             return false
         }
+        if (build.isNotEmpty()) runCatching { stamp.writeText(build) }
         return true
     }
 

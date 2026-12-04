@@ -537,7 +537,10 @@ fun QuickMenu(
     val nsBackendOn = remember(container?.id) {
         NeuralscaleSettings.backend(container) != NeuralscaleSettings.BACKEND_OFF
     }
-    val nsGameOk = NeuralscaleSettings.gameCanUpscale(NeuralscaleSettings.gameApisCsv(container)) != false
+    // Read once per container (it stats file_detection.json), and only when upscaling is on.
+    val nsGameOk = remember(container?.id, nsBackendOn) {
+        nsBackendOn && NeuralscaleSettings.gameCanUpscale(NeuralscaleSettings.gameApisCsv(container)) != false
+    }
     val hasNeuralscaleTab = nsInstalled && nsBionic && nsBackendOn && nsGameOk
     var selectedTab by rememberSaveable {
         mutableIntStateOf(
