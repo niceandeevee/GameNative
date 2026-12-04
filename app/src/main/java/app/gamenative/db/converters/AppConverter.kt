@@ -16,6 +16,8 @@ import java.util.EnumSet
 import kotlinx.serialization.json.Json
 
 class AppConverter {
+    // Rows written by a newer build can carry fields this build does not know.
+    private val lenientJson = Json { ignoreUnknownKeys = true }
 
     @TypeConverter
     fun toAppType(appType: Int): AppType = AppType.fromCode(appType)
@@ -42,43 +44,43 @@ class AppConverter {
     fun fromControllerSupport(controllerSupport: ControllerSupport): Int = controllerSupport.code
 
     @TypeConverter
-    fun toDepots(depots: String): Map<Int, DepotInfo> = Json.decodeFromString<Map<Int, DepotInfo>>(depots)
+    fun toDepots(depots: String): Map<Int, DepotInfo> = lenientJson.decodeFromString<Map<Int, DepotInfo>>(depots)
 
     @TypeConverter
     fun fromDepots(depots: Map<Int, DepotInfo>): String = Json.encodeToString(depots)
 
     @TypeConverter
-    fun toBranches(branches: String): Map<String, BranchInfo> = Json.decodeFromString<Map<String, BranchInfo>>(branches)
+    fun toBranches(branches: String): Map<String, BranchInfo> = lenientJson.decodeFromString<Map<String, BranchInfo>>(branches)
 
     @TypeConverter
     fun fromBranches(branches: Map<String, BranchInfo>): String = Json.encodeToString(branches)
 
     @TypeConverter
-    fun toLangMap(langMap: String): Map<Language, String> = Json.decodeFromString<Map<Language, String>>(langMap)
+    fun toLangMap(langMap: String): Map<Language, String> = lenientJson.decodeFromString<Map<Language, String>>(langMap)
 
     @TypeConverter
     fun fromLangMap(langMap: Map<Language, String>): String = Json.encodeToString(langMap)
 
     @TypeConverter
-    fun toLibraryAssetsInfo(langMap: String): LibraryAssetsInfo = Json.decodeFromString<LibraryAssetsInfo>(langMap)
+    fun toLibraryAssetsInfo(langMap: String): LibraryAssetsInfo = lenientJson.decodeFromString<LibraryAssetsInfo>(langMap)
 
     @TypeConverter
     fun fromLibraryAssetsInfo(langMap: LibraryAssetsInfo): String = Json.encodeToString(langMap)
 
     @TypeConverter
-    fun toConfigInfo(configInfo: String): ConfigInfo = Json.decodeFromString<ConfigInfo>(configInfo)
+    fun toConfigInfo(configInfo: String): ConfigInfo = lenientJson.decodeFromString<ConfigInfo>(configInfo)
 
     @TypeConverter
     fun fromConfigInfo(configInfo: ConfigInfo): String = Json.encodeToString(configInfo)
 
     @TypeConverter
-    fun toUFS(ufs: String): UFS = Json.decodeFromString<UFS>(ufs)
+    fun toUFS(ufs: String): UFS = lenientJson.decodeFromString<UFS>(ufs)
 
     @TypeConverter
     fun fromUFS(ufs: UFS): String = Json.encodeToString(ufs)
 
     @TypeConverter
-    fun toEulas(eulas: String): List<EulaInfo> = Json.decodeFromString<List<EulaInfo>>(eulas)
+    fun toEulas(eulas: String): List<EulaInfo> = lenientJson.decodeFromString<List<EulaInfo>>(eulas)
 
     @TypeConverter
     fun fromEulas(eulas: List<EulaInfo>): String = Json.encodeToString(eulas)
