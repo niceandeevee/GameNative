@@ -45,6 +45,7 @@ import com.winlator.xenvironment.ImageFs;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 import java.io.RandomAccessFile;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -87,14 +88,47 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (container != null) FEXCoreManager.deleteContainerConfig(container.getRootDir());
     }
 
-    // Resolve which libredirect shim to preload. Normally the flavor default
-    // (PRELOAD_BIONIC_SO). When the container disables libredirect, modern falls
-    // back to the W^X-only minimal shim (still required to run Wine on a strict
-    // W^X kernel) and legacy preloads nothing. Returns null to preload nothing.
+    // Wine processes preload only the minimal W^X shim (required to run Wine on a strict W^X kernel).
+    // "Faster loading from external storage" works through the full redirect shim, so it is loaded
+    // instead when that option is on and the game is on external storage (upstream #2532).
     private String resolveLibredirectPreload(ImageFs imageFs) {
-        if (container != null && container.isDisableLibredirect()) {
-            return imageFs.getLibDir() + "/libredirect-bionic-wx-minimal.so";
+        return imageFs.getLibDir() + (fastExternalLoadingActive() ? "/" + BuildConfig.PRELOAD_BIONIC_SO : "/libredirect-bionic-wx-minimal.so");
+    }
+
+    private boolean fastExternalLoadingActive() {
+        if (container == null || !container.isFasterExternalLoading() || isColorOs17()) return false;
+        String gameDir = null;
+        for (String[] drive : Container.drivesIterator(container.getDrives())) {
+            if (drive[0].equals("A")) {
+                try {
+                    gameDir = new File(drive[1]).getCanonicalPath();
+                } catch (IOException e) {
+                    gameDir = drive[1];
+                }
+                break;
+            }
         }
+        return gameDir != null && gameDir.startsWith("/storage/") && !gameDir.startsWith("/storage/emulated/");
+    }
+
+    static boolean isColorOs17() {
+        String rom = systemProperty("ro.build.version.oplusrom");
+        if (rom != null && rom.startsWith("V17")) return true;
+        if (Build.VERSION.SDK_INT < 37) return false;
+        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        return maker.equals("oneplus") || maker.equals("oppo") || maker.equals("realme");
+    }
+
+    private static String systemProperty(String name) {
+        try {
+            Class<?> cls = Class.forName("android.os.SystemProperties");
+            Object value = cls.getMethod("get", String.class).invoke(null, name);
+            return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
+        }
+        catch (Exception e) {
+            return null;
+        }
+    }
         return imageFs.getLibDir() + "/" + BuildConfig.PRELOAD_BIONIC_SO;
     }
 
