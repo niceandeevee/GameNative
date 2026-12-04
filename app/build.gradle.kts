@@ -143,6 +143,8 @@ android {
                 }
                 // The mocking agent appends to the boot classpath, which disables CDS with a warning anyway.
                 it.jvmArgs("-Xshare:off")
+                // Robolectric fetches its android-all jars itself at test time (Maven Central by default)
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
             }
         }
     }
