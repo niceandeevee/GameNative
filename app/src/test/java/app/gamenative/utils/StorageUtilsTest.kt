@@ -19,7 +19,7 @@ class StorageUtilsTest {
     fun getFolderSize_countsHardlinkedFilesOnce() {
         val folder = tempFolder.newFolder("game")
         File(folder, "private.bin").writeBytes(ByteArray(1024))
-        val original = File(folder, "mods/original.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4096)) }
+        val original = File(folder, "mods/original.bin").apply { parentFile?.mkdirs(); writeBytes(ByteArray(4096)) }
         Files.createLink(File(folder, "linked.bin").toPath(), original.toPath())
         Files.createLink(File(folder, "mods/linked-again.bin").toPath(), original.toPath())
 

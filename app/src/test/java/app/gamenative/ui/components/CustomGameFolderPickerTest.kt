@@ -1,20 +1,23 @@
 package app.gamenative.ui.components
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.fakes.RoboCursor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [29])
@@ -56,12 +59,17 @@ class CustomGameFolderPickerTest {
 
     @Test fun downloadsFolderIdIsReadFromMediaStore() {
         val row = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL, 2029738L)
-        val cursor = RoboCursor().apply {
-            setColumnNames(listOf(MediaStore.MediaColumns.DATA))
-            setResults(arrayOf(arrayOf<Any>("/storage/emulated/0/Download/Games/Foo")))
+        val cursor = MatrixCursor(arrayOf(MediaStore.MediaColumns.DATA)).apply {
+            addRow(arrayOf<Any>("/storage/emulated/0/Download/Games/Foo"))
         }
-        shadowOf(context.contentResolver).setCursor(row, cursor)
-        assertEquals("/storage/emulated/0/Download/Games/Foo", getPathFromTreeUri(context, downloadsTree("msd:2029738")))
+        val resolver = mockk<ContentResolver>()
+        every {
+            resolver.query(row, any<Array<String>>(), any<String>(), any<Array<String>>(), any<String>())
+        } returns cursor
+        val withRow = object : ContextWrapper(context) {
+            override fun getContentResolver(): ContentResolver = resolver
+        }
+        assertEquals("/storage/emulated/0/Download/Games/Foo", getPathFromTreeUri(withRow, downloadsTree("msd:2029738")))
     }
 
     @Test fun downloadsFolderIdWithoutMediaStoreRowHasNoPath() {
