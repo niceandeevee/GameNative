@@ -92,8 +92,8 @@ class StorePageLauncherTest {
     fun `web only target skips native route`() {
         val intents = mutableListOf<Intent>()
         val target = StorePageTarget.WebOnly(
-            source = GameSource.GOG,
-            canonicalWebUrl = "https://www.gog.com/en/game/baldurs_gate_iii",
+            source = GameSource.STEAM,
+            canonicalWebUrl = "https://store.steampowered.com/app/220/",
         )
 
         val result = StorePageLauncher.launch(context, target) { intents += it }

@@ -1,12 +1,9 @@
 package app.gamenative.store
 
 import app.gamenative.data.GameSource
-import java.util.Locale
 
 object StorePageResolver {
     private const val STEAM_PACKAGE = "com.valvesoftware.android.steam.community"
-    private val gogSlugPattern = Regex("[a-z0-9][a-z0-9_-]*")
-    private val epicSlugPattern = Regex("[a-z0-9][a-z0-9_-]*")
 
     fun steam(appId: Int): StorePageTarget? {
         if (appId <= 0) return null
@@ -25,26 +22,6 @@ object StorePageResolver {
                     packageName = STEAM_PACKAGE,
                 ),
             ),
-        )
-    }
-
-    fun gog(slug: String): StorePageTarget? {
-        val normalizedSlug = slug.trim().lowercase(Locale.ROOT)
-        if (!gogSlugPattern.matches(normalizedSlug)) return null
-
-        return StorePageTarget.WebOnly(
-            source = GameSource.GOG,
-            canonicalWebUrl = "https://www.gog.com/en/game/$normalizedSlug",
-        )
-    }
-
-    fun epic(slug: String): StorePageTarget? {
-        val normalizedSlug = slug.trim().lowercase(Locale.ROOT)
-        if (!epicSlugPattern.matches(normalizedSlug)) return null
-
-        return StorePageTarget.WebOnly(
-            source = GameSource.EPIC,
-            canonicalWebUrl = "https://store.epicgames.com/p/$normalizedSlug",
         )
     }
 }
