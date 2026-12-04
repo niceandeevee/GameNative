@@ -1,6 +1,7 @@
 package app.gamenative.gamefixes
 
 import android.content.Context
+import android.os.Environment
 import com.winlator.container.Container
 import java.io.File
 import java.io.RandomAccessFile
@@ -13,14 +14,17 @@ import timber.log.Timber
  * Wine runs an AnyCPU .NET exe as a 64-bit process, and on this ARM64EC Wine that process is ARM
  * code that can only load an ARM build of Wine Mono's runtime, which Wine Mono doesn't ship:
  * "err:mscoree:load_mono Could not load Mono into this process" and the program exits before
- * showing anything (the Black Ops Mod Tools' bin\Launcher.exe). As a 32-bit process it runs under
- * WoW64 with Wine Mono's x86 runtime.
+ * showing anything (Plutonium's plutonium.exe, the Black Ops Mod Tools' bin\Launcher.exe). As a 32-bit
+ * process it runs under WoW64 with Wine Mono's x86 runtime.
  *
- * [fileNames] are paths relative to the game folder, checked on every launch, so a copy Verify Files
- * restores is patched again. Only the CLR header's flags word changes; a native exe is left alone.
+ * [fileNames] are paths relative to the game folder (also looked up in the phone's Download folder,
+ * drive D:), checked on every launch, so a copy a launcher re-downloads or Verify Files restores is
+ * patched again. Only the CLR header's flags word changes; a native exe is left alone.
  */
 class DotNet32BitFix(
     private val fileNames: List<String>,
+    /** Folders under the container's Wine prefix whose .exe files are all checked (native ones are left alone). */
+    private val prefixDirs: List<String> = emptyList(),
 ) : GameFix {
     override fun apply(
         context: Context,
@@ -29,7 +33,16 @@ class DotNet32BitFix(
         installPathWindows: String,
         container: Container,
     ): Boolean {
-        for (file in fileNames.map { File(installPath, it) }) {
+        val dirs = listOf(
+            File(installPath),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        )
+        val files = dirs.flatMap { dir -> fileNames.map { File(dir, it) } } +
+            prefixDirs.flatMap { rel ->
+                File(container.rootDir, ".wine/$rel").listFiles { f -> f.isFile && f.name.endsWith(".exe", ignoreCase = true) }
+                    .orEmpty().toList()
+            }
+        for (file in files) {
             if (!file.isFile) continue
             runCatching { if (force32Bit(file)) Timber.tag("GameFixes").i("Marked ${file.path} 32-bit only (.NET) for game $gameId") }
                 .onFailure { Timber.tag("GameFixes").w(it, "Could not mark ${file.path} 32-bit only") }

@@ -50,15 +50,63 @@ public final class FEXCoreManager {
 
     static final String APP_CONFIG_CONTENT = appConfigContent();
 
-    private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
-
-    private static final String[] REMOVED_APP_CONFIG_EXE_NAMES = {
+    /**
+     * .NET programs run by Wine Mono. Mono's JIT writes code on one thread that others then run, which
+     * needs x86 memory ordering (TSO) and FEX's Mono handling; the fast presets turn TSO off. Plutonium's
+     * plutonium.exe (Black Ops II) crashed in a thread-pool thread jumping to JIT memory that wasn't
+     * written yet ("page fault on execute access to 00D86490") on the EXTREME preset.
+     */
+    private static final String[] MONO_APP_CONFIG_EXE_NAMES = {
         "plutonium.exe",
+        // The launcher plutonium.exe installs and starts; harmless if it turns out to be native code.
         "plutonium-launcher-win32.exe",
+        // Zombies Declassified (Black Ops II Plutonium mod) updater: x64 .NET 8 (CoreCLR) JIT, same memory-ordering needs.
         "ZombiesDeclassified-Updater.exe",
+    };
+
+    private static final String MONO_APP_CONFIG_CONTENT =
+        "{\n  \"Config\": {\n" +
+        "    \"Multiblock\": \"0\",\n" +
+        "    \"X87ReducedPrecision\": \"0\",\n" +
+        "    \"TSOEnabled\": \"1\",\n" +
+        "    \"VectorTSOEnabled\": \"1\",\n" +
+        "    \"MemcpySetTSOEnabled\": \"1\",\n" +
+        "    \"HalfBarrierTSOEnabled\": \"1\",\n" +
+        "    \"MonoHacks\": \"1\",\n" +
+        "    \"EnableCodeCachingWIP\": \"0\"\n" +
+        "  }\n}\n";
+
+    /**
+     * Plutonium's own native programs: the bootstrapper the game runs inside (32-bit) and VibeCheck.exe
+     * (64-bit). Both are packed, multi-threaded anti-tamper code. The bootstrapper (Black Ops II Zombies) stalls
+     * in a busy loop right after its environment checks (debugger queries, a process/thread snapshot), before it
+     * loads any game DLL or contacts Plutonium's servers, on every FEX version tried and with TSO on. They run as
+     * close to a real x86 PC as FEX allows:
+     * - HideHypervisorBit: CPUID leaf 1 otherwise reports a hypervisor (and leaf 0x40000000 names FEX), the
+     *   classic "running in a VM or emulator" signal that anti-tamper code answers by hanging.
+     * - X87ReducedPrecision off: the EXTREME preset computes x87 maths at 64-bit precision; self-checking
+     *   code that hashes or decrypts with x87 then gets different results.
+     * - Multiblock off, x86 memory ordering, no code cache.
+     * The game itself runs inside the bootstrapper, so this costs some speed under Plutonium (not under Steam).
+     */
+    private static final String[] PROTECTED_APP_CONFIG_EXE_NAMES = {
         "plutonium-bootstrapper-win32.exe",
         "VibeCheck.exe",
     };
+
+    private static final String PROTECTED_APP_CONFIG_CONTENT =
+        "{\n  \"Config\": {\n" +
+        "    \"HideHypervisorBit\": \"1\",\n" +
+        "    \"X87ReducedPrecision\": \"0\",\n" +
+        "    \"Multiblock\": \"0\",\n" +
+        "    \"TSOEnabled\": \"1\",\n" +
+        "    \"VectorTSOEnabled\": \"0\",\n" +
+        "    \"MemcpySetTSOEnabled\": \"1\",\n" +
+        "    \"HalfBarrierTSOEnabled\": \"1\",\n" +
+        "    \"EnableCodeCachingWIP\": \"0\"\n" +
+        "  }\n}\n";
+
+    private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
 
     FEXCoreManager() {
     }
@@ -124,9 +172,11 @@ public final class FEXCoreManager {
                 File appConfigFile = new File(appConfigDir, exeName + ".json");
                 FileUtils.writeString(appConfigFile, APP_CONFIG_CONTENT);
             }
-            // Per-app files an earlier build wrote for Plutonium's programs (removed since); FEX would keep applying them.
-            for (String exeName : REMOVED_APP_CONFIG_EXE_NAMES) {
-                new File(appConfigDir, exeName + ".json").delete();
+            for (String exeName : MONO_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), MONO_APP_CONFIG_CONTENT);
+            }
+            for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), PROTECTED_APP_CONFIG_CONTENT);
             }
 
             return baseDir;
@@ -144,7 +194,28 @@ public final class FEXCoreManager {
                 return exeName;
             }
         }
+        for (String exeName : MONO_APP_CONFIG_EXE_NAMES) {
+            if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
+                return exeName;
+            }
+        }
+        for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
+            if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
+                return exeName;
+            }
+        }
         return null;
+    }
+
+    /** Whether an image file name (no directory) runs with its own FEX app config, which turns code caching off. */
+    public static boolean hasOwnAppConfig(String fileName) {
+        if (fileName == null) return false;
+        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES}) {
+            for (String exeName : names) {
+                if (exeName.equalsIgnoreCase(fileName)) return true;
+            }
+        }
+        return false;
     }
 
     /**

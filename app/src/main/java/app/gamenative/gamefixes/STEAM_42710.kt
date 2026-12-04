@@ -81,8 +81,6 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
             mapOf("async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
         ),
         WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0")),
-        // Left in the container by the removed Plutonium fixes (a .NET-only setting the game itself never read).
-        WineEnvVarRemoveFix("DOTNET_EnableWriteXorExecute", setOf("0")),
         // An earlier build set d3d9.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
@@ -101,6 +99,20 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix("BlackOpsMP.exe", "X11 Driver", mapOf("GrabFullscreen" to "Y")),
         WineAppDefaultsFix("BlackOpsMP.exe", "DllOverrides", mapOf("gameoverlayrenderer" to "", "xinput1_3" to "native,builtin")),
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
+        // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
+        DotNet32BitFix(
+            listOf("plutonium.exe"),
+            // Where plutonium.exe installs the launcher it starts next; .NET ones get the same mark.
+            listOf(PLUTONIUM_DIR, "$PLUTONIUM_DIR/bin"),
+        ),
+        // Plutonium runs the game inside its own bootstrapper process, so the game's per-exe settings go there too.
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "Direct3D", mapOf("renderer" to "no3d")),
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "X11 Driver", mapOf("GrabFullscreen" to "Y")),
+        WineAppDefaultsFix(PLUTONIUM_BOOTSTRAPPER, "DllOverrides", mapOf("gameoverlayrenderer" to "")),
+        WpfSoftwareRenderingFix(),
+        // Plutonium mod tools built on .NET 8 (e.g. the Zombies Declassified updater): CoreCLR's write-xor-execute
+        // double-maps its JIT code, which crashes it under FEX ("internal error in the .NET Runtime").
+        WineEnvVarFix(mapOf("DOTNET_EnableWriteXorExecute" to "0")),
         // Texture quality set by hand to Extra (and then High) froze the intro movie: back to automatic.
         CodTextureQualityCapFix(listOf("players/config.cfg", "players/config_mp.cfg")),
         ControlProfileDefaultFix("Call of Duty (Console Layout)"),
