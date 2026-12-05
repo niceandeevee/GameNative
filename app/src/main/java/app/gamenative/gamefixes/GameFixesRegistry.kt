@@ -23,6 +23,7 @@ object GameFixesRegistry {
         STEAM_Fix_220,
         STEAM_Fix_400,
         STEAM_Fix_22300,
+        STEAM_Fix_24240,
         STEAM_Fix_22330,
         STEAM_Fix_22370,
         STEAM_Fix_22380,
