@@ -542,20 +542,26 @@ object FexCodeCaches {
         return false
     }
 
-    /** The file behind a Windows path from a code map, or null when it cannot be found. */
+    /**
+     * The file behind a Windows path from a code map, or null when it cannot be found. A drive can map to
+     * more than one place: an overlay container's Wine sees Z: as "/" (BasePrefix) while the container's own
+     * dosdevices/z: points at the imagefs root, so every candidate root is tried.
+     */
     private fun resolveImageFile(container: Container, path: String): File? {
         val normalized = path.removePrefix("\\??\\").replace('\\', '/')
         if (normalized.length < 4 || normalized[1] != ':' || normalized[2] != '/') return null
         val letter = normalized[0].lowercaseChar()
-        val dosDevice = File(container.rootDir, ".wine/dosdevices/$letter:")
-        val root = when {
-            dosDevice.isDirectory -> dosDevice
-            letter == 'c' -> File(container.rootDir, ".wine/drive_c")
-            letter == 'z' -> File("/")
-            else -> Container.drivesIterator(container.drives).firstOrNull { it[0].equals(letter.toString(), ignoreCase = true) }
-                ?.let { File(it[1]) }
-        } ?: return null
-        return runCatching { WindowsTargetNamespace(root).resolve(normalized.substring(3)).file }.getOrNull()?.takeIf { it.isFile }
+        val roots = buildList {
+            if (letter == 'c') add(File(container.rootDir, ".wine/drive_c"))
+            if (letter == 'z') add(File("/"))
+            add(File(container.rootDir, ".wine/dosdevices/$letter:"))
+            Container.drivesIterator(container.drives).firstOrNull { it[0].equals(letter.toString(), ignoreCase = true) }
+                ?.let { add(File(it[1])) }
+        }
+        val relative = normalized.substring(3)
+        return roots.asSequence().filter { it.isDirectory }.mapNotNull { root ->
+            runCatching { WindowsTargetNamespace(root).resolve(relative).file }.getOrNull()?.takeIf { it.isFile }
+        }.firstOrNull()
     }
 
     /**
@@ -573,7 +579,8 @@ object FexCodeCaches {
             entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it).delete() }
             entries.remove(key)
             changed = true
-            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): its cache does not belong to the file at its path")
+            // Also when the file is gone: Wine's builtin of the same name keeps the recorded id, so the cache would still apply to it.
+            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): no file with this id at its path any more")
         }
         val known = entries.keys().asSequence().mapNotNull { entries.getJSONObject(it).optString("cacheName").takeIf(String::isNotEmpty) }.toSet()
         cacheDir(container).listFiles().orEmpty().filter { it.isFile && cachedImageName(it.name) != null && it.name !in known }.forEach { f ->
