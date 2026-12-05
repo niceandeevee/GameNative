@@ -53,6 +53,11 @@ class ContainerSettingDefaultFix(
             "audioDriver", value, { it.audioDriver }, { c, v -> c.audioDriver = v },
         )
 
+        /** "Enable mod loaders": DLL overrides for mod loaders placed next to the game executable (ModDllOverrides). */
+        fun loadMods(enabled: Boolean) = ContainerSettingDefaultFix(
+            "loadMods", if (enabled) "1" else "0", { if (it.isLoadMods) "1" else "0" }, { c, v -> c.setLoadMods(v == "1") },
+        )
+
         /** One entry of the Windows components list ("1" = native DLLs, "0" = Wine's builtin). */
         fun winComponent(name: String, value: String) = ContainerSettingDefaultFix(
             "winComponent_$name", value,

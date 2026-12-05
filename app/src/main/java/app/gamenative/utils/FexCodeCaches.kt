@@ -6,6 +6,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.events.AndroidEvent
+import app.gamenative.mods.WindowsTargetNamespace
 import com.winlator.container.Container
 import com.winlator.container.ContainerOverlay
 import com.winlator.contents.ContentsManager
@@ -132,12 +133,13 @@ object FexCodeCaches {
             if (!gameStart) return
             val state = readState(container)
             val droppedHelpers = dropHelperImages(container, state)
+            val droppedMismatched = dropMismatchedImages(container, state)
             val changed = if (PrefManager.fexCodeCacheEnabled) {
                 invalidateIfBuildChanged(container, state, buildId(context, container, launcher))
             } else {
                 deleteCachesWhileOff(container, state)
             }
-            if (changed || droppedHelpers) writeState(container, state)
+            if (changed || droppedHelpers || droppedMismatched) writeState(container, state)
             if (PrefManager.fexCodeCacheEnabled) captureLauncher = launcher
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Code cache check before launch failed")
@@ -402,6 +404,7 @@ object FexCodeCaches {
         if (files.isEmpty()) return
         val images = HashMap<Long, SessionImage>()
         var builtins = 0
+        var mismatched = 0
         for (file in files) {
             try {
                 val info = if (file.length() <= MAX_MAP_BYTES) FexCodeMaps.readInfo(file) else null
@@ -431,6 +434,10 @@ object FexCodeCaches {
                         continue
                     }
                     if (isUncachedImage(path)) continue
+                    if (fileId !in images && !matchesFile(container, fileId, path)) {
+                        mismatched++
+                        continue
+                    }
                     val image = images.getOrPut(fileId) { SessionImage(record, path, info.bitness) }
                     for (i in 0 until offsets.size) image.offsets.add(offsets.values[i])
                 }
@@ -459,7 +466,7 @@ object FexCodeCaches {
             entry.put("blocks", all.size)
         }
         files.forEach { it.delete() }
-        Timber.tag(TAG).i("Merged ${files.size} code maps: ${images.size} images, $builtins Wine builtin images left out")
+        Timber.tag(TAG).i("Merged ${files.size} code maps: ${images.size} images, $builtins Wine builtin images left out, $mismatched left out because the file at their path is another image")
     }
 
     /** The path in a library-load record: after the 12-byte entry and the 8-byte file id, up to the NUL. */
@@ -511,6 +518,66 @@ object FexCodeCaches {
                 cachedImageName(f.name)?.let { FEXCoreManager.hasOwnAppConfig(it) } == true
         }.forEach { f ->
             if (f.delete()) Timber.tag(TAG).i("Deleted code cache ${f.name}: not cached")
+        }
+        return changed
+    }
+
+    /**
+     * Whether the file at [path] is the image FEX recorded as [fileId]. FEXOfflineCompiler builds a cache
+     * from the file at the recorded path, and FEX applies a cache to any image with the same id, so a
+     * cache is only safe when the two agree. They do not when Wine loads a builtin under a game-directory
+     * path: PAYDAY: The Heist with a mod loader's dinput8.dll next to it and no native override loaded
+     * Wine's builtin dinput8 as "...\payday the heist\dinput8.dll" (id fa6b881495347a25, the builtin's
+     * SizeOfImage 0x37000 and TimeDateStamp 0x6b007d89). The cache compiled from the mod's file under that
+     * id then ran in place of the builtin's code on every launch, and dinput8 crashed in DllMain (c0000005).
+     */
+    private fun matchesFile(container: Container, fileId: Long, path: String): Boolean {
+        val file = resolveImageFile(container, path)
+        val actual = file?.let { FexImageId.of(it, imageName(path)) }
+        if (actual == fileId) return true
+        Timber.tag(TAG).w(
+            "Left out ${imageName(path)} (${fileIdHex(fileId)}): " +
+                (if (file == null) "no readable file at $path" else "the file at $path is ${actual?.let(::fileIdHex) ?: "not a PE image"}"),
+        )
+        return false
+    }
+
+    /** The file behind a Windows path from a code map, or null when it cannot be found. */
+    private fun resolveImageFile(container: Container, path: String): File? {
+        val normalized = path.removePrefix("\\??\\").replace('\\', '/')
+        if (normalized.length < 4 || normalized[1] != ':' || normalized[2] != '/') return null
+        val letter = normalized[0].lowercaseChar()
+        val dosDevice = File(container.rootDir, ".wine/dosdevices/$letter:")
+        val root = when {
+            dosDevice.isDirectory -> dosDevice
+            letter == 'c' -> File(container.rootDir, ".wine/drive_c")
+            letter == 'z' -> File("/")
+            else -> Container.drivesIterator(container.drives).firstOrNull { it[0].equals(letter.toString(), ignoreCase = true) }
+                ?.let { File(it[1]) }
+        } ?: return null
+        return runCatching { WindowsTargetNamespace(root).resolve(normalized.substring(3)).file }.getOrNull()?.takeIf { it.isFile }
+    }
+
+    /**
+     * Deletes the maps and caches of images whose recorded id is not that of the file at their path
+     * (see [matchesFile]), and caches no image entry names, which nothing vouches for. Returns whether [state] changed.
+     */
+    private fun dropMismatchedImages(container: Container, state: JSONObject): Boolean {
+        var changed = false
+        val entries = imagesOf(state)
+        for (key in entries.keys().asSequence().toList()) {
+            val entry = entries.getJSONObject(key)
+            val fileId = key.toULongOrNull(16)?.toLong()
+            if (fileId != null && matchesFile(container, fileId, entry.optString("path"))) continue
+            File(mapsDir(container), "$key.bin").delete()
+            entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it).delete() }
+            entries.remove(key)
+            changed = true
+            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): its cache does not belong to the file at its path")
+        }
+        val known = entries.keys().asSequence().mapNotNull { entries.getJSONObject(it).optString("cacheName").takeIf(String::isNotEmpty) }.toSet()
+        cacheDir(container).listFiles().orEmpty().filter { it.isFile && cachedImageName(it.name) != null && it.name !in known }.forEach { f ->
+            if (f.delete()) Timber.tag(TAG).i("Deleted code cache ${f.name}: no recorded image owns it")
         }
         return changed
     }
