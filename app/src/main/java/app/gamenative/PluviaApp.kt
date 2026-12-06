@@ -325,8 +325,7 @@ class PluviaApp : Application() {
     }
 
     /**
-     * Some native libraries we dlopen at runtime (libsteamclient.so via SteamBootstrap,
-     * the lsfg-vk layer, etc.) depend on `libjpeg.so`, which isn't on every device's
+     * Some native libraries we dlopen at runtime (the lsfg-vk layer, etc.) depend on `libjpeg.so`, which isn't on every device's
      * dynamic linker search path. Pre-load the system copy here with RTLD_GLOBAL
      * semantics (System.load is global) so all subsequent dlopens find its symbols.
      *

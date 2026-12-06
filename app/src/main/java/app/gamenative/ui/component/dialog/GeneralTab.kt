@@ -331,38 +331,8 @@ fun GeneralTabContent(
             title = { Text(text = stringResource(R.string.launch_steam_client_beta)) },
             subtitle = { Text(text = stringResource(R.string.launch_steam_client_description)) },
             state = config.launchRealSteam,
-            onCheckedChange = {
-                state.config.value = if (it) {
-                    config.copy(launchRealSteam = true, launchBionicSteam = false)
-                } else {
-                    config.copy(launchRealSteam = false)
-                }
-            },
+            onCheckedChange = { state.config.value = config.copy(launchRealSteam = it) },
         )
-        if (config.launchRealSteam) {
-            val steamTypeItems = listOf("Headless", "Normal", "Light", "Ultra Light")
-            val currentSteamTypeIndex = when (config.steamType.lowercase()) {
-                Container.STEAM_TYPE_HEADLESS -> 0
-                Container.STEAM_TYPE_LIGHT -> 2
-                Container.STEAM_TYPE_ULTRALIGHT -> 3
-                else -> 1
-            }
-            SettingsListDropdown(
-                colors = settingsTileColors(),
-                title = { Text(text = stringResource(R.string.steam_type)) },
-                value = currentSteamTypeIndex,
-                items = steamTypeItems,
-                onItemSelected = {
-                    val type = when (it) {
-                        0 -> Container.STEAM_TYPE_HEADLESS
-                        2 -> Container.STEAM_TYPE_LIGHT
-                        3 -> Container.STEAM_TYPE_ULTRALIGHT
-                        else -> Container.STEAM_TYPE_NORMAL
-                    }
-                    state.config.value = config.copy(steamType = type)
-                },
-            )
-        }
         val anticheatAvailable = config.containerVariant.equals(Container.BIONIC, ignoreCase = true) &&
             config.wineVersion.contains("arm64ec", ignoreCase = true)
         if (isSteamGame && (anticheatAvailable || config.enableAnticheat)) {
@@ -373,24 +343,9 @@ fun GeneralTabContent(
                 state = config.enableAnticheat,
                 onCheckedChange = {
                     state.config.value = if (it) {
-                        config.copy(enableAnticheat = true, anticheatUserSet = true, launchRealSteam = true, launchBionicSteam = false)
+                        config.copy(enableAnticheat = true, anticheatUserSet = true, launchRealSteam = true)
                     } else {
                         config.copy(enableAnticheat = false, anticheatUserSet = true)
-                    }
-                },
-            )
-        }
-        if (config.containerVariant.equals(Container.BIONIC, ignoreCase = true)) {
-            SettingsSwitch(
-                colors = settingsTileColorsAlt(),
-                title = { Text(text = stringResource(R.string.launch_bionic_steam)) },
-                subtitle = { Text(text = stringResource(R.string.launch_bionic_steam_description)) },
-                state = config.launchBionicSteam,
-                onCheckedChange = {
-                    state.config.value = if (it) {
-                        config.copy(launchBionicSteam = true, launchRealSteam = false)
-                    } else {
-                        config.copy(launchBionicSteam = false)
                     }
                 },
             )

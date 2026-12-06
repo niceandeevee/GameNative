@@ -11,7 +11,6 @@ import app.gamenative.utils.launchdependencies.HybridAcRuntimesDependency
 import app.gamenative.utils.launchdependencies.HybridX64FilesDependency
 import app.gamenative.utils.launchdependencies.LaunchDependencyCallbacks
 import app.gamenative.utils.launchdependencies.LaunchDependency
-import app.gamenative.utils.launchdependencies.BionicSteamAssetsDependency
 import com.winlator.container.Container
 
 const val LOADING_PROGRESS_UNKNOWN: Float = -1f
@@ -25,7 +24,6 @@ class LaunchDependencies {
     companion object {
         private val launchDependencies: List<LaunchDependency> = listOf(
             BionicDefaultProtonDependency,
-            BionicSteamAssetsDependency,
             HybridX64FilesDependency,
             HybridAcRuntimesDependency,
             DotNetFramework40Dependency,

@@ -694,14 +694,15 @@ object BestConfigService {
                 if (filteredJson.has("useLegacyDRM") && !filteredJson.isNull("useLegacyDRM")) {
                     resultMap["useLegacyDRM"] = filteredJson.optBoolean("useLegacyDRM", PrefManager.useLegacyDRM)
                 }
-                if (filteredJson.has("launchBionicSteam") && !filteredJson.isNull("launchBionicSteam")) {
-                    resultMap["launchBionicSteam"] = filteredJson.optBoolean("launchBionicSteam", false)
-                }
                 if (filteredJson.has("enableAnticheat") && !filteredJson.isNull("enableAnticheat")) {
                     resultMap["enableAnticheat"] = filteredJson.optBoolean("enableAnticheat", false)
                 }
                 if (filteredJson.has("launchRealSteam") && !filteredJson.isNull("launchRealSteam")) {
                     resultMap["launchRealSteam"] = filteredJson.optBoolean("launchRealSteam", false)
+                }
+                // The bionic Steam client is gone; a config made with it runs the real (headless) client.
+                if (filteredJson.optBoolean("launchBionicSteam", false)) {
+                    resultMap["launchRealSteam"] = true
                 }
                 if (filteredJson.has("steamOfflineMode") && !filteredJson.isNull("steamOfflineMode")) {
                     resultMap["steamOfflineMode"] = filteredJson.optBoolean("steamOfflineMode", PrefManager.steamOfflineMode)

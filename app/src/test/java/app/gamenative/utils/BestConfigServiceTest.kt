@@ -352,12 +352,11 @@ class BestConfigServiceTest {
         assertFalse(parsed.config.containsKey("steamType"))
 
         val updated = ContainerUtils.applyBestConfigMapToContainerData(
-            containerData = ContainerData(launchRealSteam = false, steamType = Container.STEAM_TYPE_HEADLESS),
+            containerData = ContainerData(launchRealSteam = false),
             bestConfigMap = parsed.config,
         )
 
         assertTrue(updated.launchRealSteam)
-        assertEquals(Container.STEAM_TYPE_HEADLESS, updated.steamType)
     }
 
     @Test

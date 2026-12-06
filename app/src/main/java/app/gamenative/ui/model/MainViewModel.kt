@@ -541,7 +541,7 @@ class MainViewModel @Inject constructor(
                 val container = ContainerUtils.getOrCreateContainer(context, appId)
                 val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
                 if (gameSource == GameSource.STEAM) {
-                    if (container.isLaunchRealSteam() || container.isLaunchBionicSteam()) {
+                    if (container.isLaunchRealSteam()) {
                         SteamUtils.restoreSteamApi(context, appId)
                     } else {
                         SteamUtils.replaceSteamclientDll(context, appId, _offline.value)
@@ -554,7 +554,7 @@ class MainViewModel @Inject constructor(
             delay(100)
 
             val container = apiJob.await()
-            if (container.isLaunchHeadlessSteam && !bootAwaitingGameWindow) {
+            if (container.isLaunchRealSteam && !bootAwaitingGameWindow) {
                 bootAwaitingGameWindow = true
                 startBootGameExitWatch(context, appId)
             }
@@ -750,7 +750,7 @@ class MainViewModel @Inject constructor(
         // When launchRealSteam is true, let the real Steam client handle the "game is running" notification
         val shouldLaunchRealSteam = try {
             val container = ContainerUtils.getContainer(context, appId)
-            container.isLaunchRealSteam() || container.isLaunchBionicSteam()
+            container.isLaunchRealSteam()
         } catch (e: Exception) {
             // Container might not exist, default to notifying Steam
             false

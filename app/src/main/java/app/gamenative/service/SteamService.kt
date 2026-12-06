@@ -2167,11 +2167,10 @@ class SteamService : Service(), IChallengeUrlChanged {
 
         /**
          * Resolves the effective launch executable for a Steam game (container config or auto-detected).
-         * Returns a non-empty sentinel when [Container.isLaunchRealSteam] or
-         * [Container.isLaunchBionicSteam] is true so the launch is not blocked.
+         * Returns a non-empty sentinel when [Container.isLaunchRealSteam] is true so the launch is not blocked.
          */
         fun getLaunchExecutable(appId: String, container: Container): String {
-            if (container.isLaunchRealSteam || container.isLaunchBionicSteam) return "steam"
+            if (container.isLaunchRealSteam) return "steam"
             val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
             dropMissingExecutable(gameId, container)
             return container.executablePath.ifEmpty { getInstalledExe(gameId) }
@@ -2423,11 +2422,6 @@ class SteamService : Service(), IChallengeUrlChanged {
                 ?.contains("imagefs_bionic.txz") == true
         }
 
-        fun isSteamInstallable(context: Context): Boolean {
-            val imageFs = ImageFs.find(context)
-            return File(imageFs.filesDir, "steam.tzst").exists()
-        }
-
         fun isFileInstallable(context: Context, filename: String): Boolean {
             val imageFs = ImageFs.find(context)
             return File(imageFs.filesDir, filename).exists()
@@ -2529,17 +2523,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             val dest = File(context.filesDir, fileName)
             Timber.d("Downloading $fileName to " + dest.toString())
             fetchFileWithFallback(fileName, dest, context, onDownloadProgress)
-        }
-
-        fun downloadSteam(
-            onDownloadProgress: (Float) -> Unit,
-            parentScope: CoroutineScope = CoroutineScope(Dispatchers.IO),
-            context: Context,
-        ) = parentScope.asyncIsolated {
-            Timber.i("imagefs will be downloaded")
-            val dest = File(instance!!.filesDir, "steam.tzst")
-            Timber.d("Downloading steam.tzst to " + dest.toString())
-            fetchFileWithFallback("steam.tzst", dest, context, onDownloadProgress)
         }
 
         private fun selectSteamControllerConfig(
@@ -5312,13 +5295,13 @@ class SteamService : Service(), IChallengeUrlChanged {
             familyMemberNames[friendSteamId64] = callback.playerName
         }
 
-        // Timber.d("Persona state received: ${callback.name}")
+        // Only the local user's own persona is used past this point; friends' updates (one per
+        // friend on login and on every status change) stop here without a coroutine or a transaction.
+        val userSteamId = steamClient?.steamID ?: return
+        if (callback.friendId != userSteamId) return
 
         scope.launch {
             db.withTransaction {
-                // Send off an event if we change states.
-                val userSteamId = steamClient?.steamID ?: return@withTransaction
-                if(callback.friendId != userSteamId) return@withTransaction
 
                 val avatarHash = callback.avatarHash.toHexString()
                 val playerName = callback.playerName

@@ -80,10 +80,6 @@ public class Container {
     public static final String SUSPEND_POLICY_NEVER = "never";
     public static final String SUSPEND_POLICY_MANUAL = "manual";
 
-    public static final String STEAM_TYPE_NORMAL = "normal";
-    public static final String STEAM_TYPE_LIGHT = "light";
-    public static final String STEAM_TYPE_ULTRALIGHT = "ultralight";
-    public static final String STEAM_TYPE_HEADLESS = "headless";
     public static final String BIONIC = "bionic";
     public static final byte MAX_DRIVE_LETTERS = 8;
     public final String id;
@@ -108,7 +104,6 @@ public class Container {
     private String wineVersion = DEFAULT_WINE_VERSION;
     private boolean showFPS;
     private boolean launchRealSteam;
-    private boolean launchBionicSteam;
     private static final String ANTICHEAT_ACCEPTED_EXTRA = "anticheatAccepted";
     private boolean enableAnticheat;
     private boolean anticheatUserSet;
@@ -165,9 +160,6 @@ public class Container {
     private boolean useDRI3 = true;
     // Enable HDR output when a Gamescope session renders the display
     private boolean hdrEnabled = false;
-    // Steam client flavour: headless (steamhost, no client UI) or the Valve GUI client under
-    // one of the Box64 RC configs (normal, light, ultralight)
-    private String steamType = DefaultVersion.STEAM_TYPE;
 
     private boolean gstreamerWorkaround = false;
 
@@ -199,28 +191,6 @@ public class Container {
 
     public void setGraphicsDriverVersion(String graphicsDriverVersion) {
         this.graphicsDriverVersion = graphicsDriverVersion;
-    }
-
-    public String getSteamType() {
-        return steamType;
-    }
-
-    public void setSteamType(String steamType) {
-        String normalized = (steamType == null) ? "" : steamType.toLowerCase();
-        switch (normalized) {
-            case STEAM_TYPE_LIGHT:
-                this.steamType = STEAM_TYPE_LIGHT;
-                break;
-            case STEAM_TYPE_ULTRALIGHT:
-                this.steamType = STEAM_TYPE_ULTRALIGHT;
-                break;
-            case STEAM_TYPE_HEADLESS:
-                this.steamType = STEAM_TYPE_HEADLESS;
-                break;
-            default:
-                this.steamType = STEAM_TYPE_NORMAL;
-                break;
-        }
     }
 
     public String getExecArgs() {
@@ -416,24 +386,6 @@ public class Container {
 
     public void setLaunchRealSteam(boolean launchRealSteam) {
         this.launchRealSteam = launchRealSteam;
-    }
-
-    /** Real Steam through the headless steamhost rather than the Valve GUI client. */
-    public boolean isLaunchHeadlessSteam() {
-        return isLaunchRealSteam() && STEAM_TYPE_HEADLESS.equals(steamType);
-    }
-
-    public boolean isLaunchBionicSteam() {
-        return launchBionicSteam && !isAnticheatEnabled();
-    }
-
-    /** The stored setting, without the x86-64 mode's launch-time choice. */
-    public boolean isLaunchBionicSteamSetting() {
-        return launchBionicSteam;
-    }
-
-    public void setLaunchBionicSteam(boolean launchBionicSteam) {
-        this.launchBionicSteam = launchBionicSteam;
     }
 
     /**
@@ -810,7 +762,6 @@ public class Container {
             data.put("drives", drives);
             data.put("showFPS", showFPS);
             data.put("launchRealSteam", launchRealSteam);
-            data.put("launchBionicSteam", launchBionicSteam);
             data.put("enableAnticheat", enableAnticheat);
             data.put("anticheatUserSet", anticheatUserSet);
             data.put("allowSteamUpdates", allowSteamUpdates);
@@ -853,7 +804,6 @@ public class Container {
             data.put("useDRI3", useDRI3);
             data.put("hdrEnabled", hdrEnabled);
             data.put("installPath", installPath);
-            data.put("steamType", steamType);
             data.put("language", language);
             data.put("containerVariant", containerVariant);
             if (!getBasePrefix().isEmpty()) data.put("basePrefix", basePrefix);
@@ -953,9 +903,6 @@ public class Container {
                 case "launchRealSteam" :
                     setLaunchRealSteam(data.getBoolean(key));
                     break;
-                case "launchBionicSteam" :
-                    setLaunchBionicSteam(data.getBoolean(key));
-                    break;
                 case "enableAnticheat" :
                     setEnableAnticheat(data.getBoolean(key));
                     break;
@@ -964,9 +911,6 @@ public class Container {
                     break;
                 case "allowSteamUpdates" :
                     setAllowSteamUpdates(data.getBoolean(key));
-                    break;
-                case "steamType" :
-                    setSteamType(data.getString(key));
                     break;
                 case "language" :
                     setLanguage(data.getString(key));
@@ -1133,6 +1077,15 @@ public class Container {
                 data.put("displayRendererMode", legacy ? "gl" : DEFAULT_DISPLAY_RENDERER);
             }
             data.remove("useLegacyRenderer");
+
+            // The real Steam client runs only headless (steamhost) now: the Valve GUI client
+            // modes and the bionic Steam client are gone, and containers that used them launch
+            // the headless client instead.
+            if (data.optBoolean("launchBionicSteam", false)) {
+                data.put("launchRealSteam", true);
+            }
+            data.remove("launchBionicSteam");
+            data.remove("steamType");
 
             // displayServer: introduced with the Gamescope display path; older
             // containers default to the winlator X11 server.

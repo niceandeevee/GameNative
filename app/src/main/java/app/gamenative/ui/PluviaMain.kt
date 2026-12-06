@@ -1648,32 +1648,13 @@ fun preLaunchApp(
                     return@launch
                 }
             }
-            if (container.isLaunchHeadlessSteam && !SteamService.isFileInstallable(context, REAL_STEAM_CLIENT_ARCHIVE)) {
+            if (container.isLaunchRealSteam && !SteamService.isFileInstallable(context, REAL_STEAM_CLIENT_ARCHIVE)) {
                 setLoadingMessage(context.getString(R.string.main_downloading_steam))
                 SteamService.downloadFile(
                     onDownloadProgress = { setLoadingProgress(it / 1.0f) },
                     this,
                     context = context,
                     REAL_STEAM_CLIENT_ARCHIVE,
-                ).await()
-            }
-            if ((container.isLaunchBionicSteam || (container.isLaunchRealSteam && !container.isLaunchHeadlessSteam)) &&
-                !SteamService.isFileInstallable(context, "steam.tzst")
-            ) {
-                setLoadingMessage(context.getString(R.string.main_downloading_steam))
-                SteamService.downloadSteam(
-                    onDownloadProgress = { setLoadingProgress(it / 1.0f) },
-                    this,
-                    context = context,
-                ).await()
-            }
-            if ((container.isLaunchRealSteam || container.isLaunchBionicSteam) && !SteamService.isFileInstallable(context, "steam-token.tzst")) {
-                setLoadingMessage("Downloading steam-token")
-                SteamService.downloadFile(
-                    onDownloadProgress = { setLoadingProgress(it / 1.0f) },
-                    this,
-                    context = context,
-                    "steam-token.tzst",
                 ).await()
             }
         } catch (e: Exception) {

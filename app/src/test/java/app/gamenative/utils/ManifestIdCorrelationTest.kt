@@ -23,6 +23,8 @@ class ManifestIdCorrelationTest {
         val items = manifest.items.filterKeys { it != ManifestContentTypes.PROTON }
 
         for ((typeKey, entries) in items) {
+            // The online manifest still lists Box64/WoWBox64, which this FEX-only build does not use.
+            if (typeKey.lowercase() in setOf("box64", "wowbox64")) continue
             println("Checking manifest type=$typeKey entries=${entries.size}")
             for (entry in entries) {
                 if (typeKey == ManifestContentTypes.DRIVER) {

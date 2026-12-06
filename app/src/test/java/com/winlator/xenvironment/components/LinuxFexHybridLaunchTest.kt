@@ -51,16 +51,22 @@ class LinuxFexHybridLaunchTest {
     @Test
     fun `a container saved without the switch loads with it off`() {
         val container = Container("STEAM_1")
-        container.loadData(JSONObject().put("launchRealSteam", false).put("launchBionicSteam", true))
+        container.loadData(JSONObject().put("launchRealSteam", false))
         assertFalse(container.isAnticheatEnabled)
         assertFalse(container.isLaunchRealSteam)
-        assertTrue(container.isLaunchBionicSteam)
+    }
+
+    @Test
+    fun `a container that used the bionic Steam client loads with the headless client`() {
+        val container = Container("STEAM_1")
+        container.loadData(JSONObject().put("launchRealSteam", false).put("launchBionicSteam", true).put("steamType", "light"))
+        assertTrue(container.isLaunchRealSteam)
+        assertTrue(container.isLaunchRealSteamSetting)
     }
 
     @Test
     fun `the switch adds the routing variables and the Steam client for the launch only`() {
         val container = container().apply {
-            isLaunchBionicSteam = true
             isEnableAnticheat = true
             setAnticheatAccepted()
         }
@@ -74,15 +80,12 @@ class LinuxFexHybridLaunchTest {
         assertEquals("1", env.get("PROTON_NO_KERNEL_NTSYNC"))
 
         assertTrue(container.isLaunchRealSteam)
-        assertFalse(container.isLaunchBionicSteam)
         assertFalse(container.isLaunchRealSteamSetting)
-        assertTrue(container.isLaunchBionicSteamSetting)
     }
 
     @Test
     fun `a switch without the accepted warning changes nothing for the launch`() {
         val container = container().apply {
-            isLaunchBionicSteam = true
             isEnableAnticheat = true
         }
         val env = launchEnv()
@@ -91,7 +94,6 @@ class LinuxFexHybridLaunchTest {
         assertFalse(LinuxFexHybrid.isEnabled(container))
         assertNull(applyLaunch(container, env))
         assertFalse(container.isLaunchRealSteam)
-        assertTrue(container.isLaunchBionicSteam)
     }
 
     @Test

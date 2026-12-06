@@ -144,7 +144,6 @@ class ContainerConfigDialogContainerUpdateTest {
             useLegacyDRM = true,
             launchRealSteam = true,
             allowSteamUpdates = true,
-            steamType = Container.STEAM_TYPE_LIGHT,
             wincomponents = winComponents,
             graphicsDriverConfig = graphicsConfig,
             dxwrapperConfig = dxWrapperConfig,
@@ -208,8 +207,6 @@ class ContainerConfigDialogContainerUpdateTest {
         assertEquals(mutated.gestureConfig, container.gestureConfig)
         assertEquals(mutated.shooterConfig, container.shooterConfig)
 
-        // Steam type
-        assertEquals(mutated.steamType, container.getSteamType())
 
         // Win components
         assertEquals(mutated.wincomponents, container.winComponents)
@@ -469,16 +466,6 @@ class ContainerConfigDialogContainerUpdateTest {
         assertEquals("german", actualLanguage)
     }
 
-    @Test
-    fun steamType_isAppliedCorrectly() {
-        val containerData = ContainerData(
-            steamType = Container.STEAM_TYPE_LIGHT
-        )
-
-        ContainerUtils.applyToContainer(context, container, containerData, saveToDisk = false)
-
-        assertEquals(Container.STEAM_TYPE_LIGHT, container.getSteamType())
-    }
 
     @Test
     fun startupSelection_isAppliedCorrectly() {

@@ -75,7 +75,7 @@ object HybridX64FilesDependency : LaunchDependency {
     }
 
     private fun protonDir(context: Context, container: Container): File =
-        BionicSteamAssetsDependency.wineInstallDir(context, container)
+        app.gamenative.utils.WineInstall.dir(context, container)
 
     private fun isArm64ec(container: Container): Boolean =
         container.containerVariant.equals(Container.BIONIC, ignoreCase = true) &&

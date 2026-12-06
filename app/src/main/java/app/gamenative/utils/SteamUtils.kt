@@ -1523,7 +1523,7 @@ object SteamUtils {
      */
     fun isSteamInputEnabled(container: Container, appId: Int): Boolean =
         if (SteamService.hasOwnSteamInputManifest(appId)) {
-            SteamService.hasCompatibleSteamInputManifest(appId, container.isLaunchHeadlessSteam)
+            SteamService.hasCompatibleSteamInputManifest(appId, container.isLaunchRealSteam)
         } else {
             container.getExtra("useSteamInput", "false").toBoolean()
         }

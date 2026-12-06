@@ -2636,7 +2636,6 @@ object WorkshopManager {
         gameName: String = "",
         workshopModPath: String = "",
         compatibilityOverride: WorkshopCompatibilityOverride? = null,
-        bionicSteam: Boolean = PrefManager.launchBionicSteam,
     ) {
         val appId = workshopContentDir.name.toIntOrNull() ?: -1
         val isSlayTheSpire = appId == SlayTheSpireModTheSpireCompatibility.APP_ID
@@ -2965,7 +2964,7 @@ object WorkshopManager {
                 val isHighConfSymlink = detection.strategy is WorkshopModPathStrategy.SymlinkIntoDir &&
                     detection.confidence == WorkshopModPathDetector.Confidence.HIGH
 
-                if (isHighConfSymlink && detection.stdSeen && !bionicSteam) {
+                if (isHighConfSymlink && detection.stdSeen) {
                     stdSeenWithHighDir = true
                     Timber.tag(TAG).i(
                         "ISteamUGC binary signals + HIGH-confidence mod dir for $gameName — " +
@@ -4288,11 +4287,9 @@ object WorkshopManager {
 
         val containerId = "STEAM_$appId"
         var modPathOverride = ""
-        var bionicSteam = PrefManager.launchBionicSteam
         try {
             val container = ContainerUtils.getContainer(context, containerId)
             modPathOverride = container.getExtra("workshopModPath", "")
-            bionicSteam = container.isLaunchBionicSteam
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to read container settings for appId $appId")
         }
@@ -4305,7 +4302,6 @@ object WorkshopManager {
             gameName = gameName,
             workshopModPath = modPathOverride,
             compatibilityOverride = compatibilityOverride,
-            bionicSteam = bionicSteam,
         )
     }
 

@@ -36,7 +36,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private Container container;
 
     private Runnable preUnpack;
-    private String steamType;
 
     public void setWineInfo(WineInfo wineInfo) {
         this.wineInfo = wineInfo;
@@ -87,28 +86,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
     public void setTerminationCallback(Callback<Integer> terminationCallback) {
         this.terminationCallback = terminationCallback;
-    }
-
-    public String getSteamType() { return steamType; }
-    public void setSteamType(String steamType) {
-        if (steamType == null) {
-            this.steamType = Container.STEAM_TYPE_NORMAL;
-            return;
-        }
-        String normalized = steamType.toLowerCase();
-        switch (normalized) {
-            case Container.STEAM_TYPE_LIGHT:
-                this.steamType = Container.STEAM_TYPE_LIGHT;
-                break;
-            case Container.STEAM_TYPE_ULTRALIGHT:
-                this.steamType = Container.STEAM_TYPE_ULTRALIGHT;
-                break;
-            case Container.STEAM_TYPE_HEADLESS:
-                this.steamType = Container.STEAM_TYPE_HEADLESS;
-                break;
-            default:
-                this.steamType = Container.STEAM_TYPE_NORMAL;
-        }
     }
 
     public String getGuestExecutable() {

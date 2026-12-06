@@ -11,7 +11,7 @@ import timber.log.Timber
  * at runtime, so neither Steamless nor the emulated Steam client can make them start; they sit on
  * a black screen instead.
  *
- * Switches the container to the real Steam client in headless mode, once per container: a launch
+ * Switches the container to the real Steam client (headless), once per container: a launch
  * mode the user picks afterwards is kept.
  */
 class SteamClientRequiredFix : GameFix {
@@ -29,8 +29,6 @@ class SteamClientRequiredFix : GameFix {
 
             if (!container.isLaunchRealSteam) {
                 container.setLaunchRealSteam(true)
-                container.setLaunchBionicSteam(false)
-                container.setSteamType(Container.STEAM_TYPE_HEADLESS)
                 Timber.tag("GameFixes").i("Enabled headless real Steam client for game $gameId (Steam client required)")
             }
             container.putExtra(APPLIED_EXTRA, "1")
