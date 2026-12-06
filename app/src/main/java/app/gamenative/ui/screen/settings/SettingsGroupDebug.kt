@@ -90,9 +90,6 @@ fun SettingsGroupDebug() {
     var enableWineDebugPref by rememberSaveable {
         mutableStateOf(if (isPreview) false else PrefManager.enableWineDebug)
     }
-    var enableBox86Logs by rememberSaveable { mutableStateOf(
-        if (isPreview) false else WinlatorPrefManager.getBoolean("enable_box86_64_logs", false)
-    ) }
     var latestCrashFile: File? by rememberSaveable { mutableStateOf(null) }
     LaunchedEffect(Unit) {
         val crashDir = File(context.getExternalFilesDir(null), "crash_logs")
@@ -134,7 +131,7 @@ fun SettingsGroupDebug() {
                                 file.readText()
                         }
                     }
-                // The last game's Wine/Box64 log (Settings > Debug > Wine debug), tail-capped so a
+                // The last game's Wine log (Settings > Debug > Wine debug), tail-capped so a
                 // chatty channel can't make the file unusably large.
                 val wineLog = File(context.getExternalFilesDir(null), "wine_logs/wine_debug.log")
                     .takeIf { it.isFile && it.length() > 0 }
@@ -269,18 +266,6 @@ fun SettingsGroupDebug() {
                 enableWineDebugPref = it
                 if (!isPreview) {
                     PrefManager.enableWineDebug = it
-                }
-            },
-        )
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            state = enableBox86Logs,
-            title = { Text(text = stringResource(R.string.settings_debug_box_logs_title)) },
-            subtitle = { Text(text = stringResource(R.string.settings_debug_box_logs_subtitle)) },
-            onCheckedChange = {
-                enableBox86Logs = it
-                if (!isPreview) {
-                    WinlatorPrefManager.putBoolean("enable_box86_64_logs", it)
                 }
             },
         )

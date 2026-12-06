@@ -14,14 +14,14 @@ import timber.log.Timber
 import java.io.File
 
 /**
- * Ensures Proton (arm64ec or x86_64) is downloaded and extracted into opt/<wineVersion> for Bionic.
- * Only runs when container variant is BIONIC and wine version is proton-9.0-arm64ec or proton-9.0-x86_64.
+ * Ensures the bundled-list arm64ec Proton 9 is downloaded and extracted into opt/<wineVersion> for Bionic.
+ * Only runs when container variant is BIONIC and wine version is proton-9.0-arm64ec.
  */
 object BionicDefaultProtonDependency : LaunchDependency {
     override fun appliesTo(container: Container, gameSource: GameSource, gameId: Int): Boolean {
         if (container.containerVariant != Container.BIONIC) return false
         val v = container.wineVersion
-        return v.contains("proton-9.0-arm64ec") || v.contains("proton-9.0-x86_64")
+        return v.contains("proton-9.0-arm64ec")
     }
 
     override fun isSatisfied(context: Context, container: Container, gameSource: GameSource, gameId: Int): Boolean {
@@ -34,7 +34,6 @@ object BionicDefaultProtonDependency : LaunchDependency {
     override fun getLoadingMessage(context: Context, container: Container, gameSource: GameSource, gameId: Int): String {
         return when {
             container.wineVersion.contains("proton-9.0-arm64ec") -> "Downloading arm64ec Proton"
-            container.wineVersion.contains("proton-9.0-x86_64") -> "Downloading x86_64 Proton"
             else -> "Extracting Proton"
         }
     }
@@ -50,7 +49,6 @@ object BionicDefaultProtonDependency : LaunchDependency {
         val imageFs = withContext(Dispatchers.IO) { ImageFs.find(context) }
         val archiveName = when {
             protonVersion.contains("proton-9.0-arm64ec") -> "proton-9.0-arm64ec.txz"
-            protonVersion.contains("proton-9.0-x86_64") -> "proton-9.0-x86_64.txz"
             else -> return@coroutineScope
         }
 

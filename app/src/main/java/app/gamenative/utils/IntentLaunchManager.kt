@@ -257,8 +257,6 @@ object IntentLaunchManager {
             } else {
                 Container.STARTUP_SELECTION_ESSENTIAL.toInt().toByte()
             },
-            box64Version = if (json.has("box64Version")) json.getString("box64Version") else "",
-            box64Preset = if (json.has("box64Preset")) json.getString("box64Preset") else "",
             desktopTheme = if (json.has("desktopTheme")) json.getString("desktopTheme") else "",
             csmt = if (json.has("csmt")) json.getBoolean("csmt") else true,
             videoPciDeviceID = if (json.has("videoPciDeviceID")) json.getInt("videoPciDeviceID") else 1728,
@@ -347,8 +345,6 @@ object IntentLaunchManager {
             } else {
                 base.startupSelection
             },
-            box64Version = override.box64Version.ifEmpty { base.box64Version },
-            box64Preset = override.box64Preset.ifEmpty { base.box64Preset },
             desktopTheme = override.desktopTheme.ifEmpty { base.desktopTheme },
             csmt = if (override.csmt != true) override.csmt else base.csmt,
             videoPciDeviceID = if (override.videoPciDeviceID != 1728) override.videoPciDeviceID else base.videoPciDeviceID,

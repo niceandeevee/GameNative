@@ -27,8 +27,6 @@ public class ContentProfile {
         CONTENT_TYPE_VIRGL("VirGL"),
         CONTENT_TYPE_DXVK("DXVK"),
         CONTENT_TYPE_VKD3D("VKD3D"),
-        CONTENT_TYPE_BOX64("Box64"),
-        CONTENT_TYPE_WOWBOX64("WOWBox64"),
         CONTENT_TYPE_FEXCORE("FEXCore");
 
         final String typeName;
@@ -45,7 +43,7 @@ public class ContentProfile {
 
         public static ContentType getTypeByName(String name) {
             for (ContentType type : ContentType.values())
-                if (type.typeName.toLowerCase().equals(name.toLowerCase()))
+                if (type.typeName.equalsIgnoreCase(name))
                     return type;
             return null;
         }

@@ -179,7 +179,6 @@
     <string name="discard">Discard</string>
     <string name="shortcuts">Shortcuts</string>
     <string name="containers">Containers</string>
-    <string name="box64_rc_file">Box64 RCFile</string>
     <string name="contents">Contents</string>
     <string name="about">About</string>
     <string name="open_file">Open File</string>
@@ -553,40 +552,6 @@
     <!-- Settings -->
     <string name="settings_save_logcat_subtitle">Saves a snapshot of the logcat only for this app\'s PID</string>
     <string name="settings_save_logcat_title">Save logcat</string>
-    <string name="box86_64_env_var_help__dynarec_safeflags"><![CDATA[
-        Handling of flags on CALL/RET opcodes<br /><br />
-        <b>0</b> : Treats CALL/RET as if it never needed flags (faster, unstable)<br />
-        <b>1</b> : Most RET will need flags, most CALLS will not<br />
-        <b>2</b> : All CALL/RET will need flags (slower)
-    ]]>    </string>
-    <string name="box86_64_env_var_help__dynarec_fastnan">Generation of -NAN like on x86</string>
-    <string name="box86_64_env_var_help__dynarec_fastround">Generation of precise x86 rounding</string>
-    <string name="box86_64_env_var_help__dynarec_x87double">Use of Float/Double for x87 emulation</string>
-    <string name="box86_64_env_var_help__dynarec_bigblock"><![CDATA[
-        Dynarec building BigBlock<br /><br />
-        <b>0</b> : Don\'t try to build block as big as possible<br />
-        <b>1</b> : Build Dynarec block as big as possible<br />
-        <b>2</b> : Build Dynarec block bigger (continue when block overlaps, but only for blocks in elf memory)<br />
-        <b>3</b> : Build Dynarec block bigger (continue when block overlaps, for all types of memory)
-    ]]>    </string>
-    <string name="box86_64_env_var_help__dynarec_strongmem"><![CDATA[
-        Simulation of Strong Memory model<br /><br />
-        <b>0</b> : Don\'t try anything special<br />
-        <b>1</b> : Enable some Memory Barrier when writing to memory (on some MOV opcode)<br />
-        <b>2</b> : All 1 plus a Memory Barrier on every write to memory using MOV<br />
-        <b>3</b> : All 2 plus Memory Barrier when reading from memory and on some SSE/SSE2 opcodes
-    ]]>    </string>
-    <string name="box86_64_env_var_help__avx"><![CDATA[
-        AVX and AVX2 implemented, along with BMI1, BMI2, ADX, FMA, F16C and RDANDR extension!<br /><br />
-        <b>0</b> : Disable AVX extension<br />
-        <b>1</b> : enable AVX, BMI1, F16C and VAES extension.<br />
-        <b>2</b> : All 1 plus enable AVX2, BMI2, FMA, ADX,VPCLMULQDQ and RDRAND.<br />\
-    ]]></string>
-    <string name="box86_64_env_var_help__maxcpu">Maximum number of CPUs presented to programs by box64</string>
-    <string name="box86_64_env_var_help__unityplayer">Detect UnityPlayer.dll and apply strongmem settings</string>
-    <string name="box86_64_env_var_help__dynarec_forward">Defines the max allowed forward value when building Block</string>
-    <string name="box86_64_env_var_help__dynarec_callret">Optimization of CALL/RET opcodes</string>
-    <string name="box86_64_env_var_help__dynarec_wait">Defines whether or not Dynarec will wait for the FillBlock to be ready</string>
     <string name="fexcore_env_var_help__tsoenabled">Enables TSO IR ops (required for multithreaded apps).</string>
     <string name="fexcore_env_var_help__vectortsoenabled">Makes vector load/stores atomic when TSO is enabled.</string>
     <string name="fexcore_env_var_help__halfbarriertsoenabled">Uses half-barrier atomics for unaligned loads/stores under TSO.</string>
@@ -850,11 +815,6 @@
     <!-- Container Configuration: Emulation -->
     <string name="fexcore_version">FEXCore Version</string>
     <string name="fexcore_preset">FEXCore Preset</string>
-    <string name="emulator_64bit">64-bit Emulator</string>
-    <string name="emulator_32bit">32-bit Emulator</string>
-    <string name="box64_version">Box64 Version</string>
-    <string name="box64_preset">Box64 Preset</string>
-    <string name="box64_presets">Box64 Presets</string>
     <string name="fexcore_presets">FEXCore Presets</string>
     <string name="fexcore_presets_description">View, modify, and create FEXCore presets</string>
     <string name="preset_name">Preset name</string>
@@ -1003,8 +963,6 @@
     <string name="settings_emulation_default_config_title">Modify Default Config</string>
     <string name="settings_emulation_default_config_subtitle">The initial container settings for each game (does not affect already installed games)</string>
     <string name="settings_emulation_default_config_dialog_title">Default Container Config</string>
-    <string name="settings_emulation_box64_presets_title">Box64 Presets</string>
-    <string name="settings_emulation_box64_presets_subtitle">View, modify, and create Box64 presets</string>
     <string name="settings_emulation_driver_manager_title">Driver Manager</string>
     <string name="settings_emulation_driver_manager_subtitle">Install or remove custom graphics driver packages</string>
     <string name="settings_emulation_contents_manager_title">Contents Manager</string>
@@ -1020,13 +978,11 @@
     <string name="settings_debug_wine_channels_reset_is_default">Already using the default channels</string>
     <string name="settings_debug_wine_logs_title">Enable Wine Debug Logs</string>
     <string name="settings_debug_wine_logs_subtitle">Write Wine debug output to file</string>
-    <string name="settings_debug_box_logs_title">Enable Box86/64 Logs</string>
-    <string name="settings_debug_box_logs_subtitle">Write Box86 &amp; Box64 debug output to file</string>
     <string name="settings_debug_view_crash_title">View latest crash</string>
     <string name="settings_debug_view_crash_subtitle">Shows the most recent crash log</string>
     <string name="settings_debug_no_crash_logs">No recent crash logs found</string>
     <string name="settings_debug_view_log_title">View game debug log</string>
-    <string name="settings_debug_view_log_subtitle">Shows the latest Wine/Box64 debug log</string>
+    <string name="settings_debug_view_log_subtitle">Shows the latest Wine debug log</string>
     <string name="settings_debug_no_wine_logs">No Wine debug logs found</string>
     <string name="settings_debug_no_channels_selected">No channels selected</string>
     <string name="settings_debug_clear_prefs_title">Clear Preferences</string>

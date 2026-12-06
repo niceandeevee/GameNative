@@ -6,8 +6,6 @@ import android.os.Process;
 import android.util.Log;
 
 import com.winlator.PrefManager;
-import com.winlator.box86_64.Box86_64Preset;
-import com.winlator.box86_64.Box86_64PresetManager;
 import com.winlator.container.Container;
 import com.winlator.core.Callback;
 import com.winlator.core.DefaultVersion;
@@ -30,8 +28,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private static int pid = -1;
     private String[] bindingPaths;
     private EnvVars envVars;
-    private String box64Version = DefaultVersion.BOX64;
-    private String box64Preset = Box86_64Preset.COMPATIBILITY;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
     private boolean wow64Mode = true;
@@ -147,18 +143,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         this.envVars = envVars;
     }
 
-    public String getBox64Version() { return box64Version; }
-
-    public void setBox64Version(String box64Version) { this.box64Version = box64Version; }
-
-    public String getBox64Preset() {
-        return box64Preset;
-    }
-
-    public void setBox64Preset(String box64Preset) {
-        this.box64Preset = box64Preset;
-    }
-
     public File getWorkingDir() {
         return workingDir;
     }
@@ -170,14 +154,10 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private int execGuestProgram() {
         Context context = environment.getContext();
 
-        PrefManager.init(context);
-        boolean enableBox86_64Logs = PrefManager.getBoolean("enable_box86_64_logs", false);
-
         EnvVars envVars = new EnvVars();
-        addBox64EnvVars(envVars, enableBox86_64Logs);
         if (this.envVars != null) envVars.putAll(this.envVars);
 
-        return exec(context, !wow64Mode, bindingPaths, envVars, terminationCallback, "box64 " + guestExecutable, workingDir);
+        return exec(context, !wow64Mode, bindingPaths, envVars, terminationCallback, guestExecutable, workingDir);
     }
     public static int exec(Context context, String prootCmd) {
         return exec(context, false, new String[0], null, null, prootCmd, null);
@@ -213,11 +193,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         //     Log.e("GuestProgramLauncherComponent", "Failed to copy steam_api.dll.so to /usr/lib " + e);
         // }
 
-        // PrefManager.init(context);
-        // boolean enableBox86_64Logs = PrefManager.getBoolean("enable_box86_64_logs", false);
-
         EnvVars envVars = new EnvVars();
-        // addBox64EnvVars(envVars, enableBox86_64Logs);
 
         TimeZone androidTz = TimeZone.getDefault();
         String tzId = androidTz.getID();
@@ -280,41 +256,6 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             }
             if (terminationCallback != null) terminationCallback.call(status);
         });
-    }
-
-    void copyDefaultBox64RCFile() {
-        Context context = environment.getContext();
-        ImageFs imageFs = ImageFs.find(context);
-        File rootDir = imageFs.getRootDir();
-        String assetPath;
-        switch (steamType) {
-            case Container.STEAM_TYPE_LIGHT:
-                assetPath = "box86_64/lightsteam.box64rc";
-                break;
-            case Container.STEAM_TYPE_ULTRALIGHT:
-                assetPath = "box86_64/ultralightsteam.box64rc";
-                break;
-            default:
-                assetPath = "box86_64/default.box64rc";
-                break;
-        }
-        FileUtils.copy(context, assetPath, new File(rootDir, "/etc/config.box64rc"));
-    }
-
-    private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {
-        envVars.put("BOX64_NOBANNER", ProcessHelper.PRINT_DEBUG && enableLogs ? "0" : "1");
-        envVars.put("BOX64_DYNAREC", "1");
-        if (wow64Mode) envVars.put("BOX64_MMAP32", "1");
-        envVars.put("BOX64_AVX", "1");
-
-        if (enableLogs) {
-            envVars.put("BOX64_LOG", "1");
-            envVars.put("BOX64_DYNAREC_MISSING", "1");
-        }
-
-        envVars.putAll(Box86_64PresetManager.getEnvVars("box64", environment.getContext(), box64Preset));
-        envVars.put("BOX64_X11GLX", "1");
-        envVars.put("BOX64_NORCFILES", "1");
     }
 
     public void suspendProcess() {

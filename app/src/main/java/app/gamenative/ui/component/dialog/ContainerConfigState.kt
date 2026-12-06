@@ -5,7 +5,6 @@ import androidx.compose.runtime.MutableState
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.ManifestComponentHelper
 import app.gamenative.utils.ManifestEntry
-import com.winlator.box86_64.Box86_64Preset
 import com.winlator.contents.ContentProfile
 import com.winlator.container.ContainerData
 import com.winlator.fexcore.FEXCorePreset
@@ -42,8 +41,6 @@ class ContainerConfigState(
     val sharpnessDenoise: MutableIntState,
     val vibrationIntensity: MutableIntState,
     val adrenotoolsTurnipChecked: MutableState<Boolean>,
-    val emulator64Index: MutableIntState,
-    val emulator32Index: MutableIntState,
     val screenSizeIndex: MutableIntState,
     val customScreenWidth: MutableState<String>,
     val customScreenHeight: MutableState<String>,
@@ -81,8 +78,6 @@ class ContainerConfigState(
     val videoMemSizes: List<String>,
     val mouseWarps: List<String>,
     val winCompOpts: List<String>,
-    val wowBox64VersionsBase: List<String>,
-    val box64BionicVersionsBase: List<String>,
     val fexcoreVersionsBase: List<String>,
     val fexcoreTSOPresets: List<String>,
     val fexcoreX87Presets: List<String>,
@@ -95,26 +90,20 @@ class ContainerConfigState(
     val adrenoVersions: List<String>,
     val sd8EliteVersions: List<String>,
     val bionicWineEntriesBase: List<String>,
-    val emulatorEntries: List<String>,
     val bionicGraphicsDrivers: List<String>,
     val baseWrapperVersions: List<String>,
     val languages: List<String>,
     val dxvkOptions: ManifestComponentHelper.VersionOptionList,
     val vkd3dOptions: ManifestComponentHelper.VersionOptionList,
-    val box64BionicOptions: ManifestComponentHelper.VersionOptionList,
-    val wowBox64Options: ManifestComponentHelper.VersionOptionList,
     val fexcoreOptions: ManifestComponentHelper.VersionOptionList,
     val wrapperOptions: ManifestComponentHelper.VersionOptionList,
     val bionicWineOptions: ManifestComponentHelper.VersionOptionList,
     val dxvkManifestById: Map<String, ManifestEntry>,
     val vkd3dManifestById: Map<String, ManifestEntry>,
-    val box64ManifestById: Map<String, ManifestEntry>,
-    val wowBox64ManifestById: Map<String, ManifestEntry>,
     val fexcoreManifestById: Map<String, ManifestEntry>,
     val wrapperManifestById: Map<String, ManifestEntry>,
     val bionicWineManifestById: Map<String, ManifestEntry>,
     val gpuCards: Map<Int, ContainerUtils.GpuInfo>,
-    val box64Presets: List<Box86_64Preset>,
     val fexcorePresets: List<FEXCorePreset>,
     val gpuExtensions: List<String>,
     val inspectionMode: Boolean,
@@ -128,7 +117,6 @@ class ContainerConfigState(
     val getStartupSelectionOptions: () -> List<String>,
     val launchFolderPicker: () -> Unit,
     val getVersionsForDriver: () -> List<String>,
-    val getVersionsForBox64: () -> ManifestComponentHelper.VersionOptionList,
     val applyScreenSizeToConfig: () -> Unit,
     val vkd3dForcedVersion: () -> String,
     val currentDxvkContext: () -> ManifestComponentHelper.DxvkContext,

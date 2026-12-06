@@ -28,7 +28,6 @@ import app.gamenative.ui.enums.LibraryTab
 import app.gamenative.ui.enums.Orientation
 import app.gamenative.ui.enums.PaneType
 import com.materialkolor.PaletteStyle
-import com.winlator.box86_64.Box86_64Preset
 import com.winlator.container.Container
 import com.winlator.core.DefaultVersion
 import `in`.dragonbra.javasteam.enums.EPersonaState
@@ -357,13 +356,6 @@ object PrefManager {
         get() = getPref(WINE_VERSION, Container.DEFAULT_WINE_VERSION)
         set(value) {
             setPref(WINE_VERSION, value)
-        }
-
-    private val EMULATOR = stringPreferencesKey("emulator")
-    var emulator: String
-        get() = getPref(EMULATOR, Container.DEFAULT_EMULATOR)
-        set(value) {
-            setPref(EMULATOR, value)
         }
 
     private val FEXCORE_VERSION = stringPreferencesKey("fexcore_version")
@@ -738,13 +730,6 @@ object PrefManager {
             setPref(CONTAINER_LANGUAGE, value)
         }
 
-    private val BOX64_PRESET = stringPreferencesKey("box64_preset")
-    var box64Preset: String
-        get() = getPref(BOX64_PRESET, Box86_64Preset.COMPATIBILITY)
-        set(value) {
-            setPref(BOX64_PRESET, value)
-        }
-
     private val FEXCORE_PRESET = stringPreferencesKey("fexcore_preset")
     var fexcorePreset: String
         get() = getPref(FEXCORE_PRESET, com.winlator.fexcore.FEXCorePreset.INTERMEDIATE)
@@ -875,13 +860,6 @@ object PrefManager {
         get() = getPref(PORTRAIT_BELOW_CUTOUT, false)
         set(value) {
             setPref(PORTRAIT_BELOW_CUTOUT, value)
-        }
-
-    private val BOX_64_VERSION = stringPreferencesKey("box64_version")
-    var box64Version: String
-        get() = getPref(BOX_64_VERSION, DefaultVersion.BOX64)
-        set(value) {
-            setPref(BOX_64_VERSION, value)
         }
 
     private val EXEC_ARGS = stringPreferencesKey("exec_args")

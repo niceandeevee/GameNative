@@ -8,94 +8,6 @@ data class EnvVarInfo(
     val possibleValues: List<String> = emptyList(),
 ) {
     companion object {
-        val KNOWN_BOX64_VARS = mapOf(
-            "BOX64_DYNAREC_SAFEFLAGS" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_SAFEFLAGS",
-                possibleValues = listOf("0", "1", "2"),
-            ),
-            "BOX64_DYNAREC_FASTNAN" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_FASTNAN",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_FASTROUND" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_FASTROUND",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_X87DOUBLE" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_X87DOUBLE",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_BIGBLOCK" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_BIGBLOCK",
-                possibleValues = listOf("0", "1", "2", "3"),
-            ),
-            "BOX64_DYNAREC_STRONGMEM" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_STRONGMEM",
-                possibleValues = listOf("0", "1", "2", "3"),
-            ),
-            "BOX64_DYNAREC_FORWARD" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_FORWARD",
-                possibleValues = listOf("0", "128", "256", "512", "1024"),
-            ),
-            "BOX64_DYNAREC_CALLRET" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_CALLRET",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_WAIT" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_WAIT",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_AVX" to EnvVarInfo(
-                identifier = "BOX64_AVX",
-                possibleValues = listOf("0", "1", "2"),
-            ),
-            "BOX64_MAXCPU" to EnvVarInfo(
-                identifier = "BOX64_MAXCPU",
-                possibleValues = listOf("4", "8", "16", "32", "64"),
-            ),
-            "BOX64_UNITYPLAYER" to EnvVarInfo(
-                identifier = "BOX64_UNITYPLAYER",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_WEAKBARRIER" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_WEAKBARRIER",
-                possibleValues = listOf("0", "1", "2"),
-            ),
-            "BOX64_DYNAREC_ALIGNED_ATOMICS" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_ALIGNED_ATOMICS",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_DF" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_DF",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_DIRTY" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_DIRTY",
-                possibleValues = listOf("0", "1", "2"),
-            ),
-            "BOX64_DYNAREC_NATIVEFLAGS" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_NATIVEFLAGS",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-            "BOX64_DYNAREC_PAUSE" to EnvVarInfo(
-                identifier = "BOX64_DYNAREC_PAUSE",
-                possibleValues = listOf("0", "1", "2", "3"),
-            ),
-            "BOX64_MMAP32" to EnvVarInfo(
-                identifier = "BOX64_MMAP32",
-                selectionType = EnvVarSelectionType.TOGGLE,
-                possibleValues = listOf("0", "1"),
-            ),
-        )
         val KNOWN_FEXCORE_VARS = mapOf(
             "FEX_TSOENABLED" to EnvVarInfo(
                 identifier = "FEX_TSOENABLED",
@@ -259,9 +171,6 @@ data class EnvVarInfo(
             ),
             "MESA_VK_WSI_DEBUG" to EnvVarInfo(
                 identifier = "MESA_VK_WSI_DEBUG",
-            ),
-            "BOX64_MAX_THREADS" to EnvVarInfo(
-                identifier = "BOX64_MAX_THREADS",
             ),
             "VKD3D_FRAME_RATE" to EnvVarInfo(
                 identifier = "VKD3D_FRAME_RATE",

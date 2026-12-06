@@ -152,8 +152,6 @@ object ContainerUtils {
             cpuListWoW64 = PrefManager.cpuListWoW64,
             wow64Mode = PrefManager.wow64Mode,
             startupSelection = PrefManager.startupSelection.toByte(),
-            box64Version = PrefManager.box64Version,
-            box64Preset = PrefManager.box64Preset,
             desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
             language = PrefManager.containerLanguage,
             containerVariant = PrefManager.containerVariant,
@@ -167,7 +165,6 @@ object ContainerUtils {
             fasterExternalLoading = PrefManager.fasterExternalLoading,
             disableLibredirect = PrefManager.disableLibredirect,
             wineVersion = PrefManager.wineVersion,
-            emulator = PrefManager.emulator,
             fexcoreVersion = PrefManager.fexcoreVersion,
             fexcoreTSOMode = PrefManager.fexcoreTSOMode,
             fexcoreX87Mode = PrefManager.fexcoreX87Mode,
@@ -231,8 +228,6 @@ object ContainerUtils {
         PrefManager.cpuListWoW64 = containerData.cpuListWoW64
         PrefManager.wow64Mode = containerData.wow64Mode
         PrefManager.startupSelection = containerData.startupSelection.toInt()
-        PrefManager.box64Version = containerData.box64Version
-        PrefManager.box64Preset = containerData.box64Preset
 
         PrefManager.csmt = containerData.csmt
         PrefManager.videoPciDeviceID = containerData.videoPciDeviceID
@@ -256,8 +251,7 @@ object ContainerUtils {
         PrefManager.containerLanguage = containerData.language
         PrefManager.containerVariant = containerData.containerVariant
         PrefManager.wineVersion = containerData.wineVersion
-        // Persist emulator/fexcore defaults for future containers
-        PrefManager.emulator = containerData.emulator
+        // Persist fexcore defaults for future containers
         PrefManager.fexcoreVersion = containerData.fexcoreVersion
         PrefManager.fexcoreTSOMode = containerData.fexcoreTSOMode
         PrefManager.fexcoreX87Mode = containerData.fexcoreX87Mode
@@ -370,12 +364,9 @@ object ContainerUtils {
             cpuListWoW64 = container.cpuListWoW64,
             wow64Mode = container.isWoW64Mode,
             startupSelection = container.startupSelection.toByte(),
-            box64Version = container.box64Version,
-            box64Preset = container.box64Preset,
             desktopTheme = container.desktopTheme,
             containerVariant = container.containerVariant,
             wineVersion = container.wineVersion,
-            emulator = container.emulator,
             fexcoreVersion = container.fexCoreVersion,
             fexcorePreset = container.getFEXCorePreset(),
             language = container.language,
@@ -494,12 +485,9 @@ object ContainerUtils {
                     )
                 }
                     ?: updatedData
-                "box64Version" -> value?.let { updatedData.copy(box64Version = it as? String ?: updatedData.box64Version) } ?: updatedData
-                "box64Preset" -> value?.let { updatedData.copy(box64Preset = it as? String ?: updatedData.box64Preset) } ?: updatedData
                 "containerVariant" -> value?.let { updatedData.copy(containerVariant = it as? String ?: updatedData.containerVariant) }
                     ?: updatedData
                 "wineVersion" -> value?.let { updatedData.copy(wineVersion = it as? String ?: updatedData.wineVersion) } ?: updatedData
-                "emulator" -> value?.let { updatedData.copy(emulator = it as? String ?: updatedData.emulator) } ?: updatedData
                 "fexcoreVersion" -> value?.let { updatedData.copy(fexcoreVersion = it as? String ?: updatedData.fexcoreVersion) }
                     ?: updatedData
                 "fexcoreTSOMode" -> value?.let { updatedData.copy(fexcoreTSOMode = it as? String ?: updatedData.fexcoreTSOMode) }
@@ -621,8 +609,6 @@ object ContainerUtils {
         container.cpuListWoW64 = containerData.cpuListWoW64
         container.isWoW64Mode = containerData.wow64Mode
         container.startupSelection = containerData.startupSelection
-        container.box64Version = containerData.box64Version
-        container.box64Preset = containerData.box64Preset
         container.isSdlControllerAPI = containerData.sdlControllerAPI
         container.isFasterExternalLoading = containerData.fasterExternalLoading
         container.isDisableLibredirect = containerData.disableLibredirect
@@ -631,7 +617,6 @@ object ContainerUtils {
         container.graphicsDriverVersion = containerData.graphicsDriverVersion
         container.containerVariant = containerData.containerVariant
         container.wineVersion = containerData.wineVersion
-        container.emulator = containerData.emulator
         container.fexCoreVersion = containerData.fexcoreVersion
         container.setFEXCorePreset(containerData.fexcorePreset)
         container.setDisableMouseInput(containerData.disableMouseInput)
@@ -938,13 +923,10 @@ object ContainerUtils {
                 launchBionicSteam = PrefManager.launchBionicSteam,
                 wow64Mode = PrefManager.wow64Mode,
                 startupSelection = PrefManager.startupSelection.toByte(),
-                box64Version = PrefManager.box64Version,
-                box64Preset = PrefManager.box64Preset,
                 desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
                 language = PrefManager.containerLanguage,
                 containerVariant = PrefManager.containerVariant,
                 wineVersion = PrefManager.wineVersion,
-                emulator = PrefManager.emulator,
                 fexcoreVersion = PrefManager.fexcoreVersion,
                 fexcoreTSOMode = PrefManager.fexcoreTSOMode,
                 fexcoreX87Mode = PrefManager.fexcoreX87Mode,

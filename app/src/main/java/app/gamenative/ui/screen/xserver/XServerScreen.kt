@@ -4209,7 +4209,6 @@ private fun setupXEnvironment(
     ProcessHelper.removeAllDebugCallbacks()
     // read user preferences
     val enableWineDebug = PrefManager.enableWineDebug
-    val enableBox86Logs = WinlatorPrefManager.getBoolean("enable_box86_64_logs", false)
     val wineDebugChannels = PrefManager.wineDebugChannels
     // explicitly enable or disable Wine debug channels
     if (diagnostics) {
@@ -4228,9 +4227,9 @@ private fun setupXEnvironment(
                 "-all",
         )
     }
-    // capture debug output to file if either Wine or Box64 logging is enabled
+    // capture debug output to file if Wine logging is enabled
     var logFile: File? = null
-    val captureLogs = enableWineDebug || enableBox86Logs
+    val captureLogs = enableWineDebug
     ProcessHelper.echoToLogcat = captureLogs || diagnostics
     if (!captureLogs && !diagnostics) {
         // Nothing reads the guest's output with logging off: keep FEX and VKD3D quiet at the source
@@ -4388,8 +4387,6 @@ private fun setupXEnvironment(
         bindingPaths.add(drive[1])
     }
     guestProgramLauncherComponent.bindingPaths = bindingPaths.toTypedArray()
-    guestProgramLauncherComponent.box64Version = container.box64Version
-    guestProgramLauncherComponent.box64Preset = container.box64Preset
     guestProgramLauncherComponent.setFEXCorePreset(container.fexCorePreset)
 
     guestProgramLauncherComponent.setPreUnpack {
@@ -4618,8 +4615,6 @@ private fun setupXEnvironment(
     Timber.i("DX Wrapper: ${container.dxWrapper} (Config: '${container.dxWrapperConfig}')")
     Timber.i("Audio Driver: ${container.audioDriver}")
     Timber.i("WoW64 Mode: ${container.isWoW64Mode}")
-    Timber.i("Box64 Version: ${container.box64Version}")
-    Timber.i("Box64 Preset: ${container.box64Preset}")
     Timber.i("FEXCore Preset: ${container.fexCorePreset}")
     Timber.i("CPU List: ${container.cpuList}")
     Timber.i("CPU List WoW64: ${container.cpuListWoW64}")
@@ -5613,8 +5608,6 @@ private suspend fun applyGeneralPatches(
     container.putExtra("wincomponents", null)
     container.putExtra("audioDriver", null)
     container.putExtra("startupSelection", null)
-    WinlatorPrefManager.init(context)
-    WinlatorPrefManager.putString("current_box64_version", "")
 }
 
 private fun hasContainerVariantChanged(container: Container, imageFs: ImageFs): Boolean {

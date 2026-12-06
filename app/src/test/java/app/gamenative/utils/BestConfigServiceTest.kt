@@ -125,15 +125,14 @@ class BestConfigServiceTest {
         assertEquals("version=System;blacklistedExtensions=;maxDeviceMemory=0;adrenotoolsTurnip=1;frameSync=Normal", result["graphicsDriverConfig"])
 
         // Verify other fields are parsed
-        assertEquals("proton-9.0-x86_64", result["wineVersion"])
-        // Box64 0.3.6 (bionic) and FEXCore 2507 are bundled with the Legacy flavors only; Modern
-        // replaces them with its defaults
-        val modern = true
-        assertEquals(if (modern) DefaultVersion.BOX64 else "0.3.6", result["box64Version"])
-        assertEquals("PERFORMANCE", result["box64Preset"])
-        assertEquals("Box64", result["emulator"])
+        // FEX-only build: an x86_64 Wine (it needed Box64) and the Box64 settings are dropped
+        assertFalse(result.containsKey("wineVersion"))
+        assertFalse(result.containsKey("box64Version"))
+        assertFalse(result.containsKey("box64Preset"))
+        assertFalse(result.containsKey("emulator"))
         assertEquals(1, (result["startupSelection"] as? Byte)?.toInt() ?: (result["startupSelection"] as? Int))
-        assertEquals(if (modern) DefaultVersion.FEXCORE else "2507", result["fexcoreVersion"])
+        // FEXCore 2507 is not bundled; the default replaces it
+        assertEquals(DefaultVersion.FEXCORE, result["fexcoreVersion"])
         assertEquals(true, result["loadMods"])
     }
 
@@ -159,9 +158,9 @@ class BestConfigServiceTest {
 
         // Verify other fields
         assertEquals("proton-9.0-arm64ec", result["wineVersion"])
-        assertEquals("0.3.6", result["box64Version"])
-        assertEquals("FEXCore", result["emulator"])
-        assertEquals("COMPATIBILITY", result["box64Preset"])
+        assertFalse(result.containsKey("box64Version"))
+        assertFalse(result.containsKey("emulator"))
+        assertFalse(result.containsKey("box64Preset"))
         // FEXCore 2507 is bundled with the Legacy flavors only; Modern replaces it with its default
         assertEquals(DefaultVersion.FEXCORE, result["fexcoreVersion"])
         assertFalse("loadMods should not be added when absent", result.containsKey("loadMods"))
@@ -266,8 +265,7 @@ class BestConfigServiceTest {
         val dxwrapperConfig = result!!["dxwrapperConfig"] as? String ?: ""
         assertTrue("DXVK version should be valid", dxwrapperConfig.contains("async-1.10.3"))
 
-        // Box64 "0.3.6" (bionic) is bundled with the Legacy flavors only; Modern swaps in its default
-        assertEquals(DefaultVersion.BOX64, result["box64Version"])
+        assertFalse(result.containsKey("box64Version"))
     }
 
     @Test
@@ -294,28 +292,20 @@ class BestConfigServiceTest {
     }
 
     @Test
-    fun testBionicBox64VersionValidation() {
-        // Test bionic container with Box64 version
-        val bionicConfigJson = """
-            {
-                "dxwrapper": "dxvk",
-                "dxwrapperConfig": "version=1.10.3",
-                "containerVariant": "bionic",
-                "box64Version": "${DefaultVersion.BOX64}",
-                "wineVersion": "proton-9.0-x86_64"
-            }
-        """.trimIndent()
+    fun testBox64SettingsAndX86WineAreDropped() {
+        val json = org.json.JSONObject(
+            """{"box64Version":"0.3.6","box64Preset":"PERFORMANCE","emulator":"Box64","wineVersion":"proton-9.0-x86_64","fexcoreVersion":"2511"}""",
+        )
+        BestConfigService.dropBox64Settings(json)
+        assertFalse(json.has("box64Version"))
+        assertFalse(json.has("box64Preset"))
+        assertFalse(json.has("emulator"))
+        assertFalse(json.has("wineVersion"))
+        assertEquals("2511", json.getString("fexcoreVersion"))
 
-        val bestConfig = Json.parseToJsonElement(bionicConfigJson).jsonObject
-        val result = runBlocking { BestConfigService.parseConfigToContainerData(context, bestConfig, "exact_gpu_match", true) }
-
-        assertNotNull("Result should not be null", result)
-
-        // For bionic, should check against box64_bionic_version_entries
-        // If version exists, it should be preserved
-        assertNotNull("Result should not be null", result)
-        assertTrue("Result should not be empty", result!!.isNotEmpty())
-        assertEquals(DefaultVersion.BOX64, result["box64Version"])
+        val arm64ec = org.json.JSONObject("""{"wineVersion":"proton-11.0-2-arm64ec-13"}""")
+        BestConfigService.dropBox64Settings(arm64ec)
+        assertEquals("proton-11.0-2-arm64ec-13", arm64ec.getString("wineVersion"))
     }
 
     @Test
@@ -337,9 +327,9 @@ class BestConfigServiceTest {
         val parsed = runBlocking { BestConfigService.parseConfigResult(context, bestConfig, "exact_gpu_match", true) }
 
         assertTrue("Emulator versions alone must not reject the config", parsed.missingComponents.isEmpty())
-        assertEquals(DefaultVersion.BOX64, parsed.config["box64Version"])
+        assertFalse(parsed.config.containsKey("box64Version"))
         assertEquals(DefaultVersion.FEXCORE, parsed.config["fexcoreVersion"])
-        assertEquals("proton-9.0-x86_64", parsed.config["wineVersion"])
+        assertFalse(parsed.config.containsKey("wineVersion"))
     }
 
     @Test
@@ -349,8 +339,7 @@ class BestConfigServiceTest {
                 "dxwrapper": "dxvk",
                 "dxwrapperConfig": "version=1.10.3",
                 "containerVariant": "bionic",
-                "box64Version": "0.3.6",
-                "wineVersion": "proton-9.0-x86_64",
+                "wineVersion": "proton-9.0-arm64ec",
                 "launchRealSteam": true,
                 "steamType": "normal"
             }
@@ -449,7 +438,7 @@ class BestConfigServiceTest {
         // Test bionic container with graphics driver version
         val bionicConfigJson = """
             {
-                "wineVersion": "proton-9.0-x86_64",
+                "wineVersion": "proton-9.0-arm64ec",
                 "dxwrapper": "dxvk",
                 "dxwrapperConfig": "version=1.10.3",
                 "containerVariant": "bionic",
@@ -481,8 +470,7 @@ class BestConfigServiceTest {
                 "dxwrapperConfig": "version=1.10.3,framerate=0,maxDeviceMemory=0,async=1,asyncCache=0,vkd3dVersion=999.99.99,vkd3dLevel=12_1",
                 "envVars": "",
                 "graphicsDriver": "",
-                "wineVersion": "proton-9.0-arm64ec",
-                "box64Version": ""
+                "wineVersion": "proton-9.0-arm64ec"
             }
         """.trimIndent()
 
@@ -497,31 +485,6 @@ class BestConfigServiceTest {
         // Based on the implementation, empty strings will be used as-is, not replaced with defaults
         // This is expected behavior - empty strings are valid values
         assertNotNull("Result should be created", result)
-    }
-
-    @Test
-    fun testWoWBox64VersionValidation() {
-        // Test with arm64ec wine version (should use wowbox64 versions)
-        val arm64ecConfigJson = """
-            {
-                "dxwrapper": "dxvk",
-                "dxwrapperConfig": "version=1.10.3",
-                "containerVariant": "bionic",
-                "wineVersion": "proton-9.0-arm64ec",
-                "box64Version": "0.3.7"
-            }
-        """.trimIndent()
-
-        val bestConfig = Json.parseToJsonElement(arm64ecConfigJson).jsonObject
-        val result = runBlocking { BestConfigService.parseConfigToContainerData(context, bestConfig, "exact_gpu_match", true) }
-
-        assertNotNull("Result should not be null", result)
-
-        // If version exists in wowbox64_version_entries, it should be preserved
-        // Otherwise, should fall back to PrefManager default
-        assertNotNull("Result should not be null", result)
-        assertTrue("Result should not be empty", result!!.isNotEmpty())
-        assertNotNull("Box64 version should be set", result["box64Version"])
     }
 
     @Test
@@ -667,7 +630,7 @@ class BestConfigServiceTest {
         assertNotNull(forced)
         assertEquals(PrefManager.fexcorePreset, forced!!["fexcorePreset"])
         assertEquals(true, forced["launchRealSteam"])
-        assertEquals("FEXCore", forced["emulator"])
+        assertFalse(forced.containsKey("emulator"))
         assertEquals("proton-9.0-arm64ec", forced["wineVersion"])
     }
 
@@ -828,14 +791,12 @@ class BestConfigServiceTest {
         assertEquals("dxwrapperConfig should be parsed in exact match", "version=async-1.10.3,framerate=0,maxDeviceMemory=0,async=1,asyncCache=0,vkd3dVersion=2.6,vkd3dLevel=12_1", result["dxwrapperConfig"])
         assertEquals("execArgs should be parsed", "", result["execArgs"])
         assertEquals("containerVariant should be parsed", "bionic", result["containerVariant"])
-        assertEquals("wineVersion should be parsed", "proton-9.0-x86_64", result["wineVersion"])
-        assertEquals("emulator should be parsed", "Box64", result["emulator"])
-        // The fixture's Box64 0.3.6 (bionic) and FEXCore 2507 are bundled with the Legacy flavors only;
-        // Modern replaces them with its defaults
-        val modern = true
-        assertEquals("fexcoreVersion should be parsed", if (modern) DefaultVersion.FEXCORE else "2507", result["fexcoreVersion"])
-        assertEquals("box64Version should be parsed", if (modern) DefaultVersion.BOX64 else "0.3.6", result["box64Version"])
-        assertEquals("box64Preset should be parsed", "PERFORMANCE", result["box64Preset"])
+        // FEX-only build: the fixture's x86_64 Wine and Box64 settings are dropped
+        assertFalse("x86_64 wineVersion should be dropped", result.containsKey("wineVersion"))
+        assertFalse("emulator should be dropped", result.containsKey("emulator"))
+        assertEquals("fexcoreVersion should be parsed", DefaultVersion.FEXCORE, result["fexcoreVersion"])
+        assertFalse("box64Version should be dropped", result.containsKey("box64Version"))
+        assertFalse("box64Preset should be dropped", result.containsKey("box64Preset"))
         assertEquals(1, (result["startupSelection"] as? Byte)?.toInt() ?: (result["startupSelection"] as? Int))
         assertEquals(false, result["useLegacyDRM"])
     }
@@ -1101,24 +1062,6 @@ class BestConfigServiceTest {
         assertEquals(entry, ManifestComponentHelper.findManifestEntryForVersion("Turnip_v26.2.0_R4", listOf(entry)))
         assertEquals(entry, ManifestComponentHelper.findManifestEntryForVersion("Turnip v26.2.0 R4", listOf(entry)))
         assertNull(ManifestComponentHelper.findManifestEntryForVersion("nope", listOf(entry)))
-    }
-
-    @Test
-    fun arm64EcBox64SelectionUsesWowBox64Only() {
-        assertFalse(BestConfigService.usesNativeBox64("proton-10.0-arm64ec-2"))
-        assertTrue(BestConfigService.usesWowBox64("proton-10.0-arm64ec-2", "Box64"))
-    }
-
-    @Test
-    fun arm64EcFexSelectionUsesNeitherBox64Profile() {
-        assertFalse(BestConfigService.usesNativeBox64("proton-11.0-arm64ec"))
-        assertFalse(BestConfigService.usesWowBox64("proton-11.0-arm64ec", "FEXCore"))
-    }
-
-    @Test
-    fun x86_64WineUsesNativeBox64Only() {
-        assertTrue(BestConfigService.usesNativeBox64("proton-9.0-x86_64"))
-        assertFalse(BestConfigService.usesWowBox64("proton-9.0-x86_64", "Box64"))
     }
 
     @Test

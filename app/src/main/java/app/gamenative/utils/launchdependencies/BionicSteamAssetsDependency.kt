@@ -47,12 +47,9 @@ object BionicSteamAssetsDependency : LaunchDependency {
      * R.array.bionic_wine_entries (proton-9). Add an entry when a Proton is added.
      */
     private val LSTEAMCLIENT_ARCHIVE_BY_WINE = mapOf(
-        "proton-9.0-x86_64" to "lsteamclient-x86_64-proton9.tzst",
         "proton-9.0-arm64ec" to "lsteamclient-arm64ec-proton9.tzst",
-        "proton-10.0-4-x86_64-1" to "lsteamclient-x86_64-proton10.tzst",
         "proton-10.0-arm64ec-2" to "lsteamclient-arm64ec-proton10.tzst",
         "proton-10.0-4-arm64ec-1" to "lsteamclient-arm64ec-proton10.tzst",
-        "proton-11.0-1-x86_64-1" to "lsteamclient-x86_64-proton11.tzst",
         "proton-11.0-1-arm64ec-1" to "lsteamclient-arm64ec-proton11.tzst",
     )
 
@@ -61,7 +58,6 @@ object BionicSteamAssetsDependency : LaunchDependency {
     private val PROTON11_STEAM_EXE_PREFIXES = listOf("proton-11.0-2", "proton-11.0-3")
 
     private val STEAM_EXE_BY_WINE = mapOf(
-        "proton-11.0-1-x86_64-1" to STEAM_EXE_PROTON11,
         "proton-11.0-1-arm64ec-1" to STEAM_EXE_PROTON11,
     )
 

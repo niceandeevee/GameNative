@@ -158,7 +158,6 @@ class ContainerConfigDialogContainerUpdateTest {
             csmt = false,
             strictShaderMath = false,
             useDRI3 = false,
-            emulator = "box64",
             sdlControllerAPI = false,
             enableXInput = false,
             enableDInput = false,
@@ -175,8 +174,6 @@ class ContainerConfigDialogContainerUpdateTest {
             wineVersion = "proton-9.0-arm64ec",
             graphicsDriver = "wrapper-v2",
             dxwrapper = "vkd3d",
-            box64Version = "0.3.8",
-            box64Preset = com.winlator.box86_64.Box86_64Preset.PERFORMANCE,
             fexcoreVersion = "2511",
         )
 
@@ -225,14 +222,10 @@ class ContainerConfigDialogContainerUpdateTest {
         // Startup selection
         assertEquals(mutated.startupSelection, container.startupSelection)
 
-        // Box64
-        assertEquals(mutated.box64Version, container.box64Version)
-        assertEquals(mutated.box64Preset, container.box64Preset)
 
         // Bionic-specific
         assertEquals(mutated.containerVariant, container.containerVariant)
         assertEquals(mutated.wineVersion, container.wineVersion)
-        assertEquals(mutated.emulator, container.emulator)
         assertEquals(mutated.fexcoreVersion, container.fexCoreVersion)
 
         // Sharpness (stored in extra)
@@ -367,7 +360,6 @@ class ContainerConfigDialogContainerUpdateTest {
         val containerData = ContainerData(
             containerVariant = Container.BIONIC,
             wineVersion = "proton-9.0-arm64ec",
-            emulator = "box64",
             fexcoreVersion = "2511"
         )
 
@@ -375,7 +367,6 @@ class ContainerConfigDialogContainerUpdateTest {
 
         assertEquals(Container.BIONIC, container.containerVariant)
         assertEquals("proton-9.0-arm64ec", container.wineVersion)
-        assertEquals("box64", container.emulator)
         assertEquals("2511", container.fexCoreVersion)
         // Note: fexcoreTSOMode, fexcoreX87Mode, and fexcoreMultiBlock are written to
         // a separate config file via FEXCoreManager, not stored as Container properties
@@ -445,18 +436,6 @@ class ContainerConfigDialogContainerUpdateTest {
         assertTrue(container.isWoW64Mode)
     }
 
-    @Test
-    fun box64Properties_areAppliedCorrectly() {
-        val containerData = ContainerData(
-            box64Version = "0.3.8",
-            box64Preset = com.winlator.box86_64.Box86_64Preset.PERFORMANCE
-        )
-
-        ContainerUtils.applyToContainer(context, container, containerData, saveToDisk = false)
-
-        assertEquals("0.3.8", container.box64Version)
-        assertEquals(com.winlator.box86_64.Box86_64Preset.PERFORMANCE, container.box64Preset)
-    }
 
     @Test
     fun sharpnessProperties_areStoredInExtra() {

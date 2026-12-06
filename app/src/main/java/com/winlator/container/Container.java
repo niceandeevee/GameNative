@@ -3,7 +3,6 @@ package com.winlator.container;
 import android.os.Environment;
 import android.util.Log;
 
-import com.winlator.box86_64.Box86_64Preset;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.FileUtils;
 import com.winlator.core.KeyValueSet;
@@ -45,7 +44,6 @@ public class Container {
     public static final String DEFAULT_GRAPHICS_DRIVER = DefaultVersion.DEFAULT_GRAPHICS_DRIVER;
     public static final String DEFAULT_AUDIO_DRIVER = "pulseaudio";
     public static final String AUDIO_DRIVER_GNAUDIO = "gnaudio";
-    public static final String DEFAULT_EMULATOR = "FEXCore";
     public static final String DEFAULT_DXWRAPPER = "dxvk";
     public static final String DEFAULT_DISPLAY_RENDERER = "vulkan";
     public static final String DISPLAY_SERVER_X11 = "x11";
@@ -107,7 +105,7 @@ public class Container {
     /** Exposes the Android microphone to Wine/Proton as a capture device. Opt-in, off by default. */
     private boolean micEnabled = false;
     private String drives = DEFAULT_DRIVES;
-    private String wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
+    private String wineVersion = DEFAULT_WINE_VERSION;
     private boolean showFPS;
     private boolean launchRealSteam;
     private boolean launchBionicSteam;
@@ -121,11 +119,8 @@ public class Container {
     private String cpuList;
     private String cpuListWoW64;
     private String desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME;
-    private String box64Version = DefaultVersion.BOX64;
-    private String box64Preset = Box86_64Preset.PERFORMANCE;
     private String fexcoreVersion = DefaultVersion.FEXCORE;
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
-    private String emulator = DEFAULT_EMULATOR;
     private File rootDir;
     private String installPath = "";
     private JSONObject extraData;
@@ -564,26 +559,6 @@ public class Container {
         this.cpuListWoW64 = cpuListWoW64 != null && !cpuListWoW64.isEmpty() ? cpuListWoW64 : null;
     }
 
-    public String getBox64Version() { return box64Version; }
-
-    public void setBox64Version(String box64Version) { this.box64Version = box64Version; }
-
-    public void setEmulator(String emulator) {
-        this.emulator = emulator;
-    }
-
-    public String getEmulator() {
-        return this.emulator;
-    }
-
-    public String getBox64Preset() {
-        return box64Preset;
-    }
-
-    public void setBox64Preset(String box64Preset) {
-        this.box64Preset = box64Preset;
-    }
-
     public String getFEXCoreVersion() { return this.fexcoreVersion; }
 
     public void setFEXCoreVersion(String version) { this.fexcoreVersion = version; }
@@ -843,8 +818,6 @@ public class Container {
             data.put("dinputMapperType", dinputMapperType);
             data.put("wow64Mode", wow64Mode);
             data.put("startupSelection", startupSelection);
-            data.put("box64Version", box64Version);
-            data.put("box64Preset", box64Preset);
             data.put("fexcorePreset", fexcorePreset);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
@@ -884,7 +857,6 @@ public class Container {
             data.put("language", language);
             data.put("containerVariant", containerVariant);
             if (!getBasePrefix().isEmpty()) data.put("basePrefix", basePrefix);
-            data.put("emulator", emulator);
             data.put("fexcoreVersion", fexcoreVersion);
 
             // Force DLC setting
@@ -910,7 +882,7 @@ public class Container {
             data.put("portraitMode", portraitMode);
             data.put("portraitBelowCutout", portraitBelowCutout);
 
-            if (!WineInfo.isMainWineVersion(wineVersion)) data.put("wineVersion", wineVersion);
+            data.put("wineVersion", wineVersion);
             return FileUtils.writeString(getConfigFile(), data.toString());
         }
         catch (JSONException e) {
@@ -920,7 +892,7 @@ public class Container {
     }
 
     public void loadData(JSONObject data) throws JSONException {
-        wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
+        wineVersion = DEFAULT_WINE_VERSION;
         dxwrapperConfig = "";
         checkObsoleteOrMissingProperties(data);
 
@@ -1034,15 +1006,6 @@ public class Container {
                 }
                 case "wineVersion" :
                     setWineVersion(data.getString(key));
-                    break;
-                case "emulator" :
-                    setEmulator(data.getString(key));
-                    break;
-                case "box64Version":
-                    setBox64Version(data.getString(key));
-                    break;
-                case "box64Preset" :
-                    setBox64Preset(data.getString(key));
                     break;
                 case "fexcorePreset":
                     setFEXCorePreset(data.getString(key));

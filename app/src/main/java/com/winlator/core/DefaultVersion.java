@@ -6,7 +6,6 @@ import com.winlator.container.Container;
 
 public abstract class DefaultVersion {
 
-    public static final String BOX64 = "0.4.2";
     public static final String FEXCORE = "2611-gn-9";
     public static String WRAPPER = "System";
     public static final String TURNIP = "25.2.0";
@@ -22,7 +21,8 @@ public abstract class DefaultVersion {
     public static String STEAM_TYPE = STEAM_TYPE_HEADLESS;
     public static final String VARIANT = Container.BIONIC;
     public static String DEFAULT_GRAPHICS_DRIVER = "vortek";
-    public static String WINE_VERSION = com.winlator.core.WineInfo.MAIN_WINE_VERSION.identifier();
+    // arm64ec only: FEX is the only emulator in this build. setContainerDefaults sets the same value.
+    public static String WINE_VERSION = "proton-11.0-2-arm64ec-13";
     public static String ASYNC = "1";
     public static String ASYNC_CACHE = "0";
     public static String DISPLAY_SERVER = Container.DISPLAY_SERVER_X11;

@@ -145,8 +145,6 @@ public abstract class ImageFsInstaller {
         ImageFs imageFs = ImageFs.find(context);
         final File rootDir = imageFs.getRootDir();
 
-        PrefManager.init(context);
-        PrefManager.putString("current_box64_version", "");
 
         // final DownloadProgressDialog dialog = new DownloadProgressDialog(context);
         // dialog.show(R.string.installing_system_files);

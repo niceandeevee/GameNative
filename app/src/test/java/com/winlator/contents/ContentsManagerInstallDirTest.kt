@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ContentsManagerInstallDirTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val type = ContentProfile.ContentType.CONTENT_TYPE_BOX64
+    private val type = ContentProfile.ContentType.CONTENT_TYPE_FEXCORE
     private val typeDir get() = ContentsManager.getContentTypeDir(context, type)
 
     @Before
@@ -72,7 +72,7 @@ class ContentsManagerInstallDirTest {
         val mgr = ContentsManager(context)
         mgr.syncContents()
 
-        val profile = mgr.getProfileByEntryName("box64-0.4.2-1")!!
+        val profile = mgr.getProfileByEntryName("fexcore-0.4.2-1")!!
         assertEquals(File(typeDir, "0.4.2"), ContentsManager.getInstallDir(context, profile))
     }
 
@@ -85,8 +85,8 @@ class ContentsManagerInstallDirTest {
         assertNull(finishInstall(mgr, "0.4.2", 6))
         mgr.syncContents()
 
-        val old = mgr.getProfileByEntryName("box64-0.4.2-1")!!
-        val new = mgr.getProfileByEntryName("box64-0.4.2-6")!!
+        val old = mgr.getProfileByEntryName("fexcore-0.4.2-1")!!
+        val new = mgr.getProfileByEntryName("fexcore-0.4.2-6")!!
         assertEquals(1, old.verCode)
         assertEquals(6, new.verCode)
         assertEquals(File(typeDir, "0.4.2"), ContentsManager.getInstallDir(context, old))

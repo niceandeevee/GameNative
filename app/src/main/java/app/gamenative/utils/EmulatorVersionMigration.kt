@@ -6,50 +6,47 @@ import com.winlator.core.DefaultVersion
 import timber.log.Timber
 
 /**
- * The Modern flavor bundles only the default Box64 / WoWBox64 builds and no FEX build; older
- * versions ship with the Legacy flavors only. A container pinned to a version that is neither
- * bundled, installed nor installable from the manifest would fail to launch, so move it to the
- * current default before the launch installs whatever the container references.
+ * This build runs games only through FEX under arm64ec Wine. A container still set to x86_64 Wine
+ * (which needed Box64), a non-bionic variant, or a FEX build that is neither bundled, installed nor
+ * installable from the manifest is moved to the current defaults before the launch installs
+ * whatever the container references. The Wine change makes the launch set the prefix up again.
  */
 object EmulatorVersionMigration {
 
+    /** True when [wineVersion] is a Wine build FEX can run, i.e. an arm64ec one. */
+    fun isSupportedWine(wineVersion: String?): Boolean =
+        wineVersion?.contains("arm64ec", ignoreCase = true) == true
+
     suspend fun apply(context: Context, container: Container) {
         try {
-            val installed = ManifestComponentHelper.loadInstalledContentLists(context).installed
-            val manifest = runCatching { ManifestRepository.loadManifest(context) }.getOrNull()
-            fun inManifest(type: String, version: String) =
-                ManifestComponentHelper.versionExists(version, manifest?.items?.get(type).orEmpty().map { it.id })
-            fun bundled(path: String) = runCatching { context.assets.open(path).close() }.isSuccess
-
             var changed = false
-            val bionic = container.containerVariant.equals(Container.BIONIC, ignoreCase = true)
-            val arm64ec = container.wineVersion.contains("arm64ec", ignoreCase = true)
 
-            val box64 = container.box64Version.orEmpty()
-            val box64Available = when {
-                box64.isEmpty() -> true
-                // arm64ec Wine runs 32-bit code through WoWBox64, which follows the Box64 version.
-                arm64ec -> bundled("wowbox64/wowbox64-$box64.tzst") ||
-                    ManifestComponentHelper.versionExists(box64, installed.wowBox64) ||
-                    inManifest(ManifestContentTypes.WOWBOX64, box64)
-                else -> bundled("box86_64/box64-$box64-bionic.tzst") ||
-                    ManifestComponentHelper.versionExists(box64, installed.box64) ||
-                    inManifest(ManifestContentTypes.BOX64, box64)
+            if (!isSupportedWine(container.wineVersion)) {
+                Timber.i("Wine ${container.wineVersion} needs Box64, moving container ${container.id} to ${DefaultVersion.WINE_VERSION}")
+                container.wineVersion = DefaultVersion.WINE_VERSION
+                changed = true
             }
-            if (!box64Available) {
-                val fallback = DefaultVersion.BOX64
-                Timber.i("Box64 $box64 is no longer available, moving container ${container.id} to $fallback")
-                container.box64Version = fallback
+            if (!container.containerVariant.equals(Container.BIONIC, ignoreCase = true)) {
+                Timber.i("Moving container ${container.id} from ${container.containerVariant} to ${Container.BIONIC}")
+                container.containerVariant = Container.BIONIC
                 changed = true
             }
 
             val fex = container.fexCoreVersion.orEmpty()
-            if (bionic && fex.isNotEmpty() &&
-                !bundled("fexcore/fexcore-$fex.tzst") &&
-                !ManifestComponentHelper.versionExists(fex, installed.fexcore) &&
-                !inManifest(ManifestContentTypes.FEXCORE, fex)
-            ) {
-                Timber.i("FEXCore $fex is no longer available, moving container ${container.id} to ${DefaultVersion.FEXCORE}")
+            val fexAvailable = fex.isNotEmpty() && (
+                runCatching { context.assets.open("fexcore/fexcore-$fex.tzst").close() }.isSuccess ||
+                    ManifestComponentHelper.versionExists(
+                        fex,
+                        ManifestComponentHelper.loadInstalledContentLists(context).installed.fexcore,
+                    ) ||
+                    ManifestComponentHelper.versionExists(
+                        fex,
+                        runCatching { ManifestRepository.loadManifest(context) }.getOrNull()
+                            ?.items?.get(ManifestContentTypes.FEXCORE).orEmpty().map { it.id },
+                    )
+                )
+            if (!fexAvailable) {
+                Timber.i("FEXCore '$fex' is not available, moving container ${container.id} to ${DefaultVersion.FEXCORE}")
                 container.fexCoreVersion = DefaultVersion.FEXCORE
                 changed = true
             }
