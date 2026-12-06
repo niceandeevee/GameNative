@@ -3,8 +3,9 @@
 # for clang. For the WOW64 build (libwow64fex.dll, which runs 32-bit games) this makes it full LTO: the whole
 # emulator is optimized as one module, at the cost of a slower, single-threaded link.
 #
-# The ARM64EC build (libarm64ecfex.dll, 64-bit games) stays on thin LTO: with full LTO, llvm-mingw's linker
-# lost libc++ symbols under ARM64EC's symbol mangling (undefined std::__1::... "(EC symbol)" in libFEXCore.dll).
+# The ARM64EC build (libarm64ecfex.dll, 64-bit games) is built without LTO (ENABLE_LTO=False in the workflow):
+# with thin or full LTO, llvm-mingw's linker loses libc++ symbols under ARM64EC's mangling (undefined
+# std::__1::... "(EC symbol)" in libFEXCore.dll). This file leaves it alone either way.
 if(MINGW_TRIPLE MATCHES "^arm64ec")
     return()
 endif()
