@@ -627,8 +627,15 @@ object NeuralscaleSettings {
 
     private fun thermalLines(context: android.content.Context?): String {
         if (context == null) return "thermal_headroom=-1.0\nbatt_temp_c=0.0\n"
-        val headroom = runCatching { app.gamenative.powercontrol.metrics.ThermalHeadroom.read(context) }
-            .getOrNull() ?: Float.NaN
+        // Called only when the settings change, so the platform's once-a-second limit does not matter.
+        val headroom = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            runCatching {
+                (context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager)
+                    ?.getThermalHeadroom(10)
+            }.getOrNull() ?: Float.NaN
+        } else {
+            Float.NaN
+        }
         val head = if (headroom.isFinite() && headroom > 0f) headroom else -1f
         val batt = runCatching {
             context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
