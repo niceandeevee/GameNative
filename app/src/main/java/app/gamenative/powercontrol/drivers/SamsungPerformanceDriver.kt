@@ -46,17 +46,35 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
     private var currentBusMaxLevel: Int = BUS_LEVEL_MAX
 
     init {
+        // SPerf.initialize() returns false when the boost library (/system/lib64/libperfsdk.performance.samsung.so)
+        // can't be loaded, and getInstance() then returns null. Both used to be ignored, so the driver reported
+        // itself ready while every CPU/GPU/bus request was dropped. The library is a vendor public library: since
+        // targetSdk 31 the app can only open it when the manifest lists it (<uses-native-library>).
         performanceManager = try {
             SPerf.setDebugModeEnabled(false)
-            SPerf.initialize(context)
-            val pm = PerformanceManager.getInstance()
-            isSamsungSdkAvailable = true
-            Timber.tag(TAG).i("Samsung Performance SDK initialized successfully")
-            pm
-        } catch (e: Exception) {
+            if (!SPerf.initialize(context)) {
+                Timber.tag(TAG).w("Samsung Performance SDK not available: boost library did not load")
+                null
+            } else {
+                PerformanceManager.getInstance().also { pm ->
+                    if (pm == null) {
+                        Timber.tag(TAG).w("Samsung Performance SDK not available: no PerformanceManager")
+                    } else {
+                        isSamsungSdkAvailable = true
+                        Timber.tag(TAG).i("Samsung Performance SDK initialized successfully")
+                    }
+                }
+            }
+        } catch (e: Throwable) {
             Timber.tag(TAG).w("Samsung Performance SDK not available: ${e.message}")
             null
         }
+    }
+
+    /** Sends a boost request; the SDK reports failure as a negative return code rather than an exception. */
+    private fun requestBoost(params: CustomParams) {
+        val result = performanceManager?.start(params) ?: error("Performance Manager unavailable")
+        check(result >= 0) { "boost request rejected (code $result)" }
     }
 
     override fun isDriverSupported(): Boolean {
@@ -115,7 +133,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_CPU_MIN, level, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentCpuMinLevel = level
 
             Timber.tag(TAG).d("Set CPU min level to $level")
@@ -135,7 +153,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_CPU_MAX, level, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentCpuMaxLevel = level
 
             Timber.tag(TAG).d("Set CPU max level to $level")
@@ -173,7 +191,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_GPU_MIN, gpuLevel, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentGpuMinLevel = gpuLevel
 
             Timber.tag(TAG).d("Set GPU min level to $gpuLevel")
@@ -193,7 +211,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_GPU_MAX, gpuLevel, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentGpuMaxLevel = gpuLevel
 
             Timber.tag(TAG).d("Set GPU max level to $gpuLevel")
@@ -225,7 +243,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_BUS_MIN, busLevel, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentBusMinLevel = busLevel
 
             Timber.tag(TAG).d("Set RAM bus min level to $busLevel")
@@ -245,7 +263,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             val params = CustomParams()
             params.add(CustomParams.TYPE_BUS_MAX, busLevel, DEFAULT_TIMEOUT_MS)
 
-            performanceManager?.start(params)
+            requestBoost(params)
             currentBusMaxLevel = busLevel
 
             Timber.tag(TAG).d("Set RAM bus max level to $busLevel")
