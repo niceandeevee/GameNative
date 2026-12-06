@@ -17,6 +17,7 @@ import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
+import app.gamenative.utils.ObsoleteFilesCleanup
 import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.ContainerMigrator
 import app.gamenative.utils.IntentLaunchManager
@@ -95,6 +96,11 @@ class PluviaApp : Application() {
                 onProgressUpdate = null,
                 onComplete = null
             )
+        }
+
+        // Remove downloads and installs of features this build no longer has (once per update)
+        if (Build.FINGERPRINT != "robolectric") {
+            appScope.launch { ObsoleteFilesCleanup.runIfNeeded(applicationContext) }
         }
 
         // Preload all container files in the background

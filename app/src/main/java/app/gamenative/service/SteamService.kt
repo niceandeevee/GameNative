@@ -156,6 +156,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import kotlin.io.path.pathString
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -5518,13 +5519,14 @@ class SteamService : Service(), IChallengeUrlChanged {
 
     /**
      * Request changes for apps and packages since a given change number.
-     * Checks every [PICS_CHANGE_CHECK_DELAY] seconds.
+     * Checks every five minutes (was one): a game update is still noticed within minutes, with
+     * a fifth of the network round trips and database writes.
      * Results are returned in a [PICSChangesCallback]
      */
     private fun continuousPICSChangesChecker(): Job = scope.launch {
         while (isActive && isLoggedIn) {
             // Initial delay before each check
-            delay(60.seconds)
+            delay(5.minutes)
 
             // Library metadata changes can wait: don't wake the radio or write the database mid-game.
             if (gameRunning) continue
