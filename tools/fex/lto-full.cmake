@@ -11,11 +11,19 @@ endforeach()
 # - BTCpuSimulateImpl is called only from inline assembly in WOW64/Module.cpp;
 # - FEX's own FlushInstructionCache (Common/WinAPI/Alloc.cpp) is called only by compiler-rt's __clear_cache,
 #   which joins the link after LTO has run.
-# Marking them as linker roots (-u) keeps them. Applied once the top directory's targets all exist.
+# Marking them as linker roots (-u) is not enough for lld's full LTO; a reference from a regular (non-LTO) object
+# is, so lto-keep-<arch>.c holds one (verified with lld 19 on a
+# reduced copy of the WOW64 case). Added once the top directory's targets all exist.
+set(GN_FEX_LTO_DIR ${CMAKE_CURRENT_LIST_DIR})
 function(gn_fex_lto_keep_symbols)
-    if(TARGET wow64fex)
-        target_link_options(wow64fex PRIVATE -Wl,-u,BTCpuSimulateImpl -Wl,-u,FlushInstructionCache)
-    endif()
+    foreach(target wow64fex arm64ecfex)
+        if(TARGET ${target})
+            string(REPLACE "fex" "" arch ${target})
+            set(keep ${GN_FEX_LTO_DIR}/lto-keep-${arch}.c)
+            target_sources(${target} PRIVATE ${keep})
+            set_source_files_properties(${keep} TARGET_DIRECTORY ${target} PROPERTIES COMPILE_OPTIONS -fno-lto)
+        endif()
+    endforeach()
 endfunction()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
