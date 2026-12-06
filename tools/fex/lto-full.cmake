@@ -9,7 +9,7 @@ endforeach()
 
 # Full LTO drops definitions whose only users it can't see, which thin LTO kept:
 # - BTCpuSimulateImpl is called only from inline assembly in WOW64/Module.cpp;
-# - FEX's own FlushInstructionCache (Common/WinAPI/Alloc.cpp) is called only by compiler-rt's __clear_cache,
+# - FEX's own FlushInstructionCache and GetCurrentProcess (Common/WinAPI) are called only by compiler-rt's __clear_cache,
 #   which joins the link after LTO has run.
 # Marking them as linker roots (-u) is not enough for lld's full LTO; a reference from a regular (non-LTO) object
 # is, so lto-keep-<arch>.c holds one (verified with lld 19 on a
