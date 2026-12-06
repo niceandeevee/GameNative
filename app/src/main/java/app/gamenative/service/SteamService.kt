@@ -31,7 +31,6 @@ import app.gamenative.data.LaunchInfo
 import app.gamenative.data.forBranch
 import app.gamenative.data.OwnedGames
 import app.gamenative.data.PostSyncInfo
-import app.gamenative.data.PreferredCopyOption
 import app.gamenative.data.SteamAgreementState
 import app.gamenative.data.SteamApp
 import app.gamenative.data.SteamControllerConfigDetail
@@ -85,14 +84,10 @@ import `in`.dragonbra.javasteam.enums.EUniverse
 import `in`.dragonbra.javasteam.networking.steam3.ProtocolTypes
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientObjects.ECloudPendingRemoteOperation
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesCloudconfigstoreSteamclient
-import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesFamilygroupsSteamclient
-import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesParentalSteamclient
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesPlayerSteamclient
 import app.gamenative.data.SteamCollectionRepository
 import app.gamenative.steam.CloudConfigStoreService
 import app.gamenative.steam.SteamCollectionParser
-import `in`.dragonbra.javasteam.rpc.service.FamilyGroups
-import `in`.dragonbra.javasteam.rpc.service.Parental
 import `in`.dragonbra.javasteam.rpc.service.Player
 import `in`.dragonbra.javasteam.steam.authentication.AuthPollResult
 import `in`.dragonbra.javasteam.steam.authentication.AuthSessionDetails
@@ -158,7 +153,6 @@ import javax.inject.Inject
 import kotlin.io.path.pathString
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -188,8 +182,6 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import timber.log.Timber
@@ -286,8 +278,6 @@ class SteamService : Service(), IChallengeUrlChanged {
     private var _steamFriends: SteamFriends? = null
     private var _steamCloud: SteamCloud? = null
     private var _steamUserStats: SteamUserStats? = null
-    private var _steamFamilyGroups: FamilyGroups? = null
-    private var _steamParental: Parental? = null
     private var _steamPlayer: Player? = null
 
     private var _loginResult: LoginResult = LoginResult.Failed
@@ -326,61 +316,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         Companion.stop()
     }
 
-    // The current shared family group the logged in user is joined to.
-    private var familyGroupMembers: ArrayList<Int> = arrayListOf()
-    private var familyGroupId: Long = 0L
-
-    private fun setFamilyGroupId(id: Long) {
-        familyGroupId = id
-        _familyGroupIdFlow.value = id
-    }
-
-    private fun bumpFamilyPreferredCopyDataVersion() {
-        _familyPreferredCopyDataVersion.update { it + 1 }
-    }
-
-    /** appId → distinct owner steamId64s from GetSharedLibraryApps */
-    private val familyAppOwnerSteamIds: ConcurrentHashMap<Int, List<Long>> = ConcurrentHashMap()
-    /**
-     * True only after a successful GetSharedLibraryApps with includeNonGames=true
-     * and includeExcluded=true. Games-only / excluded-filtered caches must not be
-     * used for preferred-copy DLC counts (Steam omits DLC unless both flags are set).
-     */
-    @Volatile
-    private var familySharedLibraryReadyForDlcCounts: Boolean = false
-    /** appId → preferred lender steamId64 from GetPreferredLenders / user choice */
-    private val preferredLenderByAppId: ConcurrentHashMap<Int, Long> = ConcurrentHashMap()
-    /** steamId64 → display name for family members when known */
-    private val familyMemberNames: ConcurrentHashMap<Long, String> = ConcurrentHashMap()
-
-    sealed class ParentalState {
-        companion object {
-            // EParentalFeature.Library: when this bit is set in enabled_features the whole library is allowed.
-            private const val PARENTAL_FEATURE_LIBRARY = 11
-
-            // Only a child member of a Steam family is held to the allowlist. An adult with Family View on
-            // their own account unlocks it with a PIN in Steam, and the app has no PIN entry.
-            fun restrictsLibrary(isChildMember: Boolean, isEnabled: Boolean, enabledFeatures: Int): Boolean =
-                isChildMember && isEnabled && (enabledFeatures and (1 shl PARENTAL_FEATURE_LIBRARY)) == 0
-        }
-
-        data object Loading : ParentalState()
-        data object Unrestricted : ParentalState()
-        data class Restricted(val allowedAppIds: Set<Int>) : ParentalState()
-
-        // null = show everything. Loading falls back to the per-account cache so a known child stays filtered before the RPC returns
-        fun resolveAllowedAppIds(cached: () -> Set<Int>?): Set<Int>? = when (this) {
-            is Restricted -> allowedAppIds
-            is Loading -> cached()
-            is Unrestricted -> null
-        }
-    }
-
-    @Volatile
-    private var parentalState: ParentalState = PrefManager.parentalAllowedAppIds.let { cached ->
-        if (cached != null) ParentalState.Restricted(cached) else ParentalState.Loading
-    }
-
     private val appTokens: ConcurrentHashMap<Int, Long> = ConcurrentHashMap()
 
     private lateinit var connectivityManager: ConnectivityManager
@@ -389,7 +324,6 @@ class SteamService : Service(), IChallengeUrlChanged {
     // Add these as class properties
     private var picsGetProductInfoJob: Job? = null
     private var picsChangesCheckerJob: Job? = null
-    private var friendCheckerJob: Job? = null
     private var steamCollectionsJob: Job? = null
 
     private val _isPlayingBlocked = MutableStateFlow(false)
@@ -425,9 +359,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         private val PROTOCOL_TYPES = EnumSet.of(ProtocolTypes.WEB_SOCKET)
 
         internal var instance: SteamService? = null
-
-        /** Serializes GetSharedLibraryApps clear+refill so login and modal cannot interleave. */
-        private val familySharedLibraryRefreshMutex = Mutex()
 
         var cachedAchievements: List<app.gamenative.statsgen.Achievement>? = null
             private set
@@ -687,243 +618,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         val userSteamId: SteamID?
             get() = instance?.steamClient?.steamID
 
-        val familyMembers: List<Int>
-            get() = instance?.familyGroupMembers ?: emptyList()
-
-        val parentalControlState: ParentalState
-            get() = instance?.parentalState ?: ParentalState.Loading
-
-        val familyGroupId: Long
-            get() = instance?.familyGroupId ?: 0L
-
-        /** Observable family group id; updates when LoggedOn hydrates (or clears) family sharing. */
-        private val _familyGroupIdFlow = MutableStateFlow(0L)
-        val familyGroupIdFlow: StateFlow<Long> = _familyGroupIdFlow.asStateFlow()
-
-        /**
-         * Bumps when family preferred-copy caches finish refreshing (owners, preferred lenders).
-         * [familyGroupIdFlow] alone is not enough: the id is set before those RPCs complete,
-         * and StateFlow will not re-emit an unchanged id when a later refresh fills the caches.
-         */
-        private val _familyPreferredCopyDataVersion = MutableStateFlow(0)
-        val familyPreferredCopyDataVersion: StateFlow<Int> = _familyPreferredCopyDataVersion.asStateFlow()
-
-        suspend fun hasMultiplePreferredCopyOptions(appId: Int): Boolean =
-            getPreferredCopyOptions(appId).size >= 2
-
-        suspend fun getPreferredCopyOptions(appId: Int): List<PreferredCopyOption> = withContext(Dispatchers.IO) {
-            val svc = instance ?: return@withContext emptyList()
-            // Preferred-copy UI only applies in a Steam Family; skip the expensive license scan otherwise.
-            if (svc.familyGroupId == 0L) return@withContext emptyList()
-            val selfId = userSteamId ?: return@withContext emptyList()
-            val selfSteamId = selfId.convertToUInt64()
-            val selfAccountId = selfId.accountID.toInt()
-
-            val ownerSteamIds = linkedSetOf<Long>()
-            val cachedOwners = svc.familyAppOwnerSteamIds[appId]
-            val ownerSource = when {
-                !cachedOwners.isNullOrEmpty() -> {
-                    ownerSteamIds.addAll(cachedOwners)
-                    "sharedLibrary"
-                }
-                else -> null
-            }
-
-            // Load licenses once; reuse for owner discovery (fallback) and package lookup.
-            val allLicenses = svc.licenseDao.getAllLicenses()
-            val licensesForApp = allLicenses.filter { appId in it.appIds }
-            val resolvedOwnerSource = if (ownerSource == null && licensesForApp.isNotEmpty()) {
-                for (license in licensesForApp) {
-                    for (accountId in license.ownerAccountId) {
-                        ownerSteamIds.add(SteamID(accountId.toLong(), EUniverse.Public, EAccountType.Individual).convertToUInt64())
-                    }
-                }
-                "licenses"
-            } else {
-                ownerSource
-            }
-
-            val finalOwnerSource = if (ownerSteamIds.isEmpty()) {
-                // Fallback: active package owners (already on IO; avoid nested runBlocking via getAppInfoOf)
-                svc.appDao.findApp(appId)?.ownerAccountId?.forEach { accountId ->
-                    ownerSteamIds.add(SteamID(accountId.toLong(), EUniverse.Public, EAccountType.Individual).convertToUInt64())
-                }
-                if (ownerSteamIds.isNotEmpty()) "appOwnerAccountId" else "none"
-            } else {
-                resolvedOwnerSource ?: "unknown"
-            }
-
-            if (ownerSteamIds.isEmpty()) {
-                Timber.d(
-                    "getPreferredCopyOptions appId=$appId owners=0 source=$finalOwnerSource " +
-                        "sharedCached=${cachedOwners?.size ?: 0} licensesForApp=${licensesForApp.size}",
-                )
-                return@withContext emptyList()
-            }
-
-            // DLC counts stay null here; the preferred-copy modal always runs
-            // ensurePreferredCopyDlcCounts before treating counts as final.
-            val selfDisplayName = PrefManager.steamUserName
-
-            val options = ownerSteamIds.map { steamId64 ->
-                val steamId = SteamID(steamId64)
-                val accountId = steamId.accountID.toInt()
-                val isSelf = steamId64 == selfSteamId || accountId == selfAccountId
-                val packageId = findLicenseForLender(licensesForApp, accountId)?.packageId
-                PreferredCopyOption(
-                    lenderSteamId = steamId64,
-                    accountId = accountId,
-                    displayName = if (isSelf) {
-                        selfDisplayName
-                    } else {
-                        svc.familyMemberNames[steamId64].orEmpty()
-                    },
-                    isSelf = isSelf,
-                    packageId = packageId,
-                    ownedDlcCount = null,
-                )
-            }.sortedWith(compareByDescending<PreferredCopyOption> { it.isSelf }.thenBy { it.displayName })
-
-            Timber.d(
-                "getPreferredCopyOptions appId=$appId source=$finalOwnerSource " +
-                    "owners=${options.map { "${it.accountId}(self=${it.isSelf},pkg=${it.packageId},name=${it.displayName})" }} " +
-                    "sharedCachedOwners=${cachedOwners.orEmpty()} licensesForApp=${licensesForApp.size}",
-            )
-            options
-        }
-
-        /**
-         * Resolves the parent game's DLC ID catalog (local + PICS), refreshes Family
-         * shared-library owners including non-games and excluded apps (DLC), ensures
-         * lender package license appIds are filled (viaLicense readiness), then fills
-         * per-lender counts from shared-library owners union local licenses.
-         * Always refreshes; callers should show a loading state until this returns.
-         * Leaves [PreferredCopyOption.ownedDlcCount] null only when the catalog is empty
-         * or neither ownership source is usable.
-         */
-        suspend fun ensurePreferredCopyDlcCounts(
-            appId: Int,
-            options: List<PreferredCopyOption>,
-        ): List<PreferredCopyOption> = withContext(Dispatchers.IO) {
-            if (options.isEmpty()) return@withContext options
-            val svc = instance ?: return@withContext options.map { it.copy(ownedDlcCount = null) }
-            val dlcIds = resolveDlcIdsForApp(appId, allowNetwork = true)
-            if (dlcIds.isEmpty()) {
-                Timber.i("ensurePreferredCopyDlcCounts appId=$appId dlcIds=0 (catalog empty)")
-                return@withContext options.map { it.copy(ownedDlcCount = null) }
-            }
-
-            // Steam omits DLC from GetSharedLibraryApps unless includeExcluded=true
-            // (e.g. AppExcluded_NonrefundableDLC). includeNonGames alone is not enough.
-            val refresh = refreshFamilySharedLibraryOwners(
-                includeNonGames = true,
-                includeExcluded = true,
-            )
-            val familyOwners = refresh.owners
-            val sharedReady = refresh.freshSuccess || svc.familySharedLibraryReadyForDlcCounts
-
-            // viaLicense depends on package PICS having filled SteamLicense.appIds.
-            // That queue races the preferred-copy modal; fill empty lender packages
-            // synchronously before treating counts as final (keeps the UI spinner up).
-            val lenderAccountIds = options.mapTo(HashSet()) { it.accountId }
-            val packagesFilled = ensureLenderPackageAppIdsReady(lenderAccountIds)
-
-            val allLicenses = svc.licenseDao.getAllLicenses()
-            // License fallback only counts when appIds were filled (package PICS). Empty appIds
-            // would otherwise yield a fake "0 DLC" after shared-library refresh failure.
-            val anyLenderHasPopulatedLicenses = options.any { option ->
-                allLicenses.any {
-                    option.accountId in it.ownerAccountId && it.appIds.isNotEmpty()
-                }
-            }
-            if (!sharedReady && !anyLenderHasPopulatedLicenses) {
-                Timber.i(
-                    "ensurePreferredCopyDlcCounts appId=$appId dlcIds=${dlcIds.size} " +
-                        "freshSuccess=${refresh.freshSuccess} sharedReady=false noPopulatedLicenses " +
-                        "packagesFilled=$packagesFilled",
-                )
-                return@withContext options.map { it.copy(ownedDlcCount = null) }
-            }
-
-            val withCounts = options.map { option ->
-                val lenderLicenses = allLicenses.filter { option.accountId in it.ownerAccountId }
-                val viaShared = if (sharedReady) {
-                    dlcIds.filter { familyOwners[it]?.contains(option.lenderSteamId) == true }
-                } else {
-                    emptyList()
-                }
-                val viaLicense = dlcIds.filter { dlcId -> lenderLicenses.any { dlcId in it.appIds } }
-                val count = (viaShared.toSet() + viaLicense.toSet()).size
-                Timber.d(
-                    "ensurePreferredCopyDlcCounts LENDER appId=$appId " +
-                        "accountId=${option.accountId} name=${option.displayName} self=${option.isSelf} " +
-                        "viaShared=$viaShared viaLicense=$viaLicense count=$count " +
-                        "lenderLicenseCount=${lenderLicenses.size}",
-                )
-                option.copy(ownedDlcCount = count)
-            }
-            Timber.i(
-                "ensurePreferredCopyDlcCounts appId=$appId dlcIds=${dlcIds.size} " +
-                    "packagesFilled=$packagesFilled " +
-                    "freshSuccess=${refresh.freshSuccess} sharedReady=$sharedReady " +
-                    "counts=${withCounts.map { "${it.accountId}:${it.ownedDlcCount}" }}",
-            )
-            withCounts
-        }
-
-        /**
-         * Ensures [SteamLicense.appIds] are populated for packages owned by [lenderAccountIds].
-         * Preferred-copy DLC counts use license appIds; those are normally filled by the
-         * async package PICS queue, which can still be empty when the modal opens.
-         * Returns how many packages were updated in this call.
-         */
-        private suspend fun ensureLenderPackageAppIdsReady(lenderAccountIds: Set<Int>): Int {
-            if (lenderAccountIds.isEmpty()) return 0
-            val svc = instance ?: return 0
-            val steamApps = svc._steamApps ?: return 0
-            val pending = svc.licenseDao.getAllLicenses().filter { license ->
-                license.appIds.isEmpty() &&
-                    license.ownerAccountId.any { it in lenderAccountIds }
-            }
-            if (pending.isEmpty()) {
-                Timber.d(
-                    "ensureLenderPackageAppIdsReady: no empty appIds for " +
-                        "${lenderAccountIds.size} lenders",
-                )
-                return 0
-            }
-            Timber.i(
-                "ensureLenderPackageAppIdsReady: filling appIds for ${pending.size} packages " +
-                    "(lenders=${lenderAccountIds.size})",
-            )
-            var filled = 0
-            pending.chunked(MAX_PICS_BUFFER).forEach { chunk ->
-                val requests = chunk.map { PICSRequest(it.packageId, it.accessToken) }
-                try {
-                    val callback = steamApps.picsGetProductInfo(
-                        apps = emptyList(),
-                        packages = requests,
-                    ).await()
-                    callback.results.forEach { picsCallback ->
-                        picsCallback.packages.values.forEach { pkg ->
-                            val appIds = pkg.keyValues["appids"].children.map { it.asInteger() }
-                            val depotIds = pkg.keyValues["depotids"].children.map { it.asInteger() }
-                            svc.licenseDao.updateApps(pkg.id, appIds)
-                            svc.licenseDao.updateDepots(pkg.id, depotIds)
-                            filled++
-                        }
-                    }
-                } catch (e: Exception) {
-                    Timber.w(
-                        e,
-                        "ensureLenderPackageAppIdsReady: PICS failed for chunk size=${chunk.size}",
-                    )
-                }
-            }
-            Timber.i("ensureLenderPackageAppIdsReady: updated $filled packages")
-            return filled
-        }
-
         /**
          * The install script some older titles (e.g. Call of Duty: Black Ops II) keep inline in their
          * app info (config/installscript) instead of shipping an installscript.vdf. Steam still runs its
@@ -948,271 +642,6 @@ class SteamService : Service(), IChallengeUrlChanged {
                 Timber.w(e, "fetchInlineInstallScript: PICS failed for appId=$appId")
                 null
             }
-        }
-
-        /**
-         * Collects DLC app IDs for [appId] from local parent metadata and DLC rows.
-         * When [allowNetwork] is true, PICS-fetches the parent (with access token when
-         * available) and merges remote listofdlc / depot DLC ids.
-         */
-        private suspend fun resolveDlcIdsForApp(appId: Int, allowNetwork: Boolean): Set<Int> {
-            val svc = instance ?: return emptySet()
-            val ids = linkedSetOf<Int>()
-            val fromListOfDlc = linkedSetOf<Int>()
-            val fromDepots = linkedSetOf<Int>()
-            val fromParentRows = linkedSetOf<Int>()
-            val fromLicensedRows = linkedSetOf<Int>()
-            val fromPics = linkedSetOf<Int>()
-
-            fun collectFromApp(app: SteamApp?, intoListOfDlc: MutableSet<Int>, intoDepots: MutableSet<Int>) {
-                if (app == null) return
-                app.dlcAppIds.filter { it > 0 && it != INVALID_APP_ID }.forEach {
-                    intoListOfDlc.add(it)
-                    ids.add(it)
-                }
-                app.depots.values.forEach { depot ->
-                    if (depot.dlcAppId != INVALID_APP_ID && depot.dlcAppId > 0) {
-                        intoDepots.add(depot.dlcAppId)
-                        ids.add(depot.dlcAppId)
-                    }
-                }
-            }
-
-            collectFromApp(svc.appDao.findApp(appId), fromListOfDlc, fromDepots)
-            svc.appDao.findDlcAppIdsForParent(appId).forEach {
-                fromParentRows.add(it)
-                ids.add(it)
-            }
-            svc.appDao.findDownloadableDLCApps(appId).forEach {
-                fromLicensedRows.add(it.id)
-                ids.add(it.id)
-            }
-            svc.appDao.findHiddenDLCApps(appId).forEach {
-                fromLicensedRows.add(it.id)
-                ids.add(it.id)
-            }
-
-            if (!allowNetwork) {
-                Timber.d(
-                    "resolveDlcIdsForApp appId=$appId allowNetwork=false " +
-                        "listofdlc=$fromListOfDlc depots=$fromDepots parentRows=$fromParentRows " +
-                        "licensedRows=$fromLicensedRows total=$ids",
-                )
-                return ids
-            }
-
-            val steamApps = svc._steamApps ?: return ids
-            try {
-                val accessToken = try {
-                    steamApps.picsGetAccessTokens(
-                        appIds = listOf(appId),
-                        packageIds = emptyList(),
-                    ).await().appTokens[appId] ?: 0L
-                } catch (e: Exception) {
-                    Timber.w(e, "resolveDlcIdsForApp: access token failed for appId=$appId")
-                    0L
-                }
-                Timber.d("resolveDlcIdsForApp appId=$appId picsAccessToken=${accessToken != 0L}")
-                val pics = steamApps.picsGetProductInfo(
-                    apps = listOf(PICSRequest(id = appId, accessToken = accessToken)),
-                    packages = emptyList(),
-                ).await()
-                val remote = pics.results
-                    .firstOrNull()
-                    ?.apps
-                    ?.values
-                    ?.firstOrNull()
-                    ?: run {
-                        Timber.d("resolveDlcIdsForApp appId=$appId PICS returned no app; total=$ids")
-                        return ids
-                    }
-                val remoteKeyValues = remote.resolveAppKeyValues() ?: run {
-                    Timber.d("resolveDlcIdsForApp appId=$appId PICS returned no app data; total=$ids")
-                    return ids
-                }
-                val generated = remoteKeyValues.generateSteamApp().copy(id = appId)
-                collectFromApp(generated, fromPics, fromDepots)
-
-                // Persist so subsequent opens start with a fuller local catalog.
-                val existing = svc.appDao.findApp(appId)
-                if (existing != null) {
-                    val mergedDlcAppIds = (existing.dlcAppIds + generated.dlcAppIds)
-                        .filter { it > 0 && it != INVALID_APP_ID }
-                        .distinct()
-                    svc.appDao.insert(
-                        existing.copy(
-                            dlcAppIds = mergedDlcAppIds.ifEmpty { existing.dlcAppIds },
-                            depots = if (generated.depots.isNotEmpty()) generated.depots else existing.depots,
-                            receivedPICS = true,
-                            lastChangeNumber = remote.changeNumber,
-                        ),
-                    )
-                } else {
-                    svc.appDao.insert(
-                        generated.copy(
-                            receivedPICS = true,
-                            lastChangeNumber = remote.changeNumber,
-                        ),
-                    )
-                }
-            } catch (e: Exception) {
-                Timber.w(e, "resolveDlcIdsForApp: PICS failed for appId=$appId")
-            }
-            Timber.d(
-                "resolveDlcIdsForApp appId=$appId " +
-                    "listofdlcLocal=$fromListOfDlc picsListofdlc=$fromPics depots=$fromDepots " +
-                    "parentRows=$fromParentRows licensedRows=$fromLicensedRows total=${ids.size} ids=$ids",
-            )
-            return ids
-        }
-
-        private data class SharedLibraryRefreshResult(
-            val owners: Map<Int, List<Long>>,
-            /**
-             * True only when this call received EResult.OK for the requested
-             * includeNonGames / includeExcluded flags.
-             */
-            val freshSuccess: Boolean,
-        )
-
-        /**
-         * Fetches Steam Family shared-library ownership and replaces [familyAppOwnerSteamIds].
-         * Pass [includeNonGames] = true and [includeExcluded] = true for preferred-copy DLC
-         * counts; Steam omits DLC rows unless both are set.
-         * On failure returns the current cache with [SharedLibraryRefreshResult.freshSuccess] false.
-         */
-        private suspend fun refreshFamilySharedLibraryOwners(
-            includeNonGames: Boolean,
-            includeExcluded: Boolean = false,
-        ): SharedLibraryRefreshResult = familySharedLibraryRefreshMutex.withLock {
-            val svc = instance
-                ?: return SharedLibraryRefreshResult(emptyMap(), freshSuccess = false)
-            val familyGroups = svc._steamFamilyGroups
-                ?: return SharedLibraryRefreshResult(
-                    svc.familyAppOwnerSteamIds.toMap(),
-                    freshSuccess = false,
-                )
-            if (svc.familyGroupId == 0L) {
-                return SharedLibraryRefreshResult(emptyMap(), freshSuccess = false)
-            }
-
-            try {
-                val sharedRequest = SteammessagesFamilygroupsSteamclient.CFamilyGroups_GetSharedLibraryApps_Request.newBuilder().apply {
-                    familyGroupid = svc.familyGroupId
-                    includeOwn = true
-                    this.includeExcluded = includeExcluded
-                    this.includeNonGames = includeNonGames
-                    // Omit maxApps so Steam uses its default (large Int.MAX_VALUE was speculative).
-                }.build()
-
-                val sharedResult = familyGroups.getSharedLibraryApps(sharedRequest).await()
-                if (sharedResult.result != EResult.OK) {
-                    Timber.w(
-                        "GetSharedLibraryApps(includeNonGames=$includeNonGames " +
-                            "includeExcluded=$includeExcluded) failed: ${sharedResult.result}",
-                    )
-                    return SharedLibraryRefreshResult(
-                        svc.familyAppOwnerSteamIds.toMap(),
-                        freshSuccess = false,
-                    )
-                }
-
-                // Full replace under the mutex so readers never see a half-cleared map from
-                // concurrent login + modal refreshes.
-                val next = ConcurrentHashMap<Int, List<Long>>()
-                sharedResult.body.appsList.forEach { sharedApp ->
-                    if (sharedApp.ownerSteamidsCount >= 1) {
-                        next[sharedApp.appid] = sharedApp.ownerSteamidsList.toList()
-                    }
-                }
-                svc.familyAppOwnerSteamIds.clear()
-                svc.familyAppOwnerSteamIds.putAll(next)
-                // Only mark DLC-ready when this successful response requested both flags.
-                svc.familySharedLibraryReadyForDlcCounts = includeNonGames && includeExcluded
-                Timber.i(
-                    "Cached shared library owners for ${svc.familyAppOwnerSteamIds.size} apps " +
-                        "(includeNonGames=$includeNonGames includeExcluded=$includeExcluded)",
-                )
-                SharedLibraryRefreshResult(
-                    svc.familyAppOwnerSteamIds.toMap(),
-                    freshSuccess = true,
-                )
-            } catch (e: Exception) {
-                Timber.e(
-                    e,
-                    "GetSharedLibraryApps(includeNonGames=$includeNonGames " +
-                        "includeExcluded=$includeExcluded) failed",
-                )
-                SharedLibraryRefreshResult(
-                    svc.familyAppOwnerSteamIds.toMap(),
-                    freshSuccess = false,
-                )
-            }
-        }
-
-        suspend fun getActivePreferredCopy(appId: Int): PreferredCopyOption? =
-            selectActivePreferredCopy(appId, getPreferredCopyOptions(appId))
-
-        /**
-         * Resolves the active preferred copy. Prefers the in-memory lender map; only
-         * falls back to [PrefManager.preferredFamilyLenders] (sync DataStore read) when
-         * that map has not been hydrated yet. Call from a background dispatcher.
-         */
-        fun selectActivePreferredCopy(
-            appId: Int,
-            options: List<PreferredCopyOption>,
-        ): PreferredCopyOption? {
-            if (options.isEmpty()) return null
-            val preferredMap = instance?.preferredLenderByAppId
-            val preferredSteamId = when {
-                preferredMap == null -> PrefManager.preferredFamilyLenders[appId]
-                // Empty map means not yet hydrated from network/prefs; allow PrefManager fallback.
-                preferredMap.isEmpty() -> PrefManager.preferredFamilyLenders[appId]
-                else -> preferredMap[appId]
-            }
-            if (preferredSteamId != null) {
-                options.firstOrNull { it.lenderSteamId == preferredSteamId }?.let { return it }
-            }
-            val self = options.firstOrNull { it.isSelf }
-            if (self != null) return self
-            return options.first()
-        }
-
-        suspend fun setPreferredCopy(appId: Int, lenderSteamId: Long): Boolean = withContext(Dispatchers.IO) {
-            val svc = instance ?: return@withContext false
-            val groupId = svc.familyGroupId
-            if (groupId == 0L) {
-                Timber.w("setPreferredCopy: no family group")
-                return@withContext false
-            }
-            val familyGroups = svc._steamFamilyGroups ?: return@withContext false
-
-            val request = SteammessagesFamilygroupsSteamclient.CFamilyGroups_SetPreferredLender_Request.newBuilder().apply {
-                familyGroupid = groupId
-                this.appid = appId
-                this.lenderSteamid = lenderSteamId
-            }.build()
-
-            val result = try {
-                familyGroups.setPreferredLender(request).await()
-            } catch (e: Exception) {
-                Timber.e(e, "setPreferredLender failed for appId=$appId")
-                return@withContext false
-            }
-
-            if (result.result != EResult.OK) {
-                Timber.w("setPreferredLender returned ${result.result} for appId=$appId")
-                return@withContext false
-            }
-
-            svc.preferredLenderByAppId[appId] = lenderSteamId
-            PrefManager.setPreferredFamilyLender(appId, lenderSteamId)
-            applyPreferredLenderLocally(appId, lenderSteamId, svc.licenseDao.getAllLicenses())
-            // Emit on Main so Compose listeners can safely update UI state.
-            withContext(Dispatchers.Main.immediate) {
-                PluviaApp.events.emit(AndroidEvent.PreferredCopyChanged(appId))
-            }
-            true
         }
 
         suspend fun getSteamAgreementState(): SteamAgreementState? = withContext(Dispatchers.IO) {
@@ -1269,61 +698,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             } catch (e: Exception) {
                 Timber.e(e, "acceptSSA failed")
                 false
-            }
-        }
-
-        private fun findLicenseForLender(
-            licensesForApp: List<SteamLicense>,
-            lenderAccountId: Int,
-        ): SteamLicense? {
-            val licenses = licensesForApp.filter { lenderAccountId in it.ownerAccountId }
-            if (licenses.isEmpty()) return null
-            return licenses.maxByOrNull { license ->
-                when {
-                    ELicenseFlags.Expired in license.licenseFlags -> 0
-                    else -> 1
-                }
-            }
-        }
-
-        private suspend fun applyPreferredLenderLocally(
-            appId: Int,
-            lenderSteamId: Long,
-            allLicenses: List<SteamLicense>,
-        ) {
-            val svc = instance ?: return
-            val lenderAccountId = SteamID(lenderSteamId).accountID.toInt()
-            val licensesForApp = allLicenses.filter { appId in it.appIds }
-            val license = findLicenseForLender(licensesForApp, lenderAccountId)
-            val app = svc.appDao.findApp(appId) ?: return
-            if (license != null) {
-                svc.appDao.update(
-                    app.copy(
-                        packageId = license.packageId,
-                        ownerAccountId = listOf(lenderAccountId),
-                        licenseFlags = license.licenseFlags,
-                    ),
-                )
-                Timber.i(
-                    "Applied preferred lender $lenderAccountId for app $appId → package ${license.packageId}",
-                )
-            } else {
-                // Still flip owner for badge / play session even if package row is missing.
-                svc.appDao.update(app.copy(ownerAccountId = listOf(lenderAccountId)))
-                Timber.w(
-                    "Preferred lender $lenderAccountId for app $appId has no local license; ownerAccountId updated only",
-                )
-            }
-        }
-
-        private suspend fun applyAllCachedPreferredLenders() {
-            val svc = instance ?: return
-            val preferred = PrefManager.preferredFamilyLenders.toMutableMap()
-            preferred.putAll(svc.preferredLenderByAppId)
-            if (preferred.isEmpty()) return
-            val allLicenses = svc.licenseDao.getAllLicenses()
-            for ((appId, lenderSteamId) in preferred) {
-                applyPreferredLenderLocally(appId, lenderSteamId, allLicenses)
             }
         }
 
@@ -1546,27 +920,29 @@ class SteamService : Service(), IChallengeUrlChanged {
 
         suspend fun getOwnedAppDlc(appId: Int): Map<Int, DepotInfo> {
             val client = instance?.steamClient ?: return emptyMap()
-            val accountId = client.steamID?.accountID?.toInt() ?: return emptyMap()
-            val ownedGameIds = getOwnedGames(userSteamId!!.convertToUInt64()).map { it.appId }.toHashSet()
-
-            return getAppDlc(appId).filter { (_, depot) ->
-                when {
-                    /* Base-game depots always download */
-                    depot.dlcAppId == INVALID_APP_ID -> true
-
+            val ownSteamId = client.steamID ?: return emptyMap()
+            val dlc = getAppDlc(appId)
+            suspend fun knownLocally(dlcAppId: Int): Boolean =
+                /* Base-game depots always download */
+                dlcAppId == INVALID_APP_ID ||
                     /* ① licence cache */
-                    instance?.licenseDao?.findLicense(depot.dlcAppId) != null -> true
-
+                    instance?.licenseDao?.findLicense(dlcAppId) != null ||
                     /* ② PICS row */
-                    instance?.appDao?.findApp(depot.dlcAppId) != null -> true
+                    instance?.appDao?.findApp(dlcAppId) != null
 
-                    /* ③ owned-games list */
-                    depot.dlcAppId in ownedGameIds -> true
+            // ③ owned-games list, asked only for the DLC the local data can't settle (it used to
+            // download the whole library with app info on every call).
+            val unresolved = dlc.values.map { it.dlcAppId }.filterNot { knownLocally(it) }.toSet()
+            val ownedGameIds = if (unresolved.isEmpty()) {
+                emptySet()
+            } else {
+                getOwnedGames(ownSteamId.convertToUInt64(), unresolved)
+                    .mapTo(HashSet()) { it.appId }
+            }
 
-                    /* ④ final online / cached call */
-                    else -> false
-                }
-            }.toMap()
+            return dlc.filter { (_, depot) ->
+                knownLocally(depot.dlcAppId) || depot.dlcAppId in ownedGameIds
+            }
         }
 
         fun getMainAppDlcIdsWithoutProperDepotDlcIds(appId: Int): MutableList<Int> {
@@ -3309,12 +2685,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                                         ?: 0
 
                                     val userAccountId = currentUserSteamId.accountID.toInt()
-                                    val preferredLender = instance?.preferredLenderByAppId?.get(gameProcess.appId)
-                                        ?: PrefManager.preferredFamilyLenders[gameProcess.appId]
-                                    val preferredAccountId = preferredLender?.let { SteamID(it).accountID.toInt() }
                                     val ownerId = when {
-                                        preferredAccountId != null &&
-                                            pkgInfo.ownerAccountId.contains(preferredAccountId) -> preferredAccountId
                                         pkgInfo.ownerAccountId.contains(userAccountId) -> userAccountId
                                         pkgInfo.ownerAccountId.isNotEmpty() -> pkgInfo.ownerAccountId.first()
                                         else -> userAccountId
@@ -3969,7 +3340,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             // Cancel previous continuous jobs or else they will continue to run even after logout
             instance?.picsGetProductInfoJob?.cancel()
             instance?.picsChangesCheckerJob?.cancel()
-            instance?.friendCheckerJob?.cancel()
             // Stop an in-flight collections fetch so a slow RPC can't repopulate the repo after logout.
             instance?.steamCollectionsJob?.cancel()
         }
@@ -3986,9 +3356,15 @@ class SteamService : Service(), IChallengeUrlChanged {
             cancelLongLivedSteamJobs()
         }
 
-        suspend fun getOwnedGames(friendID: Long): List<OwnedGames> = withContext(Dispatchers.IO) {
-            instance?._unifiedFriends!!.getOwnedGames(friendID)
-        }
+        /**
+         * Owned games of [steamId]. With [appIds], only those apps are asked for and without app
+         * info (names, icons), which keeps the response small.
+         */
+        suspend fun getOwnedGames(steamId: Long, appIds: Collection<Int>? = null): List<OwnedGames> =
+            withContext(Dispatchers.IO) {
+                // Not connected yet (or offline): nothing to ask.
+                instance?._unifiedFriends?.getOwnedGames(steamId, appIds) ?: emptyList()
+            }
 
         // Add helper to detect if any downloads or cloud sync are in progress
         fun hasActiveOperations(): Boolean {
@@ -4617,8 +3993,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             _steamUserStats = steamClient!!.getHandler(SteamUserStats::class.java)
 
             _unifiedFriends = SteamUnifiedFriends(this)
-            _steamFamilyGroups = steamClient!!.getHandler<SteamUnifiedMessages>()!!.createService<FamilyGroups>()
-            _steamParental = steamClient!!.getHandler<SteamUnifiedMessages>()!!.createService<Parental>()
             _steamPlayer = steamClient!!.getHandler<SteamUnifiedMessages>()!!.createService<Player>()
 
             // subscribe to the callbacks we are interested in
@@ -4749,13 +4123,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         isConnected = false
         isLoggingOut = false
         isWaitingForQRAuth = false
-        setFamilyGroupId(0L)
-        familyGroupMembers.clear()
-        familyAppOwnerSteamIds.clear()
-        familySharedLibraryReadyForDlcCounts = false
-        preferredLenderByAppId.clear()
-        familyMemberNames.clear()
-        bumpFamilyPreferredCopyDataVersion()
 
         steamClient = null
         _steamUser = null
@@ -4769,11 +4136,6 @@ class SteamService : Service(), IChallengeUrlChanged {
 
         _unifiedFriends?.close()
         _unifiedFriends = null
-        _steamFamilyGroups = null
-        _steamParental = null
-
-        familyGroupMembers.clear()
-        parentalState = ParentalState.Loading
 
         reconnectJob?.cancel()
         offlineAchievementSyncJob?.cancel()
@@ -4859,71 +4221,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         }
     }
 
-    private suspend fun refreshFamilyPreferredCopyData() {
-        val familyGroups = _steamFamilyGroups ?: return
-        if (familyGroupId == 0L) return
-
-        try {
-            // Login refresh keeps includeExcluded=false (playable shared games).
-            // Preferred-copy DLC counts re-fetch with includeExcluded=true on demand.
-            refreshFamilySharedLibraryOwners(includeNonGames = true, includeExcluded = false)
-        } catch (e: Exception) {
-            Timber.e(e, "GetSharedLibraryApps failed")
-        }
-
-        try {
-            val preferredRequest = SteammessagesFamilygroupsSteamclient.CFamilyGroups_GetPreferredLenders_Request.newBuilder().apply {
-                familyGroupid = familyGroupId
-            }.build()
-
-            val preferredResult = familyGroups.getPreferredLenders(preferredRequest).await()
-            if (preferredResult.result == EResult.OK) {
-                preferredLenderByAppId.clear()
-                preferredResult.body.membersList.forEach { member ->
-                    val lenderSteamId = member.steamid
-                    member.preferredAppidsList.forEach { appId ->
-                        preferredLenderByAppId[appId] = lenderSteamId
-                    }
-                }
-                // Persist server state locally so offline reconnect can fall back to it.
-                PrefManager.preferredFamilyLenders = preferredLenderByAppId.toMap()
-                Timber.i("Cached ${preferredLenderByAppId.size} preferred family lenders")
-            } else {
-                Timber.w("GetPreferredLenders failed: ${preferredResult.result}")
-                PrefManager.preferredFamilyLenders.forEach { (appId, lender) ->
-                    preferredLenderByAppId[appId] = lender
-                }
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "GetPreferredLenders failed")
-            PrefManager.preferredFamilyLenders.forEach { (appId, lender) ->
-                preferredLenderByAppId[appId] = lender
-            }
-        }
-
-        // Best-effort persona names for family members who are also friends.
-        try {
-            val friendIds = familyGroupMembers.map { accountId ->
-                SteamID(accountId.toLong(), EUniverse.Public, EAccountType.Individual)
-            }
-            if (friendIds.isNotEmpty()) {
-                _steamFriends?.requestFriendInfo(friendIds)
-            }
-            friendIds.forEach { steamId ->
-                val persona = _steamFriends?.getFriendPersonaName(steamId)
-                if (!persona.isNullOrBlank() && persona != "[unknown]") {
-                    familyMemberNames[steamId.convertToUInt64()] = persona
-                }
-            }
-        } catch (e: Exception) {
-            Timber.d(e, "Could not resolve family member persona names")
-        }
-
-        applyAllCachedPreferredLenders()
-        // Notify UI after caches are filled; familyGroupId was already set before this RPC.
-        bumpFamilyPreferredCopyDataVersion()
-    }
-
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     private fun onLoggedOn(callback: LoggedOnCallback) {
         Timber.i("Logged onto Steam: ${callback.result}")
@@ -4962,99 +4259,6 @@ class SteamService : Service(), IChallengeUrlChanged {
 
                 // fetch the user's Steam collections for the library filter
                 steamCollectionsJob = scope.launch { fetchSteamCollections() }
-
-                // Request family share info if we have a familyGroupId.
-                // Set id synchronously so UI can observe hydration before the RPC finishes.
-                // null = the family group lookup failed, so the role is unknown
-                val isChildMember = CompletableDeferred<Boolean?>()
-                if (callback.familyGroupId != 0L) {
-                    setFamilyGroupId(callback.familyGroupId)
-                    scope.launch {
-                        val request = SteammessagesFamilygroupsSteamclient.CFamilyGroups_GetFamilyGroup_Request.newBuilder().apply {
-                            familyGroupid = callback.familyGroupId
-                        }.build()
-
-                        _steamFamilyGroups!!.getFamilyGroup(request).await().let {
-                            if (it.result != EResult.OK) {
-                                Timber.w("An error occurred loading family group info.")
-                                return@launch
-                            }
-
-                            val response = it.body
-
-                            Timber.i("Found family share: ${response.name}, with ${response.membersCount} members.")
-
-                            familyGroupMembers.clear()
-                            response.membersList.forEach { member ->
-                                val steamId = SteamID(member.steamid)
-                                val accountID = steamId.accountID.toInt()
-                                familyGroupMembers.add(accountID)
-                            }
-
-                            val ownSteamId = steamClient?.steamID?.convertToUInt64()
-                            isChildMember.complete(
-                                response.membersList.any { member ->
-                                    member.steamid == ownSteamId &&
-                                        member.role == SteammessagesFamilygroupsSteamclient.EFamilyGroupRole.k_EFamilyGroupRole_Child
-                                },
-                            )
-                        }
-
-                        refreshFamilyPreferredCopyData()
-                    }.invokeOnCompletion { isChildMember.complete(null) }
-                } else {
-                    isChildMember.complete(false)
-                    setFamilyGroupId(0L)
-                    familyGroupMembers.clear()
-                    familyAppOwnerSteamIds.clear()
-                    familySharedLibraryReadyForDlcCounts = false
-                    preferredLenderByAppId.clear()
-                    familyMemberNames.clear()
-                    bumpFamilyPreferredCopyDataVersion()
-                }
-
-                // fetch parental controls to restrict visible games
-                scope.launch {
-                    val sessionSteamId = steamClient?.steamID ?: return@launch
-                    val request = SteammessagesParentalSteamclient.CParental_GetParentalSettings_Request.newBuilder().apply {
-                        steamid = sessionSteamId.convertToUInt64()
-                    }.build()
-
-                    val parental = _steamParental ?: return@launch
-                    parental.getParentalSettings(request).await().let {
-                        // verify session is still the same after await
-                        if (steamClient?.steamID != sessionSteamId) return@launch
-
-                        if (it.result != EResult.OK) {
-                            Timber.w("Failed to load parental settings.")
-                            return@launch
-                        }
-
-                        val settings = it.body.settings
-                        val isChild = isChildMember.await()
-                        if (steamClient?.steamID != sessionSteamId) return@launch
-                        if (isChild == null) {
-                            Timber.w("Family role unknown, parental state left as it was.")
-                            return@launch
-                        }
-
-                        if (!ParentalState.restrictsLibrary(isChild, settings.isEnabled, settings.enabledFeatures)) {
-                            Timber.i("Parental controls not restricting the library (child=$isChild, enabled=${settings.isEnabled}, features=${settings.enabledFeatures}).")
-                            parentalState = ParentalState.Unrestricted
-                            PrefManager.parentalAllowedAppIds = null
-                        } else {
-                            val allowed = (settings.applistBaseList + settings.applistCustomList)
-                                .filter { app -> app.isAllowed }
-                                .map { app -> app.appid }
-                                .toSet()
-
-                            parentalState = ParentalState.Restricted(allowed)
-                            PrefManager.parentalAllowedAppIds = allowed
-                            Timber.i("Parental controls: ${allowed.size} allowed apps.")
-                        }
-                        PluviaApp.events.emit(AndroidEvent.AllowedAppsLoaded)
-                    }
-                }
 
                 picsChangesCheckerJob = continuousPICSChangesChecker()
                 picsGetProductInfoJob = continuousPICSGetProductInfo()
@@ -5291,11 +4495,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             return
         }
 
-        val friendSteamId64 = callback.friendId.convertToUInt64()
-        if (familyGroupMembers.contains(callback.friendId.accountID.toInt())) {
-            familyMemberNames[friendSteamId64] = callback.playerName
-        }
-
         // Only the local user's own persona is used past this point; friends' updates (one per
         // friend on login and on every status change) stop here without a coroutine or a transaction.
         val userSteamId = steamClient?.steamID ?: return
@@ -5491,16 +4690,6 @@ class SteamService : Service(), IChallengeUrlChanged {
                         Timber.d("onLicenseList: Queueing ${chunk.size} package(s) for PICS")
                         packagePicsChannel.send(chunk)
                     }
-            }
-
-            // After licenses land, re-apply any preferred family lenders.
-            if (familyGroupId != 0L && preferredLenderByAppId.isNotEmpty()) {
-                applyAllCachedPreferredLenders()
-            } else if (familyGroupId != 0L && PrefManager.preferredFamilyLenders.isNotEmpty()) {
-                PrefManager.preferredFamilyLenders.forEach { (appId, lender) ->
-                    preferredLenderByAppId[appId] = lender
-                }
-                applyAllCachedPreferredLenders()
             }
         }
     }
@@ -5763,30 +4952,14 @@ class SteamService : Service(), IChallengeUrlChanged {
                             }
 
                             // Prefer non-expired user-owned packages so a live sub wins over an expired remnant.
-                            // When a preferred family lender is set for an app, prefer that lender's packages higher.
-                            val preferredLenders = if (familyGroupId != 0L) {
-                                preferredLenderByAppId.toMap().ifEmpty { PrefManager.preferredFamilyLenders }
-                            } else {
-                                emptyMap()
-                            }
-                            fun preferredLenderAccountForApp(appId: Int): Int? =
-                                preferredLenders[appId]?.let { SteamID(it).accountID.toInt() }
-
-                            fun pkgRank(pkgId: Int, forAppId: Int? = null): Int {
-                                val preferredAccount = forAppId?.let { preferredLenderAccountForApp(it) }
+                            fun pkgRank(pkgId: Int): Int {
                                 val license = packageLicenses[pkgId]
-                                if (preferredAccount != null && license?.ownerAccountId?.contains(preferredAccount) == true) {
-                                    return if (ELicenseFlags.Expired in license.licenseFlags) 3 else 4
-                                }
                                 if (pkgId !in userOwnedPackageIds) return 0
                                 val expired = license?.licenseFlags?.contains(ELicenseFlags.Expired) == true
                                 return if (expired) 1 else 2
                             }
 
-                            val orderedPackages = picsCallback.packages.values.sortedBy { pkg ->
-                                val appIds = pkg.keyValues["appids"].children.map { it.asInteger() }
-                                appIds.maxOfOrNull { pkgRank(pkg.id, it) } ?: pkgRank(pkg.id)
-                            }
+                            val orderedPackages = picsCallback.packages.values.sortedBy { pkg -> pkgRank(pkg.id) }
 
                             orderedPackages.forEach { pkg ->
                                 val appIds = pkg.keyValues["appids"].children.map { it.asInteger() }
@@ -5808,18 +4981,13 @@ class SteamService : Service(), IChallengeUrlChanged {
                                     if (accountId != null && existing.packageId != INVALID_PKG_ID) {
                                         val existingLicense = packageLicenses[existing.packageId]
                                             ?: licenseDao.findLicense(existing.packageId)
-                                        val preferredAccount = preferredLenderAccountForApp(appid)
                                         val existingRank = when {
-                                            preferredAccount != null &&
-                                                existingLicense?.ownerAccountId?.contains(preferredAccount) == true -> {
-                                                if (ELicenseFlags.Expired in existingLicense.licenseFlags) 3 else 4
-                                            }
                                             existingLicense == null -> 0
                                             !existingLicense.ownerAccountId.contains(accountId) -> 0
                                             ELicenseFlags.Expired in existingLicense.licenseFlags -> 1
                                             else -> 2
                                         }
-                                        if (existingRank > pkgRank(pkg.id, appid)) {
+                                        if (existingRank > pkgRank(pkg.id)) {
                                             return@forEach
                                         }
                                     }

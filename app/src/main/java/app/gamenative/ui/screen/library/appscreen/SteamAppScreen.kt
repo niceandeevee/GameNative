@@ -10,7 +10,6 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -46,7 +44,6 @@ import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
-import app.gamenative.data.PreferredCopyOption
 import app.gamenative.enums.LoginResult
 import app.gamenative.data.StoreGameDetails
 import app.gamenative.enums.Marker
@@ -213,50 +210,6 @@ class SteamAppScreen : BaseAppScreen() {
 
         fun shouldShowBranchDialog(gameId: Int): Boolean = gameId in branchDialogVisibleIds
 
-        private val preferredCopyDialogVisibleIds = mutableStateListOf<Int>()
-
-        /**
-         * Snapshot state for preferred-copy UI under Play. Held on the companion so the
-         * change-copy dialog (separate composition) can update status immediately on confirm.
-         */
-        private val preferredCopyUiByAppId = mutableStateMapOf<Int, PreferredCopyUiState>()
-
-        private data class PreferredCopyUiState(
-            val isLoading: Boolean = false,
-            val showChange: Boolean = false,
-            val statusText: String? = null,
-        )
-
-        fun showPreferredCopyDialog(gameId: Int) {
-            if (gameId !in preferredCopyDialogVisibleIds) preferredCopyDialogVisibleIds.add(gameId)
-        }
-
-        fun hidePreferredCopyDialog(gameId: Int) {
-            preferredCopyDialogVisibleIds.remove(gameId)
-        }
-
-        fun shouldShowPreferredCopyDialog(gameId: Int): Boolean = gameId in preferredCopyDialogVisibleIds
-
-        private fun preferredCopyStatusTextFor(
-            context: Context,
-            active: PreferredCopyOption?,
-            hasMultiple: Boolean,
-        ): String? {
-            if (!hasMultiple || active == null) return null
-            return if (active.isSelf) {
-                context.getString(R.string.using_your_copy)
-            } else {
-                val name = active.displayName.ifBlank {
-                    context.getString(R.string.preferred_copy_family_member)
-                }
-                context.getString(R.string.shared_from_name, name)
-            }
-        }
-
-        private fun setPreferredCopyUi(gameId: Int, state: PreferredCopyUiState) {
-            preferredCopyUiByAppId[gameId] = state
-        }
-
         // Shared state for update/verify operation - map of gameId to AppOptionMenuType
         private val pendingUpdateVerifyOperations = mutableStateMapOf<Int, AppOptionMenuType>()
 
@@ -380,7 +333,7 @@ class SteamAppScreen : BaseAppScreen() {
         LaunchedEffect(gameId) {
             val steamID = SteamService.userSteamId?.convertToUInt64()
             if (steamID != null) {
-                val games = SteamService.getOwnedGames(steamID)
+                val games = SteamService.getOwnedGames(steamID, listOf(gameId))
                 val game = games.firstOrNull { it.appId == gameId }
                 playtimeText = if (game != null) {
                     SteamUtils.formatPlayTime(game.playtimeForever) + " hrs"
@@ -388,36 +341,6 @@ class SteamAppScreen : BaseAppScreen() {
                     "0 hrs"
                 }
             }
-        }
-
-        // Read companion Snapshot map so status recomposes when the change-copy dialog updates it.
-        val preferredCopyUi = preferredCopyUiByAppId[gameId]
-        // familyGroupId flips early on LoggedOn; dataVersion bumps after shared-library refresh.
-        val familyGroupId by SteamService.familyGroupIdFlow.collectAsState()
-        val familyPreferredCopyDataVersion by SteamService.familyPreferredCopyDataVersion.collectAsState()
-        LaunchedEffect(gameId, familyGroupId, familyPreferredCopyDataVersion) {
-            if (familyGroupId == 0L) {
-                setPreferredCopyUi(gameId, PreferredCopyUiState())
-                return@LaunchedEffect
-            }
-            setPreferredCopyUi(
-                gameId,
-                PreferredCopyUiState(isLoading = true, showChange = preferredCopyUi?.showChange == true),
-            )
-            val (hasMultiple, active) = withContext(Dispatchers.IO) {
-                val options = SteamService.getPreferredCopyOptions(gameId)
-                val multiple = options.size >= 2
-                val selected = SteamService.selectActivePreferredCopy(gameId, options)
-                multiple to selected
-            }
-            setPreferredCopyUi(
-                gameId,
-                PreferredCopyUiState(
-                    isLoading = false,
-                    showChange = hasMultiple,
-                    statusText = preferredCopyStatusTextFor(context, active, hasMultiple),
-                ),
-            )
         }
 
         return GameDisplayInfo(
@@ -433,11 +356,6 @@ class SteamAppScreen : BaseAppScreen() {
             sizeFromStore = sizeFromStore,
             lastPlayedText = lastPlayedText,
             playtimeText = playtimeText,
-            preferredCopyStatusText = preferredCopyUi?.statusText,
-            showChangePreferredCopy = preferredCopyUi?.showChange == true,
-            onChangePreferredCopy = { showPreferredCopyDialog(gameId) },
-            isLoadingPreferredCopy = preferredCopyUi?.isLoading == true ||
-                (preferredCopyUi == null && familyGroupId != 0L),
             storeDetails = StoreGameDetails(
                 reviewPercentage = appInfo.reviewPercentage.toInt().takeIf { it in 1..100 },
             ),
@@ -797,15 +715,6 @@ class SteamAppScreen : BaseAppScreen() {
         val appInfo = SteamService.getAppInfoOf(gameId) ?: return emptyList()
         val isDownloadInProgress = SteamService.getDownloadingAppInfoOf(gameId) != null
         val scope = rememberCoroutineScope()
-        val familyGroupId by SteamService.familyGroupIdFlow.collectAsState()
-        val familyPreferredCopyDataVersion by SteamService.familyPreferredCopyDataVersion.collectAsState()
-        var showPreferredCopyMenuOption by remember(gameId) { mutableStateOf(false) }
-        LaunchedEffect(gameId, familyGroupId, familyPreferredCopyDataVersion) {
-            showPreferredCopyMenuOption = withContext(Dispatchers.IO) {
-                SteamService.hasMultiplePreferredCopyOptions(gameId)
-            }
-        }
-
         val options = mutableListOf<AppMenuOption>(
             AppMenuOption(
                 AppOptionMenuType.BrowseOnlineSaves,
@@ -898,13 +807,6 @@ class SteamAppScreen : BaseAppScreen() {
                 },
             ),
         )
-
-        if (showPreferredCopyMenuOption) {
-            options += AppMenuOption(
-                AppOptionMenuType.ChangePreferredCopy,
-                onClick = { showPreferredCopyDialog(gameId) },
-            )
-        }
 
         options += listOf(
             AppMenuOption(
@@ -1618,97 +1520,6 @@ class SteamAppScreen : BaseAppScreen() {
                 onDismissRequest = { hideBranchDialog(gameId) },
             )
         }
-
-        // Preferred family copy dialog
-        var showPreferredCopyDialogState by remember(gameId) {
-            mutableStateOf(shouldShowPreferredCopyDialog(gameId))
-        }
-        LaunchedEffect(gameId) {
-            snapshotFlow { shouldShowPreferredCopyDialog(gameId) }
-                .collect { showPreferredCopyDialogState = it }
-        }
-
-        if (showPreferredCopyDialogState) {
-            var options by remember(gameId) { mutableStateOf<List<PreferredCopyOption>>(emptyList()) }
-            var current by remember(gameId) { mutableStateOf<PreferredCopyOption?>(null) }
-            var isLoadingDlcCounts by remember(gameId) { mutableStateOf(true) }
-            // Use AdditionalDialogs' scope (above), not a dialog-branch scope: hidePreferredCopyDialog
-            // leaves this branch and would cancel save/rollback mid-flight after optimistic UI update.
-            LaunchedEffect(gameId) {
-                val (loaded, active) = withContext(Dispatchers.IO) {
-                    val options = SteamService.getPreferredCopyOptions(gameId)
-                    options to SteamService.selectActivePreferredCopy(gameId, options)
-                }
-                if (loaded.isEmpty()) {
-                    hidePreferredCopyDialog(gameId)
-                    return@LaunchedEffect
-                }
-                options = loaded
-                current = active
-                // Always refresh catalog + Family shared-library ownership before treating
-                // DLC counts as final (provisional 0/low counts previously skipped this).
-                isLoadingDlcCounts = true
-                val withCounts = withContext(Dispatchers.IO) {
-                    SteamService.ensurePreferredCopyDlcCounts(gameId, loaded)
-                }
-                options = withCounts
-                current = SteamService.selectActivePreferredCopy(gameId, withCounts)
-                isLoadingDlcCounts = false
-            }
-            if (options.isNotEmpty()) {
-                SteamPreferredCopyDialog(
-                    options = options,
-                    currentLenderSteamId = current?.lenderSteamId,
-                    isLoadingDlcCounts = isLoadingDlcCounts,
-                    onConfirm = { lenderSteamId ->
-                        hidePreferredCopyDialog(gameId)
-                        val selected = options.firstOrNull { it.lenderSteamId == lenderSteamId }
-                        // Update Play-button status immediately; do not wait for a reload cycle.
-                        if (selected != null) {
-                            setPreferredCopyUi(
-                                gameId,
-                                PreferredCopyUiState(
-                                    isLoading = false,
-                                    showChange = options.size >= 2,
-                                    statusText = preferredCopyStatusTextFor(
-                                        context,
-                                        selected,
-                                        hasMultiple = options.size >= 2,
-                                    ),
-                                ),
-                            )
-                        }
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                SteamService.setPreferredCopy(gameId, lenderSteamId)
-                            }
-                            if (!ok) {
-                                // Revert to server/local selection if the RPC failed.
-                                val (hasMultiple, active) = withContext(Dispatchers.IO) {
-                                    val refreshed = SteamService.getPreferredCopyOptions(gameId)
-                                    (refreshed.size >= 2) to
-                                        SteamService.selectActivePreferredCopy(gameId, refreshed)
-                                }
-                                setPreferredCopyUi(
-                                    gameId,
-                                    PreferredCopyUiState(
-                                        isLoading = false,
-                                        showChange = hasMultiple,
-                                        statusText = preferredCopyStatusTextFor(
-                                            context,
-                                            active,
-                                            hasMultiple,
-                                        ),
-                                    ),
-                                )
-                                SnackbarManager.show(context.getString(R.string.preferred_copy_failed))
-                            }
-                        }
-                    },
-                    onDismissRequest = { hidePreferredCopyDialog(gameId) },
-                )
-            }
-        }
     }
 }
 
@@ -1831,154 +1642,6 @@ private fun SteamChangeBranchDialog(
             }
         },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SteamPreferredCopyDialog(
-    options: List<PreferredCopyOption>,
-    currentLenderSteamId: Long?,
-    isLoadingDlcCounts: Boolean,
-    onConfirm: (lenderSteamId: Long) -> Unit,
-    onDismissRequest: () -> Unit,
-) {
-    var selectedSteamId by remember {
-        mutableStateOf(currentLenderSteamId ?: options.firstOrNull()?.lenderSteamId)
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        title = { Text(stringResource(R.string.change_preferred_copy)) },
-        text = {
-            var expanded by remember { mutableStateOf(false) }
-            val selectedOption = options.firstOrNull { it.lenderSteamId == selectedSteamId }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    text = stringResource(R.string.change_preferred_copy_message),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = it },
-                ) {
-                    val showSelectedSpinner = isLoadingDlcCounts
-                    NoExtractOutlinedTextField(
-                        value = selectedOption?.let {
-                            preferredCopyOptionLabel(it, showDlcCount = !isLoadingDlcCounts)
-                        }.orEmpty(),
-                        onValueChange = {},
-                        readOnly = true,
-                        singleLine = true,
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (showSelectedSpinner) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .padding(end = 8.dp)
-                                            .size(16.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                }
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                    ) {
-                        options.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    PreferredCopyOptionMenuRow(
-                                        option = option,
-                                        isLoadingDlcCount = isLoadingDlcCounts,
-                                    )
-                                },
-                                onClick = {
-                                    selectedSteamId = option.lenderSteamId
-                                    expanded = false
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = selectedSteamId != null && selectedSteamId != currentLenderSteamId,
-                onClick = { selectedSteamId?.let(onConfirm) },
-            ) {
-                Text(stringResource(R.string.preferred_copy_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun PreferredCopyOptionMenuRow(
-    option: PreferredCopyOption,
-    isLoadingDlcCount: Boolean,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = preferredCopyOptionLabel(option, showDlcCount = !isLoadingDlcCount),
-            modifier = Modifier.weight(1f),
-        )
-        if (isLoadingDlcCount) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun preferredCopyOptionLabel(
-    option: PreferredCopyOption,
-    showDlcCount: Boolean = true,
-): String {
-    val displayName = option.displayName.ifBlank {
-        if (option.isSelf) {
-            stringResource(R.string.default_user_name)
-        } else {
-            stringResource(R.string.preferred_copy_family_member)
-        }
-    }
-    val base = if (option.isSelf) {
-        stringResource(R.string.preferred_copy_your_label, displayName)
-    } else {
-        stringResource(R.string.preferred_copy_family_label, displayName)
-    }
-    return if (showDlcCount && option.ownedDlcCount != null) {
-        stringResource(
-            R.string.preferred_copy_label_with_dlc,
-            base,
-            stringResource(R.string.preferred_copy_dlc_count, option.ownedDlcCount),
-        )
-    } else {
-        base
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -82,20 +82,6 @@ class LibraryViewModel @Inject constructor(
         onFilterApps(paginationCurrentPage)
     }
 
-    private val onAllowedAppsLoaded: (AndroidEvent.AllowedAppsLoaded) -> Unit = {
-        onFilterApps(paginationCurrentPage)
-    }
-
-    private val onPreferredCopyChanged: (AndroidEvent.PreferredCopyChanged) -> Unit = { event ->
-        viewModelScope.launch(Dispatchers.IO) {
-            val updated = steamAppDao.findApp(event.appId) ?: return@launch
-            if (appList.any { it.id == updated.id }) {
-                appList = appList.map { if (it.id == updated.id) updated else it }
-                onFilterApps(paginationCurrentPage)
-            }
-        }
-    }
-
     private val onHiddenGamesSettingChanged: (AndroidEvent.HiddenGamesSettingChanged) -> Unit = { event ->
         // Use the value from the event rather than re-reading PrefManager: its DataStore write is
         // asynchronous, so reading it here can race and re-filter with the old value.
@@ -214,20 +200,16 @@ class LibraryViewModel @Inject constructor(
 
 
         PluviaApp.events.on<AndroidEvent.LibraryInstallStatusChanged, Unit>(onInstallStatusChanged)
-        PluviaApp.events.on<AndroidEvent.PreferredCopyChanged, Unit>(onPreferredCopyChanged)
         PluviaApp.events.on<AndroidEvent.HiddenGamesSettingChanged, Unit>(onHiddenGamesSettingChanged)
         PluviaApp.events.on<AndroidEvent.LibraryTabsChanged, Unit>(onLibraryTabsChanged)
-        PluviaApp.events.on<AndroidEvent.AllowedAppsLoaded, Unit>(onAllowedAppsLoaded)
 
     }
 
     override fun onCleared() {
         searchDebounceJob?.cancel()
         PluviaApp.events.off<AndroidEvent.LibraryInstallStatusChanged, Unit>(onInstallStatusChanged)
-        PluviaApp.events.off<AndroidEvent.PreferredCopyChanged, Unit>(onPreferredCopyChanged)
         PluviaApp.events.off<AndroidEvent.HiddenGamesSettingChanged, Unit>(onHiddenGamesSettingChanged)
         PluviaApp.events.off<AndroidEvent.LibraryTabsChanged, Unit>(onLibraryTabsChanged)
-        PluviaApp.events.off<AndroidEvent.AllowedAppsLoaded, Unit>(onAllowedAppsLoaded)
         super.onCleared()
     }
 
@@ -461,38 +443,19 @@ class LibraryViewModel @Inject constructor(
             val downloadDirectoryApps = DownloadService.getDownloadDirectoryApps() + SteamService.getImportedAppDirs()
             val downloadDirectorySet = downloadDirectoryApps.toHashSet()
 
-            val allowedApps = SteamService.parentalControlState.resolveAllowedAppIds { PrefManager.parentalAllowedAppIds }
+            // Only the signed-in account's own games. No account id yet ⇒ don't filter.
+            val ownAccountId = PrefManager.steamUserAccountId.takeIf { it != 0 }
+                ?: SteamService.userSteamId?.accountID?.toInt()?.takeIf { it != 0 }
 
             val steamOwnerTypeFiltered: List<SteamApp> = appList
                 .asSequence()
                 .filter { item ->
-                    SteamService.familyMembers.ifEmpty {
-                        // Handle the case where userSteamId might be null
-                        SteamService.userSteamId?.let { steamId ->
-                            listOf(steamId.accountID.toInt())
-                        } ?: emptyList()
-                    }.let { owners ->
-                        if (owners.isEmpty()) {
-                            true // no owner info ⇒ don't filter the item out
-                        } else {
-                            owners.any { item.ownerAccountId.contains(it) }
-                        }
-                    }
-                }
-                .filter { item ->
-                    allowedApps?.contains(item.id) ?: true
+                    ownAccountId == null || item.ownerAccountId.contains(ownAccountId)
                 }
                 .filter { item ->
                     val inTypeBucket = !item.isVrOnly && currentFilter.any { item.type == it }
                     val inVrBucket = item.isVrGame && currentState.appInfoSortType.contains(AppFilter.VR)
                     inTypeBucket || inVrBucket
-                }
-                .filter { item ->
-                    if (currentState.appInfoSortType.contains(AppFilter.SHARED)) {
-                        true
-                    } else {
-                        item.ownerAccountId.contains(PrefManager.steamUserAccountId) || PrefManager.steamUserAccountId == 0
-                    }
                 }
                 .filter { item ->
                     if (currentState.searchQuery.isNotEmpty()) {
@@ -605,7 +568,6 @@ class LibraryViewModel @Inject constructor(
                         capsuleImageUrl = item.getCapsuleUrl(),
                         headerImageUrl = item.headerUrl,
                         heroImageUrl = item.getHeroUrl(),
-                        isShared = (PrefManager.steamUserAccountId != 0 && !item.ownerAccountId.contains(PrefManager.steamUserAccountId)),
                         sizeBytes = totalSizeBytes,
                     ),
                     isInstalled = isInstalled,

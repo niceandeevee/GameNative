@@ -122,7 +122,9 @@ object PrefManager {
                 pref.remove(STEAM_IP_COUNTRY_CODE)
                 pref.remove(LAST_PICS_CHANGE_NUMBER)
                 pref.remove(STEAM_GAMES_COUNT)
-                pref.remove(PREFERRED_FAMILY_LENDERS_JSON)
+                // Left by the removed Steam Families / parental-controls support.
+                pref.remove(stringPreferencesKey("preferred_family_lenders_json"))
+                pref.remove(stringPreferencesKey("parental_allowed_app_ids"))
             }
         }
     }
@@ -965,7 +967,7 @@ object PrefManager {
     private val LIBRARY_FILTER = intPreferencesKey("library_filter")
     var libraryFilter: EnumSet<AppFilter>
         get() {
-            val defaultFilter = EnumSet.of(AppFilter.GAME, AppFilter.SHARED)
+            val defaultFilter = EnumSet.of(AppFilter.GAME)
             val value = getPref(LIBRARY_FILTER, AppFilter.toFlags(defaultFilter))
             return AppFilter.fromFlags(value)
         }
@@ -1223,24 +1225,6 @@ object PrefManager {
             setPref(CUSTOM_GAMES_COUNT, value)
         }
 
-    // cached parental control allowed app IDs for the last logged-in account.
-    // Stored as "<steamid64>|<comma-separated ids>" so a different account never inherits them.
-    private val PARENTAL_ALLOWED_APP_IDS = stringPreferencesKey("parental_allowed_app_ids")
-    var parentalAllowedAppIds: Set<Int>?
-        get() {
-            val raw = getPref(PARENTAL_ALLOWED_APP_IDS, "")
-            val sep = raw.indexOf('|')
-            if (sep < 0) return null
-            if (raw.substring(0, sep).toLongOrNull() != steamUserSteamId64) return null
-            return raw.substring(sep + 1).split(',').mapNotNull { it.toIntOrNull() }.toSet()
-        }
-        set(value) {
-            setPref(
-                PARENTAL_ALLOWED_APP_IDS,
-                if (value == null) "" else "$steamUserSteamId64|${value.joinToString(",")}",
-            )
-        }
-
     private val STEAM_GAMES_COUNT = intPreferencesKey("steam_games_count")
     var steamGamesCount: Int
         get() = getPref(STEAM_GAMES_COUNT, 0)
@@ -1454,34 +1438,6 @@ object PrefManager {
         }
 
     /**
-     * Preferred Steam Families lender per appId (appId string → lender steamId64).
-     * Empty / missing entry means use the account's own copy when available.
-     */
-    private val PREFERRED_FAMILY_LENDERS_JSON = stringPreferencesKey("preferred_family_lenders_json")
-
-    private fun decodePreferredFamilyLenders(value: String): Map<Int, Long> =
-        runCatching {
-            Json.decodeFromString<Map<String, Long>>(value)
-                .mapNotNull { (key, lenderSteamId) ->
-                    key.toIntOrNull()?.let { appId -> appId to lenderSteamId }
-                }
-                .toMap()
-        }.getOrDefault(emptyMap())
-
-    var preferredFamilyLenders: Map<Int, Long>
-        get() = decodePreferredFamilyLenders(getPref(PREFERRED_FAMILY_LENDERS_JSON, "{}"))
-        set(value) {
-            if (value.isEmpty()) {
-                removePref(PREFERRED_FAMILY_LENDERS_JSON)
-            } else {
-                setPref(
-                    PREFERRED_FAMILY_LENDERS_JSON,
-                    Json.encodeToString(value.mapKeys { it.key.toString() }),
-                )
-            }
-        }
-
-    /**
      * The [app.gamenative.service.download.SteamDownloadMode] an interrupted download of [appId]
      * was started with, so a resume keeps its intent (a verify stays a verify instead of becoming
      * an update). Deliberately NOT a database column: a new column means a schema version bump, and
@@ -1507,25 +1463,6 @@ object PrefManager {
         dataStore.edit { pref -> pref.remove(stringPreferencesKey("steam_dl_mode_$appId")) }
     }
 
-    fun setPreferredFamilyLender(appId: Int, lenderSteamId: Long?) {
-        scope.launch {
-            dataStore.edit { pref ->
-                val current = decodePreferredFamilyLenders(pref[PREFERRED_FAMILY_LENDERS_JSON] ?: "{}")
-                val updated = current.toMutableMap()
-                if (lenderSteamId == null || lenderSteamId == 0L) {
-                    updated.remove(appId)
-                } else {
-                    updated[appId] = lenderSteamId
-                }
-                if (updated.isEmpty()) {
-                    pref.remove(PREFERRED_FAMILY_LENDERS_JSON)
-                } else {
-                    pref[PREFERRED_FAMILY_LENDERS_JSON] =
-                        Json.encodeToString(updated.mapKeys { it.key.toString() })
-                }
-            }
-        }
-    }
     private val POWER_CONTROL_DEFAULT_ENABLED = booleanPreferencesKey("power_control_default_enabled")
     var powerControlDefaultEnabled: Boolean
         get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, DeviceGate.isDeviceSupported())

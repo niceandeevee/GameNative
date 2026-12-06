@@ -184,7 +184,6 @@ private fun Preview_AppItem() {
                             appId = "${GameSource.STEAM.name}_${item.id}",
                             name = item.name,
                             iconHash = item.iconHash,
-                            isShared = idx % 2 == 0,
                             gameSource = GameSource.STEAM,
                         )
                     },
@@ -214,7 +213,6 @@ private fun Preview_AppItemGrid() {
                         appId = "${GameSource.STEAM.name}_${item.id}",
                         name = item.name,
                         iconHash = item.iconHash,
-                        isShared = idx % 2 == 0,
                         gameSource = GameSource.CUSTOM_GAME,
                     )
                 }

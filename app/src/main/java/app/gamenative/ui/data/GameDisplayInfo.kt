@@ -23,12 +23,6 @@ data class GameDisplayInfo(
     val logoUrl: String? = null, // Logo image URL (for SteamGridDB)
     val capsuleUrl: String? = null, // Capsule/grid image URL (for SteamGridDB)
     val headerUrl: String? = null, // Header image URL (for SteamGridDB, can use grid as header)
-    /** Status line under Play for Steam Families preferred copy, e.g. "Using your copy". */
-    val preferredCopyStatusText: String? = null,
-    val showChangePreferredCopy: Boolean = false,
-    val onChangePreferredCopy: (() -> Unit)? = null,
-    /** True while available Family library copies are being resolved off the main thread. */
-    val isLoadingPreferredCopy: Boolean = false,
     val storeDetails: StoreGameDetails = StoreGameDetails(), // Description, reviews, tags, and media
     val storePageTarget: StorePageTarget? = null,
 )

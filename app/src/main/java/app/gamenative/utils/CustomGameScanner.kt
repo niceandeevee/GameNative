@@ -720,7 +720,6 @@ object CustomGameScanner {
                         capsuleImageUrl = steamApp.getCapsuleUrl(),
                         headerImageUrl = steamApp.getHeaderImageUrl().orEmpty().ifEmpty { steamApp.headerUrl },
                         heroImageUrl = steamApp.getHeroUrl().ifEmpty { steamApp.headerUrl },
-                        isShared = false,
                         gameSource = GameSource.STEAM,
                     )
                 }
@@ -737,7 +736,6 @@ object CustomGameScanner {
             appId = appId,
             name = folder.name,
             iconHash = "",
-            isShared = false,
             gameSource = GameSource.CUSTOM_GAME,
         )
     }
