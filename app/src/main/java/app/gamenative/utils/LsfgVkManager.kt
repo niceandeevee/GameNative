@@ -658,8 +658,25 @@ object LsfgVkManager {
      * without creating a container for the Lossless Scaling app.
      */
     private fun findSteamDll(): File? {
-        return findSteamDllDirect()
+        // The Quick Menu asks on every recomposition (each tap), on the main thread: a miss scans every Steam
+        // library and reads app info each time. Keep a hit while the file is there and a miss for a few seconds.
+        val now = System.nanoTime()
+        synchronized(dllLookupLock) {
+            cachedDll?.let { if (it.isFile) return it }
+            if (cachedDll == null && lastDllLookupNanos != 0L && now - lastDllLookupNanos < DLL_MISS_CACHE_NANOS) return null
+        }
+        val found = findSteamDllDirect()
+        synchronized(dllLookupLock) {
+            cachedDll = found
+            lastDllLookupNanos = now
+        }
+        return found
     }
+
+    private val dllLookupLock = Any()
+    private var cachedDll: File? = null
+    private var lastDllLookupNanos = 0L
+    private const val DLL_MISS_CACHE_NANOS = 10_000_000_000L
 
     /**
      * Find Lossless.dll by searching all Steam install paths directly.

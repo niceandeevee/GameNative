@@ -4,6 +4,7 @@ import com.winlator.xserver.Pointer
 import com.winlator.xserver.ScreenInfo
 import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
+import timber.log.Timber
 
 /** Gamescope-mode input retarget: Android-injected input is forwarded to gamescope's wayland seat via the gndrm injector (installed with XServer.setInputEventSink); X11 mode installs none. */
 class GamescopeInputSink(private val screenInfo: ScreenInfo) : XServer.InputEventSink {
@@ -25,6 +26,36 @@ class GamescopeInputSink(private val screenInfo: ScreenInfo) : XServer.InputEven
         cursorX = (cursorX + dx).coerceIn(0, screenInfo.width - 1)
         cursorY = (cursorY + dy).coerceIn(0, screenInfo.height - 1)
         GameNativeDrm.nativePointerMotion(dx, dy)
+        recordMotion(dx, dy)
+    }
+
+    // Relative-motion pacing, logged every 10 s while it flows: how often stick/touch motion reaches the seat and
+    // the longest gap inside a movement, to tell input hitches apart from frame pacing in a user's log.
+    private var motionEvents = 0
+    private var motionPixels = 0L
+    private var lastMotionNanos = 0L
+    private var maxMotionGapNanos = 0L
+    private var motionWindowStart = 0L
+
+    private fun recordMotion(dx: Int, dy: Int) {
+        val now = System.nanoTime()
+        if (motionWindowStart == 0L) motionWindowStart = now
+        val gap = now - lastMotionNanos
+        // A pause longer than this is the stick at rest, not a hitch.
+        if (lastMotionNanos != 0L && gap < MOTION_REST_NANOS && gap > maxMotionGapNanos) maxMotionGapNanos = gap
+        lastMotionNanos = now
+        motionEvents++
+        motionPixels += kotlin.math.abs(dx) + kotlin.math.abs(dy)
+        if (now - motionWindowStart >= MOTION_LOG_WINDOW_NANOS) {
+            Timber.tag("GamescopeInput").i(
+                "relative motion: %d events (%d px) in %d ms, longest gap %.1f ms",
+                motionEvents, motionPixels, (now - motionWindowStart) / 1_000_000, maxMotionGapNanos / 1e6,
+            )
+            motionEvents = 0
+            motionPixels = 0
+            maxMotionGapNanos = 0
+            motionWindowStart = now
+        }
     }
 
     /** What the seat holds. Callers repeat presses (stick axes, key auto-repeat) and release once; the seat counts every press, so only state changes go through. */
@@ -78,6 +109,9 @@ class GamescopeInputSink(private val screenInfo: ScreenInfo) : XServer.InputEven
 
         const val AXIS_VERTICAL = 0
         const val AXIS_HORIZONTAL = 1
+
+        const val MOTION_REST_NANOS = 100_000_000L
+        const val MOTION_LOG_WINDOW_NANOS = 10_000_000_000L
 
         /** X11 keycode = evdev keycode + 8 (historical Xorg offset). */
         const val X11_KEYCODE_OFFSET = 8
