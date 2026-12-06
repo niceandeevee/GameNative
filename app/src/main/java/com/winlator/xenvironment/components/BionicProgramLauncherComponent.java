@@ -483,7 +483,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
 
         // Returns at once when upscaling is off (the default).
-        NeuralscaleSettings.apply(container, context.getFilesDir(), envVars, context.getApplicationInfo().nativeLibraryDir);
+        NeuralscaleSettings.apply(container, context.getFilesDir(), envVars, context.getApplicationInfo().nativeLibraryDir, context);
 
         try {
             ContainerOverlay.applyBionicLaunchEnv(context, container, envVars);
