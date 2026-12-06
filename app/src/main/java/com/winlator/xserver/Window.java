@@ -171,6 +171,12 @@ public class Window extends XResource {
         return property != null && property.data.get(0) == 1;
     }
 
+    /** False when the Wine build sets no _NET_WM_WOW64 (Proton 10 and later), so isWoW64() cannot be trusted. */
+    public boolean hasWoW64Property() {
+        Property property = getProperty(Atom.getId("_NET_WM_WOW64"));
+        return property != null && property.data.capacity() > 0;
+    }
+
     public long getHandle() {
         Property property = getProperty(Atom.getId("_NET_WM_HWND"));
         return property != null ? property.getLong(0) : 0;

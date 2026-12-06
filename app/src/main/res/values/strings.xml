@@ -47,18 +47,6 @@
     <string name="uninstall">Uninstall</string>
     <string name="change_branch">Change Branch</string>
     <string name="change_branch_message">Download alternate game versions from Steam using developer-provided branches. Enter access codes to unlock private branches.</string>
-    <string name="change_preferred_copy">Change preferred copy</string>
-    <string name="change_preferred_copy_message">Choose which Steam Family member\'s copy to play. Use a family member\'s copy to access their DLC.</string>
-    <string name="loading_preferred_copy">Checking Family library copies…</string>
-    <string name="using_your_copy">Using your copy</string>
-    <string name="shared_from_name">Shared from %1$s</string>
-    <string name="preferred_copy_your_label">Your copy (%1$s)</string>
-    <string name="preferred_copy_family_label">%1$s</string>
-    <string name="preferred_copy_family_member">Family member</string>
-    <string name="preferred_copy_dlc_count">%1$d DLC</string>
-    <string name="preferred_copy_label_with_dlc">%1$s · %2$s</string>
-    <string name="preferred_copy_failed">Could not change preferred copy. Try again while connected to Steam.</string>
-    <string name="preferred_copy_confirm">Use this copy</string>
     <string name="private_branch_password_hint">Enter access code</string>
     <string name="private_branch_password_check">Check Code</string>
     <string name="private_branch_password_success">Branch unlocked!</string>
@@ -179,7 +167,6 @@
     <string name="discard">Discard</string>
     <string name="shortcuts">Shortcuts</string>
     <string name="containers">Containers</string>
-    <string name="box64_rc_file">Box64 RCFile</string>
     <string name="contents">Contents</string>
     <string name="about">About</string>
     <string name="open_file">Open File</string>
@@ -553,42 +540,6 @@
     <!-- Settings -->
     <string name="settings_save_logcat_subtitle">Saves a snapshot of the logcat only for this app\'s PID</string>
     <string name="settings_save_logcat_title">Save logcat</string>
-    <string name="settings_achievement_show_notification">Show Achievement Notifications</string>
-    <string name="settings_achievement_play_sound">Play Achievement Sound</string>
-    <string name="box86_64_env_var_help__dynarec_safeflags"><![CDATA[
-        Handling of flags on CALL/RET opcodes<br /><br />
-        <b>0</b> : Treats CALL/RET as if it never needed flags (faster, unstable)<br />
-        <b>1</b> : Most RET will need flags, most CALLS will not<br />
-        <b>2</b> : All CALL/RET will need flags (slower)
-    ]]>    </string>
-    <string name="box86_64_env_var_help__dynarec_fastnan">Generation of -NAN like on x86</string>
-    <string name="box86_64_env_var_help__dynarec_fastround">Generation of precise x86 rounding</string>
-    <string name="box86_64_env_var_help__dynarec_x87double">Use of Float/Double for x87 emulation</string>
-    <string name="box86_64_env_var_help__dynarec_bigblock"><![CDATA[
-        Dynarec building BigBlock<br /><br />
-        <b>0</b> : Don\'t try to build block as big as possible<br />
-        <b>1</b> : Build Dynarec block as big as possible<br />
-        <b>2</b> : Build Dynarec block bigger (continue when block overlaps, but only for blocks in elf memory)<br />
-        <b>3</b> : Build Dynarec block bigger (continue when block overlaps, for all types of memory)
-    ]]>    </string>
-    <string name="box86_64_env_var_help__dynarec_strongmem"><![CDATA[
-        Simulation of Strong Memory model<br /><br />
-        <b>0</b> : Don\'t try anything special<br />
-        <b>1</b> : Enable some Memory Barrier when writing to memory (on some MOV opcode)<br />
-        <b>2</b> : All 1 plus a Memory Barrier on every write to memory using MOV<br />
-        <b>3</b> : All 2 plus Memory Barrier when reading from memory and on some SSE/SSE2 opcodes
-    ]]>    </string>
-    <string name="box86_64_env_var_help__avx"><![CDATA[
-        AVX and AVX2 implemented, along with BMI1, BMI2, ADX, FMA, F16C and RDANDR extension!<br /><br />
-        <b>0</b> : Disable AVX extension<br />
-        <b>1</b> : enable AVX, BMI1, F16C and VAES extension.<br />
-        <b>2</b> : All 1 plus enable AVX2, BMI2, FMA, ADX,VPCLMULQDQ and RDRAND.<br />\
-    ]]></string>
-    <string name="box86_64_env_var_help__maxcpu">Maximum number of CPUs presented to programs by box64</string>
-    <string name="box86_64_env_var_help__unityplayer">Detect UnityPlayer.dll and apply strongmem settings</string>
-    <string name="box86_64_env_var_help__dynarec_forward">Defines the max allowed forward value when building Block</string>
-    <string name="box86_64_env_var_help__dynarec_callret">Optimization of CALL/RET opcodes</string>
-    <string name="box86_64_env_var_help__dynarec_wait">Defines whether or not Dynarec will wait for the FillBlock to be ready</string>
     <string name="fexcore_env_var_help__tsoenabled">Enables TSO IR ops (required for multithreaded apps).</string>
     <string name="fexcore_env_var_help__vectortsoenabled">Makes vector load/stores atomic when TSO is enabled.</string>
     <string name="fexcore_env_var_help__halfbarriertsoenabled">Uses half-barrier atomics for unaligned loads/stores under TSO.</string>
@@ -731,17 +682,9 @@
     <string name="steam_launch_failed_refused">Steam refused to start the game (status %1$d). Try again in a moment.</string>
     <string name="steam_launch_failed_crashed">Steam closed unexpectedly while starting. Try again, or turn on %1$s in this game\'s settings.</string>
     <string name="steam_launch_failed">Steam could not start the game. Try again, or turn on %1$s in this game\'s settings.</string>
-    <string name="launch_bionic_steam">Enable Experimental Bionic Steam</string>
-    <string name="launch_bionic_steam_description">Enables online play, improves compatibility\nDoes not always work\nBack up your saves before trying this</string>
     <string name="steam_offline_mode">Steam Offline Mode</string>
     <string name="steam_offline_mode_description">Launch Steam games in offline mode</string>
     <string name="achievement_unlocked">Achievement Unlocked</string>
-    <string name="settings_achievement_notification_position">Achievement Notification Position</string>
-    <string name="achievement_position_top_left">Top Left</string>
-    <string name="achievement_position_top_right">Top Right</string>
-    <string name="achievement_position_bottom_left">Bottom Left</string>
-    <string name="achievement_position_bottom_right">Bottom Right</string>
-    <string name="steam_type">Steam Type</string>
 
     <!-- Container Configuration: Graphics -->
     <string name="graphics_driver">Graphics Driver</string>
@@ -789,12 +732,11 @@
     <string name="graphics_section_frame_gen">Frame Generation</string>
     <string name="graphics_section_advanced">Advanced</string>
     <string name="neuralscale_backend_off">Off</string>
+    <string name="neuralscale_backend_auto">Automatic</string>
     <string name="neuralscale_backend_fsr3">FSR 3.1 (GPU)</string>
-    <string name="neuralscale_backend_xess3">XeSS 3.0 (GPU)</string>
     <string name="neuralscale_backend_sgsr2">SGSR 2 (GPU)</string>
     <string name="neuralscale_backend_gpu_lite">FSR 4.1 Lite (GPU)</string>
     <string name="neuralscale_backend_gpu_full">FSR 4.1 Full (GPU)</string>
-    <string name="neuralscale_backend_npu_40">FSR 4.0 (NPU)</string>
     <string name="neuralscale_backend_npu">FSR 4.1 Lite (NPU)</string>
     <string name="neuralscale_backend_npu_full">FSR 4.1 Full (NPU)</string>
     <string name="neuralscale_npu_unavailable">This device cannot reach a Hexagon compute node, so the NPU options are hidden.</string>
@@ -814,7 +756,10 @@
     <string name="neuralscale_power_turbo">Turbo</string>
     <string name="neuralscale_power_balanced">Balanced</string>
     <string name="neuralscale_power_low">Low</string>
+    <string name="neuralscale_power_burst">Burst (benchmark)</string>
     <string name="neuralscale_ultraperf">Ultra Performance (3x)</string>
+    <string name="neuralscale_anti_throttle">Cool when hot</string>
+    <string name="neuralscale_anti_throttle_description">Automatic only, and only while an FPS cap is set: steps the upscaler down before the device throttles, then climbs back once it cools.</string>
     <string name="neuralscale_tab_title">Upscaler</string>
     <string name="neuralscale_next_launch">Applies on the next launch</string>
     <string name="neuralscale_status">Status</string>
@@ -855,11 +800,6 @@
     <!-- Container Configuration: Emulation -->
     <string name="fexcore_version">FEXCore Version</string>
     <string name="fexcore_preset">FEXCore Preset</string>
-    <string name="emulator_64bit">64-bit Emulator</string>
-    <string name="emulator_32bit">32-bit Emulator</string>
-    <string name="box64_version">Box64 Version</string>
-    <string name="box64_preset">Box64 Preset</string>
-    <string name="box64_presets">Box64 Presets</string>
     <string name="fexcore_presets">FEXCore Presets</string>
     <string name="fexcore_presets_description">View, modify, and create FEXCore presets</string>
     <string name="preset_name">Preset name</string>
@@ -1008,8 +948,6 @@
     <string name="settings_emulation_default_config_title">Modify Default Config</string>
     <string name="settings_emulation_default_config_subtitle">The initial container settings for each game (does not affect already installed games)</string>
     <string name="settings_emulation_default_config_dialog_title">Default Container Config</string>
-    <string name="settings_emulation_box64_presets_title">Box64 Presets</string>
-    <string name="settings_emulation_box64_presets_subtitle">View, modify, and create Box64 presets</string>
     <string name="settings_emulation_driver_manager_title">Driver Manager</string>
     <string name="settings_emulation_driver_manager_subtitle">Install or remove custom graphics driver packages</string>
     <string name="settings_emulation_contents_manager_title">Contents Manager</string>
@@ -1025,13 +963,11 @@
     <string name="settings_debug_wine_channels_reset_is_default">Already using the default channels</string>
     <string name="settings_debug_wine_logs_title">Enable Wine Debug Logs</string>
     <string name="settings_debug_wine_logs_subtitle">Write Wine debug output to file</string>
-    <string name="settings_debug_box_logs_title">Enable Box86/64 Logs</string>
-    <string name="settings_debug_box_logs_subtitle">Write Box86 &amp; Box64 debug output to file</string>
     <string name="settings_debug_view_crash_title">View latest crash</string>
     <string name="settings_debug_view_crash_subtitle">Shows the most recent crash log</string>
     <string name="settings_debug_no_crash_logs">No recent crash logs found</string>
     <string name="settings_debug_view_log_title">View game debug log</string>
-    <string name="settings_debug_view_log_subtitle">Shows the latest Wine/Box64 debug log</string>
+    <string name="settings_debug_view_log_subtitle">Shows the latest Wine debug log</string>
     <string name="settings_debug_no_wine_logs">No Wine debug logs found</string>
     <string name="settings_debug_no_channels_selected">No channels selected</string>
     <string name="settings_debug_clear_prefs_title">Clear Preferences</string>
@@ -1257,8 +1193,6 @@
     <!-- Library Components -->
     <string name="library_installed">Installed</string>
     <string name="library_not_installed">Not installed</string>
-    <string name="library_family_shared">Family Shared</string>
-    <string name="library_shared_short">Shared</string>
     <string name="library_compatibility_unknown">Unknown</string>
 
     <!-- Device game stats key/legend (for your device) -->
@@ -1997,16 +1931,6 @@
     <string name="lsfg_not_in_library">Lossless Scaling not in your Steam library</string>
     <string name="lsfg_performance_mode_desc">Reduces quality for higher throughput</string>
     <!-- Bionic FG (AI) Frame Generation -->
-    <string name="steam_invite_tab_title">Invite</string>
-    <string name="steam_invite_header">%1$d friends</string>
-    <string name="steam_invite_joinable">In this game — tap to join</string>
-    <string name="steam_invite_unavailable">Steam client not ready</string>
-    <string name="steam_invite_failed">Invite failed — your game isn\'t in a joinable session</string>
-    <string name="steam_join_failed">Couldn\'t join — their session may have closed</string>
-    <string name="steam_invite_sent">Invite sent</string>
-    <string name="steam_invite_joined">In your game</string>
-    <string name="steam_invite_online">Online</string>
-    <string name="steam_invite_offline">Offline</string>
     <string name="settings_interface_show_hidden_games_title">Show hidden games by default</string>
     <string name="settings_interface_show_hidden_games_subtitle">Hidden Steam games stay visible unless you turn this off. Selecting the Hidden Steam collection always shows hidden Steam games.</string>
 

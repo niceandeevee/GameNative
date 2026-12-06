@@ -1225,50 +1225,6 @@ internal fun AppScreenContent(
                         }
                     }
 
-                    if (displayInfo.isLoadingPreferredCopy) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White.copy(alpha = 0.8f),
-                            )
-                            Text(
-                                text = stringResource(R.string.loading_preferred_copy),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    } else if (displayInfo.showChangePreferredCopy && displayInfo.onChangePreferredCopy != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            displayInfo.preferredCopyStatusText?.let { status ->
-                                Text(
-                                    text = status,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                            }
-                            Text(
-                                text = stringResource(R.string.change_preferred_copy),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable(
-                                    role = Role.Button,
-                                    onClick = displayInfo.onChangePreferredCopy,
-                                ),
-                            )
-                        }
-                    }
                     }
 
                 }

@@ -17,6 +17,7 @@ import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
+import app.gamenative.utils.ObsoleteFilesCleanup
 import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.ContainerMigrator
 import app.gamenative.utils.IntentLaunchManager
@@ -97,6 +98,11 @@ class PluviaApp : Application() {
             )
         }
 
+        // Remove downloads and installs of features this build no longer has (once per update)
+        if (Build.FINGERPRINT != "robolectric") {
+            appScope.launch { ObsoleteFilesCleanup.runIfNeeded(applicationContext) }
+        }
+
         // Preload all container files in the background
         // not under Robolectric: every test boots a fresh app with a fresh filesDir, so this re-downloaded
         // every container archive per test. code that needs a file still fetches it on demand.
@@ -139,7 +145,6 @@ class PluviaApp : Application() {
         var touchpadView: TouchpadView? = null
         var radialMenuCoordinator: RadialMenuCoordinator? = null
         var achievementWatcher: app.gamenative.service.AchievementWatcher? = null
-        var steamHostAchievementPoller: app.gamenative.service.SteamHostAchievementPoller? = null
 
         var isOverlayPaused by mutableStateOf(false)
         @Volatile
@@ -170,8 +175,6 @@ class PluviaApp : Application() {
             // per-step catch so one failing teardown doesn't prevent the rest from running
             runCatching { achievementWatcher?.stop() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: achievementWatcher.stop") }
-            runCatching { steamHostAchievementPoller?.stop() }
-                .onFailure { Timber.e(it, "shutdownEnvironment: steamHostAchievementPoller.stop") }
             runCatching { SteamService.clearCachedAchievements() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: clearCachedAchievements") }
             runCatching { touchpadView?.releasePointerCapture() }
@@ -190,7 +193,6 @@ class PluviaApp : Application() {
             touchpadView = null
             radialMenuCoordinator = null
             achievementWatcher = null
-            steamHostAchievementPoller = null
             ActiveGameRegistry.clear()
             SteamService.clearSuspendedGameState()
             SteamService.keepAlive = false
@@ -329,8 +331,7 @@ class PluviaApp : Application() {
     }
 
     /**
-     * Some native libraries we dlopen at runtime (libsteamclient.so via SteamBootstrap,
-     * the lsfg-vk layer, etc.) depend on `libjpeg.so`, which isn't on every device's
+     * Some native libraries we dlopen at runtime (the lsfg-vk layer, etc.) depend on `libjpeg.so`, which isn't on every device's
      * dynamic linker search path. Pre-load the system copy here with RTLD_GLOBAL
      * semantics (System.load is global) so all subsequent dlopens find its symbols.
      *

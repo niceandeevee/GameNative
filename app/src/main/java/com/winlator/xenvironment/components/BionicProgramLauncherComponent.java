@@ -21,8 +21,6 @@ import app.gamenative.utils.FexCodeMaps;
 import app.gamenative.utils.LsfgQuickMenuHelper;
 import app.gamenative.utils.LsfgVkManager;
 import app.gamenative.neuralscale.NeuralscaleSettings;
-import com.winlator.box86_64.Box86_64Preset;
-import com.winlator.box86_64.Box86_64PresetManager;
 import com.winlator.container.Container;
 import com.winlator.container.ContainerOverlay;
 import com.winlator.contents.ContentProfile;
@@ -64,8 +62,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private String[] bindingPaths;
     private EnvVars envVars;
     private WineInfo wineInfo;
-    private String box64Version = DefaultVersion.BOX64;
-    private String box64Preset = Box86_64Preset.COMPATIBILITY;
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
@@ -131,12 +127,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
     }
 
-    /** Numeric Steam appid for the game in this container (e.g. "221380").
-     *  Set from XServerScreen before start(); only consumed in real-Steam mode
-     *  to publish SteamGameId / SteamAppId for the steam_helper handshake. */
-    private String steamAppId;
-    public void setSteamAppId(String steamAppId) { this.steamAppId = steamAppId; }
-
     public BionicProgramLauncherComponent(ContentsManager contentsManager, ContentProfile wineProfile) {
         this.contentsManager = contentsManager;
         this.wineProfile = wineProfile;
@@ -155,7 +145,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             if (wineInfo.isArm64EC())
                 extractEmulatorsDlls();
             else
-                extractBox64Files();
+                Log.e("BionicProgramLauncherComponent", wineInfo.identifier() + " is not an arm64ec Wine; this build runs games on FEX only");
             if (preUnpack != null) preUnpack.run();
             FexCodeCaches.onGuestReady(this);
             pid = execGuestProgram();
@@ -222,14 +212,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         this.envVars = envVars;
     }
 
-    public String getBox64Preset() {
-        return box64Preset;
-    }
-
-    public void setBox64Preset(String box64Preset) {
-        this.box64Preset = box64Preset;
-    }
-
     public void setFEXCorePreset (String fexcorePreset) { this.fexcorePreset = fexcorePreset; }
     public String getFexCorePreset() { return this.fexcorePreset; }
 
@@ -269,7 +251,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         File rootDir = imageFs.getRootDir();
 
         PrefManager.init(context);
-        boolean enableBox86_64Logs = PrefManager.getBoolean("enable_box86_64_logs", true);
         boolean shareAndroidClipboard = PrefManager.getBoolean("share_android_clipboard", false);
         boolean enablePebLogs = PrefManager.getBoolean("enable_peb_logs", false);
 
@@ -292,19 +273,11 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (true) {
             envVars.put("EVSHIM_SHM_ID", 1);
         }
-        addBox64EnvVars(envVars, enableBox86_64Logs);
         EnvVars fexPreset = FEXCorePresetManager.getEnvVars(context, fexcorePreset);
         boolean fexContainerConfig = wineInfo.isArm64EC() && container != null;
         EnvVars fexConfig = fexContainerConfig ? FEXCoreManager.takeAppConfigOptions(fexPreset) : new EnvVars();
         envVars.putAll(fexPreset);
 
-        String renderer = GPUInformation.getRenderer(context);
-
-        if (renderer.contains("Mali"))
-            envVars.put("BOX64_MMAP32", "0");
-
-        if (envVars.get("BOX64_MMAP32").equals("1") && !wineInfo.isArm64EC())
-            envVars.put("WRAPPER_DISABLE_PLACED", "1");
 
         // Setting up essential environment variables for Wine
         envVars.put("HOME", imageFs.home_path);
@@ -359,23 +332,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         putNetworkEnvVars(context, envVars);
 
         String ld_preload = "";
-        // Some vendor libandroid.so builds (notably Xiaomi's) depend on a system
-        // libjpeg-hyper.so whose jsimd symbols are supplied by the matching system
-        // libjpeg.so.  Our imagefs also ships libjpeg.so, and LD_LIBRARY_PATH puts
-        // it first for Wine dependencies.  Scope this workaround to Bionic Steam
-        // launches on devices that actually ship libjpeg-hyper, so unrelated Bionic
-        // Wine processes keep their existing imagefs libjpeg resolution.
-        boolean hasVendorJpegHyper = new File("/system_ext/lib64/libjpeg-hyper.so").exists()
-                || new File("/system_ext/lib/libjpeg-hyper.so").exists()
-                || new File("/vendor/lib64/libjpeg-hyper.so").exists()
-                || new File("/vendor/lib/libjpeg-hyper.so").exists();
-        String systemJpegPath = Build.SUPPORTED_64_BIT_ABIS.length > 0
-                ? "/system/lib64/libjpeg.so"
-                : "/system/lib/libjpeg.so";
-        if (container != null && container.isLaunchBionicSteam()
-                && hasVendorJpegHyper && new File(systemJpegPath).exists()) {
-            ld_preload += systemJpegPath;
-        }
         String sysvPath = imageFs.getLibDir() + "/libandroid-sysvshm.so";
         String evshimPath = context.getApplicationInfo().nativeLibraryDir + "/libevshim.so";
         String replacePath = resolveLibredirectPreload(imageFs);
@@ -423,15 +379,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 //        }
 
         //String nativeDir = context.getApplicationInfo().nativeLibraryDir; // e.g. /data/app/…/lib/arm64
-
-        // Bionic-Steam mode: env vars required by Proton's lsteamclient.dll +
-        // native libsteamclient.so bridge (loader path, IPC endpoint, VDF root).
-        if (container != null && container.isLaunchBionicSteam()) {
-            addRealSteamEnvVars(envVars, imageFs);
-            // Boot the native libsteamclient.so inside *this* (Android) process
-            // so Wine-side lsteamclient.dll has something to connect to.
-            bootstrapNativeSteamClient(envVars, imageFs);
-        }
 
         // Merge any additional environment variables from external sources
         if (this.envVars != null) {
@@ -483,7 +430,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
 
         // Returns at once when upscaling is off (the default).
-        NeuralscaleSettings.apply(container, context.getFilesDir(), envVars, context.getApplicationInfo().nativeLibraryDir);
+        NeuralscaleSettings.apply(container, context.getFilesDir(), envVars, context.getApplicationInfo().nativeLibraryDir, context);
 
         try {
             ContainerOverlay.applyBionicLaunchEnv(context, container, envVars);
@@ -504,9 +451,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         Log.d("BionicProgramLauncherComponent", "env vars are " + EnvVarRedaction.redact(envVars));
 
-        String emulator = container != null ? container.getEmulator() : Container.DEFAULT_EMULATOR;
-
-        // Construct the command without Box64 to the Wine executable
+        // The command runs the Wine executable directly; FEX handles x86 code inside Wine.
         String command = "";
         String overriddenCommand = envVars.get("GUEST_PROGRAM_LAUNCHER_COMMAND");
         if (!overriddenCommand.isEmpty()) {
@@ -516,12 +461,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             command = command.trim();
         }
         else {
-            command = getFinalCommand(winePath, emulator, envVars, imageFs.getBinDir(), guestExecutable, gamescopeMode);
-        }
-
-        File box64File = new File(rootDir, "/usr/bin/box64");
-        if (box64File.exists()) {
-            FileUtils.chmod(box64File, 0755);
+            command = getFinalCommand(winePath, envVars, guestExecutable, gamescopeMode);
         }
 
         return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> {
@@ -694,17 +634,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
     /** @param isGamescope true only for the guest launch; shell commands (e.g. wineserver -k) run with a different env and would fail to load the gamescope binary. */
     @NonNull
-    private String getFinalCommand(String winePath, String emulator, EnvVars envVars, File binDir, String guestExecutable, boolean isGamescope) {
-        String command;
-        if (wineInfo.isArm64EC()) {
-            command = winePath + "/" + guestExecutable;
-            if (emulator.toLowerCase().equals("fexcore"))
-                envVars.put("HODLL", "libwow64fex.dll");
-            else
-                envVars.put("HODLL", "wowbox64.dll");
-        }
-        else
-            command = binDir + "/box64 " + guestExecutable;
+    private String getFinalCommand(String winePath, EnvVars envVars, String guestExecutable, boolean isGamescope) {
+        // arm64ec Wine: 64-bit x86 code runs on FEX's arm64ec DLL, 32-bit code on FEX's WoW64 DLL.
+        String command = winePath + "/" + guestExecutable;
+        envVars.put("HODLL", "libwow64fex.dll");
 
         if (isGamescope) {
             // -W/-H = output (Surface/mode) size, not the game size; --expose-wayland keeps gamescope's socket for KMS; XWayland (count 1) serves wine's X11.
@@ -866,37 +799,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         return AppUtils.parseScreenSize(PluviaApp.getDefaultScreenSize());
     }
 
-    private void extractBox64Files() {
-        ImageFs imageFs = environment.getImageFs();
-        Context context = environment.getContext();
-        String box64Version = container.getBox64Version();
-
-        Log.i("Extraction", "Extracting required box64 version: " + box64Version);
-        File rootDir = imageFs.getRootDir();
-
-        ContentProfile profile = contentsManager.getProfileByEntryName("box64-" + box64Version);
-        if (profile != null) {
-            contentsManager.applyContent(profile);
-        } else {
-            // imagefs is shared by containers, so the signature carries the version and target root:
-            // a container on another Box64 version changes the written files and forces a re-extract.
-            String asset = "box86_64/box64-" + box64Version + "-bionic.tzst";
-            String signature = asset + "|" + AppUtils.getVersionCode(context) + "|" + rootDir.getPath();
-            ExtractionFingerprint.INSTANCE.runIfChanged(container, "box64", signature, null, recorder ->
-                    TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context.getAssets(), asset, rootDir, recorder));
-        }
-
-        // Update the metadata so the container knows which version is installed.
-        container.putExtra("box64Version", box64Version);
-        container.saveData();
-
-        // Set execute permissions.
-        File box64File = new File(rootDir, "usr/bin/box64");
-        if (box64File.exists()) {
-            FileUtils.chmod(box64File, 0755);
-        }
-    }
-
     private void extractEmulatorsDlls() {
         Context context = environment.getContext();
         File rootDir = environment.getImageFs().getRootDir();
@@ -905,24 +807,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         ImageFs imageFs = ImageFs.find(context);
 
-        String wowbox64Version = container.getBox64Version();
         String fexcoreVersion = container.getFEXCoreVersion();
 
-        Log.d("Extraction", "box64Version in use: " + wowbox64Version);
         Log.d("Extraction", "fexcoreVersion in use: " + fexcoreVersion);
-
-        // WoWBox64 is only the 32-bit emulator when the container picks it over FEX; it is not bundled,
-        // so it comes from an installed content profile (the launch installs it from the manifest).
-        if (!"fexcore".equalsIgnoreCase(container.getEmulator())) {
-            ContentProfile wowboxprofile = contentsManager.getProfileByEntryName("wowbox64-" + wowbox64Version);
-            if (wowboxprofile != null) {
-                contentsManager.applyContent(wowboxprofile);
-            } else {
-                Log.w("Extraction", "WoWBox64 " + wowbox64Version + " is not installed");
-            }
-            container.putExtra("box64Version", wowbox64Version);
-            containerDataChanged = true;
-        }
 
         ContentProfile fexprofile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
         if (fexprofile != null) {
@@ -935,182 +822,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         containerDataChanged = true;
         if (containerDataChanged) container.saveData();
-    }
-
-    private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {
-        Context context = environment.getContext();
-        ImageFs imageFs = ImageFs.find(context);
-        envVars.put("BOX64_NOBANNER", ProcessHelper.PRINT_DEBUG && enableLogs ? "0" : "1");
-        envVars.put("BOX64_DYNAREC", "1");
-
-        if (enableLogs) {
-            envVars.put("BOX64_LOG", "1");
-            envVars.put("BOX64_DYNAREC_MISSING", "1");
-        }
-
-        envVars.putAll(Box86_64PresetManager.getEnvVars("box64", environment.getContext(), box64Preset));
-        envVars.put("BOX64_X11GLX", "1");
-        File box64RCFile = new File(imageFs.getRootDir(), "/etc/config.box64rc");
-        envVars.put("BOX64_RCFILE", box64RCFile.getPath());
-    }
-
-    /**
-     * Sets env vars required when launching with the real Steam client
-     * (Proton's steam.exe + lsteamclient.dll talking to the native libsteamclient.so).
-     *
-     * Three groups:
-     *   A. WINESTEAMCLIENTPATH{,64} — where lsteamclient.dll dlopens the native bridge.
-     *   B. _STEAM_SETENV_MANAGER + friends — bootstrap-gate handshake checked by
-     *      libsteamclient.so's init_process_env_manager_from_dll, plus the IPC endpoint
-     *      overrides resolved in its endpoint string parser.
-     *   C. SteamPath / SteamUser / SteamClientLaunch — Wine-side identity expected by
-     *      steam_helper (steam.exe) and Steamworks games inside the prefix.
-     *
-     * STEAM_BASE_FOLDER points the native .so at the Linux-side directory that mirrors
-     * the Windows `C:\Program Files (x86)\Steam` install, so its `<base>/config/config.vdf`
-     * read lands on the file SteamTokenLogin.phase1SteamConfig() writes.
-     */
-    private void addRealSteamEnvVars(EnvVars envVars, ImageFs imageFs) {
-        String steamRootLinux = imageFs.wineprefix + "/drive_c/Program Files (x86)/Steam";
-        String breakpadDir = imageFs.getRootDir().getPath() + "/usr/tmp/breakpad";
-        new File(breakpadDir).mkdirs();
-
-        // A. lsteamclient.dll loader paths -> native Linux client/bridge .so
-        envVars.put("WINESTEAMCLIENTPATH64", steamRootLinux + "/linux64/steamclient.so");
-        envVars.put("WINESTEAMCLIENTPATH",   steamRootLinux + "/linux32/steamclient.so");
-
-        // B. libsteamclient.so bootstrap-gate handshake (all required together)
-        envVars.put("_STEAM_SETENV_MANAGER", "1");
-        envVars.put("BREAKPAD_DUMP_LOCATION", breakpadDir);
-        envVars.put("STEAM_BASE_FOLDER", steamRootLinux);
-        envVars.put("ENABLE_VK_LAYER_VALVE_steam_overlay_1", "0");
-        // ISteamUtils::IsOverlayEnabled() is not engine state -- it resolves in-process to
-        // `getenv("SteamOS") ? true : dlsym(RTLD_DEFAULT, "IsOverlayEnabled")`. No overlay
-        // module is loaded here (the bionic asset set ships none), so without this it returns
-        // false and games that gate their invite/host UI on it refuse to open it.
-        envVars.put("SteamOS", "1");
-        envVars.put("STEAMVIDEOTOKEN", "1");
-
-        // IPC endpoints; override defaults if the MCP-hosted .so listens elsewhere
-        envVars.put("Steam3Master",       "127.0.0.1:57343");
-        envVars.put("SteamClientService", "127.0.0.1:57344");
-
-        // C. Wine-side Steam identity for steam_helper / games
-        String username = app.gamenative.PrefManager.INSTANCE.getUsername();
-        if (username != null && !username.isEmpty()) {
-            envVars.put("SteamUser", username);
-            // Mirrors what the real Steam client publishes; some Steamworks
-            // games (and steam_helper itself) read SteamAppUser as a fallback.
-            envVars.put("SteamAppUser", username);
-        }
-        envVars.put("SteamClientLaunch", "1");
-        envVars.put("SteamEnv", "1");
-        envVars.put("SteamPath", "C:\\Program Files (x86)\\Steam");
-        envVars.put("ValvePlatformMutex", "c:\\Program Files (x86)\\Steam/");
-
-        long steamId64 = app.gamenative.PrefManager.INSTANCE.getSteamUserSteamId64();
-        if (steamId64 != 0L) {
-            envVars.put("STEAMID", Long.toString(steamId64));
-        }
-
-        // Override the SteamGameId=0 set above with the actual Steam appid for
-        // this container, and publish the matching SteamAppId. Steamworks games
-        // (and the steam.exe / steam_helper handshake) require both to be set
-        // to the running game's appid for the IPC bridge to attach correctly.
-        if (steamAppId != null && !steamAppId.isEmpty()) {
-            envVars.put("SteamGameId", steamAppId);
-            envVars.put("SteamAppId", steamAppId);
-        }
-    }
-
-    /**
-     * Loads libsteamclient.so into the Android process (via JNI -> dlopen) and
-     * brings it up to a connected SteamClient + pipe + global-user state, so
-     * Proton's lsteamclient.dll inside the Wine subprocess we launch next has
-     * a live IPC peer.
-     *
-     * HOME handling: the native init calls setenv("HOME", ...) on the Android
-     * process. The Wine subprocess we spawn afterwards is invoked with an
-     * explicit envp via ProcessHelper.exec(...), which already contains the
-     * project's own HOME (imageFs.home_path) — so the value we set here does
-     * NOT leak into Wine.
-     */
-    private void bootstrapNativeSteamClient(EnvVars envVars, ImageFs imageFs) {
-        // HOME for libsteamclient.so points at the parent of `Steam/`; the .so
-        // resolves <HOME>/Steam/config/config.vdf etc. relative to it.
-        String nativeHome = imageFs.wineprefix + "/drive_c/Program Files (x86)";
-        // The Android-Steam build of libsteamclient.so ships inside our imagefs
-        // (e.g. /data/data/app.gamenative/files/imagefs/usr/lib/libsteamclient.so).
-        String libPath = new File(imageFs.getLibDir(), "libsteamclient.so").getAbsolutePath();
-
-        File libFile = new File(libPath);
-        if (!libFile.exists()) {
-            Log.w("BionicProgramLauncherComponent",
-                  "libsteamclient.so not found at " + libPath + "; skipping native bootstrap");
-            return;
-        }
-
-        java.util.HashMap<String, String> extra = new java.util.HashMap<>();
-        // bootstrap-gate handshake vars libsteamclient.so checks during init
-        String[] passthrough = new String[] {
-                "_STEAM_SETENV_MANAGER",
-                "BREAKPAD_DUMP_LOCATION",
-                "STEAM_BASE_FOLDER",
-                "ENABLE_VK_LAYER_VALVE_steam_overlay_1",
-                "STEAMVIDEOTOKEN",
-                "SteamUser",
-                "SteamOS",
-        };
-        for (String key : passthrough) {
-            String val = envVars.get(key);
-            if (val != null && !val.isEmpty()) {
-                extra.put(key, val);
-            }
-        }
-
-        // Credentials for the explicit refresh-token logon path inside the .so.
-        // PrefManager.username is the Steam account login name; refreshToken is
-        // the JWT-style token Steam issued during our app login; steamUserSteamId64
-        // is the 64-bit SteamID. If any are missing we fall back to whatever
-        // cached auto-logon libsteamclient.so can do on its own.
-        String accountName  = app.gamenative.PrefManager.INSTANCE.getUsername();
-        String refreshToken = app.gamenative.PrefManager.INSTANCE.getRefreshToken();
-        long   steamId64    = app.gamenative.PrefManager.INSTANCE.getSteamUserSteamId64();
-
-        try {
-            int rc = app.gamenative.SteamBootstrap.INSTANCE.start(
-                    environment.getContext(),
-                    libPath,
-                    nativeHome,
-                    envVars.get("Steam3Master"),
-                    envVars.get("SteamClientService"),
-                    extra,
-                    accountName,
-                    refreshToken,
-                    steamId64);
-            Log.i("BionicProgramLauncherComponent", "SteamBootstrap.start rc=" + rc);
-
-            // Once the engine is logged on, kick PICS + encrypted-ticket
-            // pre-warm for the app we're about to launch. The Wine-side
-            // lsteamclient.dll has no path to drive these itself before the
-            // game asks for an ownership ticket, so without this the launch
-            // typically stalls at "Validating Subscriptions". Best-effort:
-            // skipped silently if rc != 0 or steamAppId isn't a valid AppID.
-            if (rc == 0 && steamAppId != null && !steamAppId.isEmpty()) {
-                try {
-                    int appIdInt = Integer.parseInt(steamAppId);
-                    Log.i("BionicProgramLauncherComponent",
-                          "SteamBootstrap.prepareApp(" + appIdInt + ")");
-                    app.gamenative.SteamBootstrap.INSTANCE.prepareApp(appIdInt);
-                } catch (NumberFormatException nfe) {
-                    Log.w("BionicProgramLauncherComponent",
-                          "steamAppId=" + steamAppId + " is not numeric; "
-                          + "skipping SteamBootstrap.prepareApp");
-                }
-            }
-        } catch (Throwable t) {
-            Log.e("BionicProgramLauncherComponent", "SteamBootstrap.start threw", t);
-        }
     }
 
     /** TLS trust settings Wine and native TLS stacks need to verify servers (Steam, EOS, winhttp...). */
@@ -1169,7 +880,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         ImageFs imageFs = ImageFs.find(context);
         File rootDir = imageFs.getRootDir();
         EnvVars envVars = new EnvVars();
-        addBox64EnvVars(envVars, false);
 
         envVars.put("HOME", imageFs.home_path);
         envVars.put("USER", ImageFs.USER);
@@ -1210,7 +920,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         envVars.put("LD_PRELOAD", ld_preload);
 
-        String emulator = container != null ? container.getEmulator() : Container.DEFAULT_EMULATOR;
         if (this.envVars != null) envVars.putAll(this.envVars);
         try {
             ContainerOverlay.applyBionicLaunchEnv(context, container, envVars);
@@ -1223,12 +932,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (unsetEnv != null) for (String name : unsetEnv) envVars.remove(name);
 
         // Never gamescope-wrap shell commands (wineserver -k, winetricks, ...): they run wine directly with this method's env.
-        String finalCommand = getFinalCommand(winePath, emulator, envVars, imageFs.getBinDir(), command, false);
-
-        File box64File = new File(rootDir, "/usr/bin/box64");
-        if (box64File.exists()) {
-            FileUtils.chmod(box64File, 0755);
-        }
+        String finalCommand = getFinalCommand(winePath, envVars, command, false);
 
         Log.d("BionicProgramLauncherComponent", "Shell command is " + finalCommand);
         return ProcessHelper.execWithOutput(finalCommand, envVars.toStringArray(),

@@ -1,7 +1,6 @@
 package app.gamenative.ui.component.dialog
 
 import app.gamenative.data.ShooterModeConfig
-import com.winlator.box86_64.Box86_64Preset
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
 import com.winlator.core.KeyValueSet
@@ -37,9 +36,6 @@ internal fun createBionicScenario(): ContainerScenario {
             vkd3dVersion = "2.14.1",
             featureLevel = "12_0",
         ),
-        emulator = "box64",
-        box64Version = "0.3.8",
-        box64Preset = Box86_64Preset.PERFORMANCE,
         fexcoreVersion = "2511",
         fexcoreTSOMode = "Slow",
         fexcoreX87Mode = "Slow",
@@ -79,7 +75,6 @@ private fun ContainerData.commonOverrides(): ContainerData {
         useLegacyDRM = true,
         launchRealSteam = true,
         allowSteamUpdates = true,
-        steamType = Container.STEAM_TYPE_LIGHT,
         wincomponents = buildWinComponents(),
         graphicsDriverConfig = KeyValueSet().toString(),
         dxwrapperConfig = KeyValueSet().toString(),
@@ -93,7 +88,6 @@ private fun ContainerData.commonOverrides(): ContainerData {
         csmt = false,
         strictShaderMath = false,
         useDRI3 = false,
-        emulator = "box64",
         sdlControllerAPI = false,
         enableXInput = false,
         enableDInput = false,
@@ -111,7 +105,6 @@ private fun ContainerData.commonOverrides(): ContainerData {
         startupSelection = Container.STARTUP_SELECTION_AGGRESSIVE,
         cpuList = "0,2,4,6",
         cpuListWoW64 = "1,3,5,7",
-        box64Preset = Box86_64Preset.INTERMEDIATE,
     )
 }
 
@@ -199,14 +192,11 @@ private val COMMON_ASSERTIONS = listOf(
     FieldAssertion("useLegacyDRM") { it.useLegacyDRM },
     FieldAssertion("launchRealSteam") { it.launchRealSteam },
     FieldAssertion("allowSteamUpdates") { it.allowSteamUpdates },
-    FieldAssertion("steamType") { it.steamType },
     FieldAssertion("wincomponents") { it.wincomponents },
     FieldAssertion("graphicsDriver") { it.graphicsDriver },
     FieldAssertion("graphicsDriverConfig") { it.graphicsDriverConfig },
     FieldAssertion("dxwrapper") { it.dxwrapper },
     FieldAssertion("dxwrapperConfig") { it.dxwrapperConfig },
-    FieldAssertion("box64Version") { it.box64Version },
-    FieldAssertion("box64Preset") { it.box64Preset },
     FieldAssertion("sharpnessEffect") { it.sharpnessEffect },
     FieldAssertion("sharpnessLevel") { it.sharpnessLevel },
     FieldAssertion("sharpnessDenoise") { it.sharpnessDenoise },
@@ -217,7 +207,6 @@ private val COMMON_ASSERTIONS = listOf(
     FieldAssertion("csmt") { it.csmt },
     FieldAssertion("strictShaderMath") { it.strictShaderMath },
     FieldAssertion("useDRI3") { it.useDRI3 },
-    FieldAssertion("emulator") { it.emulator },
     FieldAssertion("sdlControllerAPI") { it.sdlControllerAPI },
     FieldAssertion("enableXInput") { it.enableXInput },
     FieldAssertion("enableDInput") { it.enableDInput },

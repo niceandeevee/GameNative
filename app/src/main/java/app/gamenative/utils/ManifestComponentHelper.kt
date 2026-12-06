@@ -31,8 +31,6 @@ object ManifestComponentHelper {
     data class InstalledContentLists(
         val dxvk: List<String>,
         val vkd3d: List<String>,
-        val box64: List<String>,
-        val wowBox64: List<String>,
         val fexcore: List<String>,
         val wine: List<String>,
         val proton: List<String>,
@@ -94,12 +92,6 @@ object ManifestComponentHelper {
                 vkd3d = profilesToDisplay(
                     mgr.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_VKD3D),
                 ),
-                box64 = profilesToDisplay(
-                    mgr.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_BOX64),
-                ),
-                wowBox64 = profilesToDisplay(
-                    mgr.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64),
-                ),
                 fexcore = profilesToDisplay(
                     mgr.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_FEXCORE),
                 ),
@@ -117,8 +109,6 @@ object ManifestComponentHelper {
             InstalledContentLists(
                 dxvk = emptyList(),
                 vkd3d = emptyList(),
-                box64 = emptyList(),
-                wowBox64 = emptyList(),
                 fexcore = emptyList(),
                 wine = emptyList(),
                 proton = emptyList(),

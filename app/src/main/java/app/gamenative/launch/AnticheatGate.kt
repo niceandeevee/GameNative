@@ -10,7 +10,6 @@ import app.gamenative.data.GameSource
 import app.gamenative.service.SteamService
 import app.gamenative.ui.component.dialog.AnticheatWarningDialog
 import app.gamenative.utils.IntentLaunchManager
-import app.gamenative.utils.launchdependencies.BionicSteamAssetsDependency
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.xenvironment.components.LinuxFexHybrid
@@ -84,7 +83,7 @@ object AnticheatGate {
         if (gameSource != GameSource.STEAM) return false
         if (!container.containerVariant.equals(Container.BIONIC, ignoreCase = true)) return false
         if (!container.wineVersion.contains("arm64ec", ignoreCase = true)) return false
-        if (!LinuxFexHybrid.isSupportedProton(BionicSteamAssetsDependency.wineInstallDir(context, container))) return false
+        if (!LinuxFexHybrid.isSupportedProton(app.gamenative.utils.WineInstall.dir(context, container))) return false
         return SteamService.isLoggedIn ||
             LinuxFexHybrid.AC_RUNTIME_APP_IDS.all { LinuxFexHybrid.isAcRuntimeComplete(LinuxFexHybrid.acRuntimeDir(context.filesDir, it)) }
     }

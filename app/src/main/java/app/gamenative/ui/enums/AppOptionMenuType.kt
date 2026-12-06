@@ -34,7 +34,6 @@ enum class AppOptionMenuType(@StringRes val title: Int) {
     ExportFiles(R.string.option_export_files),
     ManageMods(R.string.option_manage_mods),
     ChangeBranch(R.string.change_branch),
-    ChangePreferredCopy(R.string.change_preferred_copy),
     AddToFavorites(R.string.option_add_to_favorites),
     RemoveFromFavorites(R.string.option_remove_from_favorites),
 }

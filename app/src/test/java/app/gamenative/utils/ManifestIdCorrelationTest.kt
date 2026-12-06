@@ -23,6 +23,8 @@ class ManifestIdCorrelationTest {
         val items = manifest.items.filterKeys { it != ManifestContentTypes.PROTON }
 
         for ((typeKey, entries) in items) {
+            // The online manifest still lists Box64/WoWBox64, which this FEX-only build does not use.
+            if (typeKey.lowercase() in setOf("box64", "wowbox64")) continue
             println("Checking manifest type=$typeKey entries=${entries.size}")
             for (entry in entries) {
                 if (typeKey == ManifestContentTypes.DRIVER) {
@@ -162,8 +164,6 @@ class ManifestIdCorrelationTest {
         return when (key.lowercase()) {
             ManifestContentTypes.DXVK -> ContentProfile.ContentType.CONTENT_TYPE_DXVK
             ManifestContentTypes.VKD3D -> ContentProfile.ContentType.CONTENT_TYPE_VKD3D
-            ManifestContentTypes.BOX64 -> ContentProfile.ContentType.CONTENT_TYPE_BOX64
-            ManifestContentTypes.WOWBOX64 -> ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64
             ManifestContentTypes.FEXCORE -> ContentProfile.ContentType.CONTENT_TYPE_FEXCORE
             ManifestContentTypes.WINE -> ContentProfile.ContentType.CONTENT_TYPE_WINE
             else -> throw IllegalArgumentException("Unsupported manifest type: $key")

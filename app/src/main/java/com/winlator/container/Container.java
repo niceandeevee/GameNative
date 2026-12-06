@@ -3,7 +3,6 @@ package com.winlator.container;
 import android.os.Environment;
 import android.util.Log;
 
-import com.winlator.box86_64.Box86_64Preset;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.FileUtils;
 import com.winlator.core.KeyValueSet;
@@ -45,14 +44,13 @@ public class Container {
     public static final String DEFAULT_GRAPHICS_DRIVER = DefaultVersion.DEFAULT_GRAPHICS_DRIVER;
     public static final String DEFAULT_AUDIO_DRIVER = "pulseaudio";
     public static final String AUDIO_DRIVER_GNAUDIO = "gnaudio";
-    public static final String DEFAULT_EMULATOR = "FEXCore";
     public static final String DEFAULT_DXWRAPPER = "dxvk";
     public static final String DEFAULT_DISPLAY_RENDERER = "vulkan";
     public static final String DISPLAY_SERVER_X11 = "x11";
     public static final String DISPLAY_SERVER_GAMESCOPE = "gamescope";
     public static final String DEFAULT_DDRAWRAPPER = "none";
     public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,maxDeviceMemory=0,async=" + DefaultVersion.ASYNC + ",asyncCache=" + DefaultVersion.ASYNC_CACHE + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",gpuName=NVIDIA GeForce GTX 480" + ",videoMemorySize=2048" + ",strict_shader_math=1" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";;
-    public static final String DEFAULT_GRAPHICSDRIVERCONFIG = "vulkanVersion=1.3" + ",version=" + DefaultVersion.WRAPPER + ",blacklistedExtensions=" + ",maxDeviceMemory=0" + ",presentMode=mailbox" + ",syncFrame=0" + ",disablePresentWait=0" + ",resourceType=auto" + ",bcnEmulation=auto" + ",bcnEmulationType=compute" + ",bcnEmulationCache=0" + ",gpuName=Device";
+    public static final String DEFAULT_GRAPHICSDRIVERCONFIG = "vulkanVersion=1.3" + ",version=" + DefaultVersion.WRAPPER + ",blacklistedExtensions=" + ",maxDeviceMemory=0" + ",presentMode=mailbox" + ",syncFrame=0" + ",disablePresentWait=0" + ",resourceType=auto" + ",bcnEmulation=auto" + ",bcnEmulationType=compute" + ",bcnEmulationCache=1" + ",gpuName=Device";
     public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=1,directinput8=0,directinput=0,directmusic=0,directshow=0,directplay=0,vcrun2010=1,wmdecoder=1,opengl=0";
     /**
      * Wincomponents outside DEFAULT_WINCOMPONENTS that redist detection adds to a container: the
@@ -82,10 +80,6 @@ public class Container {
     public static final String SUSPEND_POLICY_NEVER = "never";
     public static final String SUSPEND_POLICY_MANUAL = "manual";
 
-    public static final String STEAM_TYPE_NORMAL = "normal";
-    public static final String STEAM_TYPE_LIGHT = "light";
-    public static final String STEAM_TYPE_ULTRALIGHT = "ultralight";
-    public static final String STEAM_TYPE_HEADLESS = "headless";
     public static final String BIONIC = "bionic";
     public static final byte MAX_DRIVE_LETTERS = 8;
     public final String id;
@@ -107,10 +101,9 @@ public class Container {
     /** Exposes the Android microphone to Wine/Proton as a capture device. Opt-in, off by default. */
     private boolean micEnabled = false;
     private String drives = DEFAULT_DRIVES;
-    private String wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
+    private String wineVersion = DEFAULT_WINE_VERSION;
     private boolean showFPS;
     private boolean launchRealSteam;
-    private boolean launchBionicSteam;
     private static final String ANTICHEAT_ACCEPTED_EXTRA = "anticheatAccepted";
     private boolean enableAnticheat;
     private boolean anticheatUserSet;
@@ -121,11 +114,8 @@ public class Container {
     private String cpuList;
     private String cpuListWoW64;
     private String desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME;
-    private String box64Version = DefaultVersion.BOX64;
-    private String box64Preset = Box86_64Preset.PERFORMANCE;
     private String fexcoreVersion = DefaultVersion.FEXCORE;
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
-    private String emulator = DEFAULT_EMULATOR;
     private File rootDir;
     private String installPath = "";
     private JSONObject extraData;
@@ -170,9 +160,6 @@ public class Container {
     private boolean useDRI3 = true;
     // Enable HDR output when a Gamescope session renders the display
     private boolean hdrEnabled = false;
-    // Steam client flavour: headless (steamhost, no client UI) or the Valve GUI client under
-    // one of the Box64 RC configs (normal, light, ultralight)
-    private String steamType = DefaultVersion.STEAM_TYPE;
 
     private boolean gstreamerWorkaround = false;
 
@@ -204,28 +191,6 @@ public class Container {
 
     public void setGraphicsDriverVersion(String graphicsDriverVersion) {
         this.graphicsDriverVersion = graphicsDriverVersion;
-    }
-
-    public String getSteamType() {
-        return steamType;
-    }
-
-    public void setSteamType(String steamType) {
-        String normalized = (steamType == null) ? "" : steamType.toLowerCase();
-        switch (normalized) {
-            case STEAM_TYPE_LIGHT:
-                this.steamType = STEAM_TYPE_LIGHT;
-                break;
-            case STEAM_TYPE_ULTRALIGHT:
-                this.steamType = STEAM_TYPE_ULTRALIGHT;
-                break;
-            case STEAM_TYPE_HEADLESS:
-                this.steamType = STEAM_TYPE_HEADLESS;
-                break;
-            default:
-                this.steamType = STEAM_TYPE_NORMAL;
-                break;
-        }
     }
 
     public String getExecArgs() {
@@ -423,24 +388,6 @@ public class Container {
         this.launchRealSteam = launchRealSteam;
     }
 
-    /** Real Steam through the headless steamhost rather than the Valve GUI client. */
-    public boolean isLaunchHeadlessSteam() {
-        return isLaunchRealSteam() && STEAM_TYPE_HEADLESS.equals(steamType);
-    }
-
-    public boolean isLaunchBionicSteam() {
-        return launchBionicSteam && !isAnticheatEnabled();
-    }
-
-    /** The stored setting, without the x86-64 mode's launch-time choice. */
-    public boolean isLaunchBionicSteamSetting() {
-        return launchBionicSteam;
-    }
-
-    public void setLaunchBionicSteam(boolean launchBionicSteam) {
-        this.launchBionicSteam = launchBionicSteam;
-    }
-
     /**
      * The game directory's 64-bit executables run as x86-64 Wine processes; see LinuxFexHybrid.
      * The switch has no effect until the user accepts the launch warning for this game.
@@ -562,26 +509,6 @@ public class Container {
 
     public void setCPUListWoW64(String cpuListWoW64) {
         this.cpuListWoW64 = cpuListWoW64 != null && !cpuListWoW64.isEmpty() ? cpuListWoW64 : null;
-    }
-
-    public String getBox64Version() { return box64Version; }
-
-    public void setBox64Version(String box64Version) { this.box64Version = box64Version; }
-
-    public void setEmulator(String emulator) {
-        this.emulator = emulator;
-    }
-
-    public String getEmulator() {
-        return this.emulator;
-    }
-
-    public String getBox64Preset() {
-        return box64Preset;
-    }
-
-    public void setBox64Preset(String box64Preset) {
-        this.box64Preset = box64Preset;
     }
 
     public String getFEXCoreVersion() { return this.fexcoreVersion; }
@@ -835,7 +762,6 @@ public class Container {
             data.put("drives", drives);
             data.put("showFPS", showFPS);
             data.put("launchRealSteam", launchRealSteam);
-            data.put("launchBionicSteam", launchBionicSteam);
             data.put("enableAnticheat", enableAnticheat);
             data.put("anticheatUserSet", anticheatUserSet);
             data.put("allowSteamUpdates", allowSteamUpdates);
@@ -843,8 +769,6 @@ public class Container {
             data.put("dinputMapperType", dinputMapperType);
             data.put("wow64Mode", wow64Mode);
             data.put("startupSelection", startupSelection);
-            data.put("box64Version", box64Version);
-            data.put("box64Preset", box64Preset);
             data.put("fexcorePreset", fexcorePreset);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
@@ -880,11 +804,9 @@ public class Container {
             data.put("useDRI3", useDRI3);
             data.put("hdrEnabled", hdrEnabled);
             data.put("installPath", installPath);
-            data.put("steamType", steamType);
             data.put("language", language);
             data.put("containerVariant", containerVariant);
             if (!getBasePrefix().isEmpty()) data.put("basePrefix", basePrefix);
-            data.put("emulator", emulator);
             data.put("fexcoreVersion", fexcoreVersion);
 
             // Force DLC setting
@@ -910,7 +832,7 @@ public class Container {
             data.put("portraitMode", portraitMode);
             data.put("portraitBelowCutout", portraitBelowCutout);
 
-            if (!WineInfo.isMainWineVersion(wineVersion)) data.put("wineVersion", wineVersion);
+            data.put("wineVersion", wineVersion);
             return FileUtils.writeString(getConfigFile(), data.toString());
         }
         catch (JSONException e) {
@@ -920,7 +842,7 @@ public class Container {
     }
 
     public void loadData(JSONObject data) throws JSONException {
-        wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
+        wineVersion = DEFAULT_WINE_VERSION;
         dxwrapperConfig = "";
         checkObsoleteOrMissingProperties(data);
 
@@ -981,9 +903,6 @@ public class Container {
                 case "launchRealSteam" :
                     setLaunchRealSteam(data.getBoolean(key));
                     break;
-                case "launchBionicSteam" :
-                    setLaunchBionicSteam(data.getBoolean(key));
-                    break;
                 case "enableAnticheat" :
                     setEnableAnticheat(data.getBoolean(key));
                     break;
@@ -992,9 +911,6 @@ public class Container {
                     break;
                 case "allowSteamUpdates" :
                     setAllowSteamUpdates(data.getBoolean(key));
-                    break;
-                case "steamType" :
-                    setSteamType(data.getString(key));
                     break;
                 case "language" :
                     setLanguage(data.getString(key));
@@ -1034,15 +950,6 @@ public class Container {
                 }
                 case "wineVersion" :
                     setWineVersion(data.getString(key));
-                    break;
-                case "emulator" :
-                    setEmulator(data.getString(key));
-                    break;
-                case "box64Version":
-                    setBox64Version(data.getString(key));
-                    break;
-                case "box64Preset" :
-                    setBox64Preset(data.getString(key));
                     break;
                 case "fexcorePreset":
                     setFEXCorePreset(data.getString(key));
@@ -1170,6 +1077,15 @@ public class Container {
                 data.put("displayRendererMode", legacy ? "gl" : DEFAULT_DISPLAY_RENDERER);
             }
             data.remove("useLegacyRenderer");
+
+            // The real Steam client runs only headless (steamhost) now: the Valve GUI client
+            // modes and the bionic Steam client are gone, and containers that used them launch
+            // the headless client instead.
+            if (data.optBoolean("launchBionicSteam", false)) {
+                data.put("launchRealSteam", true);
+            }
+            data.remove("launchBionicSteam");
+            data.remove("steamType");
 
             // displayServer: introduced with the Gamescope display path; older
             // containers default to the winlator X11 server.

@@ -117,11 +117,22 @@ object LsfgVkManager {
         PluviaApp.nativeLibraryDir()?.let { File(it, LIB_FILENAME).isFile } ?: true
     }
 
+    /**
+     * Frame generation is always on in this build: the container switch is ignored and the
+     * Quick Menu multiplier (Off, 2x-4x) is the only control. Nothing runs without Lossless.dll.
+     */
+    const val FORCE_ENABLED = true
+
+    @Suppress("UNUSED_PARAMETER")
+    @JvmStatic
+    fun switchOn(container: Container): Boolean =
+        FORCE_ENABLED || parseBool(container.getExtra(EXTRA_ARMED, "false"))
+
     /** Whether LSFG is armed (enabled + Lossless.dll available in Steam dir) for this container. The DLL is copied into the container at launch time by ensureRuntimeInstalled(). */
     @JvmStatic
     fun isArmed(container: Container): Boolean =
         isSupported(container) &&
-            parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
+            switchOn(container) &&
             isDllAvailable()
 
     fun layerDir(context: Context, version: String): File = File(File(context.filesDir, LAYERS_DIR), version)
@@ -518,7 +529,7 @@ object LsfgVkManager {
                 Timber.tag(TAG).e(t, "Failed to copy Lossless.dll into container")
                 success = false
             }
-        } else if (parseBool(container.getExtra(EXTRA_ARMED, "false"))) {
+        } else if (switchOn(container)) {
             Timber.tag(TAG).w("LSFG enabled but Lossless.dll not found in Steam dir")
             success = false
         }
@@ -539,7 +550,7 @@ object LsfgVkManager {
         return try {
             val dllPath = containerDllPath(container)
             val savedMultiplier = multiplier(container)
-            val frameGenActive = parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
+            val frameGenActive = switchOn(container) &&
                 dllPath != null && savedMultiplier >= 2 && !isNativeBackend(container)
             val configFile = File(container.rootDir, CONFIG_RELATIVE_PATH)
             val configText = buildConfigToml(
@@ -579,13 +590,22 @@ object LsfgVkManager {
         }
 
         val dllPath = containerDllPath(container)
-        val armed = parseBool(container.getExtra(EXTRA_ARMED, "false")) && dllPath != null
+        val armed = switchOn(container) && dllPath != null
+
+        // The native backend runs in the host renderer and the DRM backend in the presenter, so the
+        // layer would only pass frames through: keep it out of the game unless it does the work.
+        // (The legacy layer stays loaded at 1x: it re-reads conf.toml, so the Quick Menu can turn it on.)
+        if (armed && backend(container) != BACKEND_LEGACY) {
+            disableLayer(container)
+            Timber.tag(TAG).i("LSFG layer not loaded: the %s backend does the work", backend(container))
+            return false
+        }
 
         if (!armed) {
             // Remove the manifest so the Vulkan loader can't find the layer
             disableLayer(container)
             Timber.tag(TAG).i("LSFG disabled (enabled=%s, dll=%s)",
-                container.getExtra(EXTRA_ARMED, "false"), dllPath ?: "null")
+                switchOn(container), dllPath ?: "null")
             return false
         }
 

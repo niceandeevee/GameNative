@@ -39,8 +39,6 @@ public class ContentsManager {
             "${syswow64}/d3d10_1.dll", "${syswow64}/d3d10core.dll", "${syswow64}/d3d11.dll", "${syswow64}/dxgi.dll"};
     public static final String[] VKD3D_TRUST_FILES = {"${system32}/d3d12core.dll", "${system32}/d3d12.dll",
             "${syswow64}/d3d12core.dll", "${syswow64}/d3d12.dll"};
-    public static final String[] BOX64_TRUST_FILES = {"${localbin}/box64", "${bindir}/box64"};
-    public static final String[] WOWBOX64_TRUST_FILES = {"${system32}/wowbox64.dll"};
     public static final String[] FEXCORE_TRUST_FILES = {"${system32}/libwow64fex.dll", "${system32}/libarm64ecfex.dll"};
     private Map<String, String> dirTemplateMap;
     private Map<ContentProfile.ContentType, List<String>> trustedFilesMap;
@@ -62,8 +60,7 @@ public class ContentsManager {
         CONTENT_TURNIP_DIR_NAME("turnip"),
         CONTENT_VIRGL_DIR_NAME("virgl"),
         CONTENT_DXVK_DIR_NAME("dxvk"),
-        CONTENT_VKD3D_DIR_NAME("vkd3d"),
-        CONTENT_BOX64_DIR_NAME("box64");
+        CONTENT_VKD3D_DIR_NAME("vkd3d");
 
         private String name;
 
@@ -289,6 +286,11 @@ public class ContentsManager {
             }
 
             profile.type = ContentProfile.ContentType.getTypeByName(typeName);
+            // Types this build no longer supports (Box64, WoWBox64) are not profiles it can use.
+            if (profile.type == null) {
+                Log.w("ContentsManager", "Unsupported content type: " + typeName);
+                return null;
+            }
 
             // For Wine/Proton, ensure type is included in version name
             if ((typeName.equals(ContentProfile.ContentType.CONTENT_TYPE_WINE.toString())
@@ -538,8 +540,6 @@ public class ContentsManager {
                     case CONTENT_TYPE_WRAPPER -> WRAPPER_TRUST_FILES;
                     case CONTENT_TYPE_DXVK -> DXVK_TRUST_FILES;
                     case CONTENT_TYPE_VKD3D -> VKD3D_TRUST_FILES;
-                    case CONTENT_TYPE_BOX64 -> BOX64_TRUST_FILES;
-                    case CONTENT_TYPE_WOWBOX64 -> WOWBOX64_TRUST_FILES;
                     case CONTENT_TYPE_FEXCORE -> FEXCORE_TRUST_FILES;
                     default -> new String[0];
                 };
@@ -688,10 +688,6 @@ public class ContentsManager {
 
                 FileUtils.copyIfChanged(sourceFile, targetFile);
 
-                if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_BOX64) {
-                    Log.d("ContentsManager", "found box64 profile type - running chmod on " + targetFile);
-                    FileUtils.chmod(targetFile, 0755);
-                }
             }
         } else {
             Log.d("ContentsManager", "else condition - doing nothing");

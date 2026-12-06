@@ -69,6 +69,7 @@ import app.gamenative.ui.components.requestPermissionsForPath
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.EmulatorVersionMigration
 import app.gamenative.utils.ManifestComponentHelper
 import app.gamenative.utils.ManifestContentTypes
 import app.gamenative.utils.ManifestData
@@ -79,8 +80,6 @@ import app.gamenative.service.download.SteamDownloadMode
 import app.gamenative.utils.ManifestComponentHelper.VersionOptionList
 import app.gamenative.utils.PaddingUtils
 import com.winlator.contents.ContentProfile
-import com.winlator.box86_64.Box86_64Preset
-import com.winlator.box86_64.Box86_64PresetManager
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
 import com.winlator.core.KeyValueSet
@@ -89,7 +88,6 @@ import com.winlator.core.envvars.EnvVars
 import com.winlator.core.DefaultVersion
 import com.winlator.core.GPUHelper
 import com.winlator.core.WineInfo
-import com.winlator.core.WineInfo.MAIN_WINE_VERSION
 import com.winlator.core.WineThemeManager
 import com.winlator.fexcore.FEXCorePreset
 import com.winlator.fexcore.FEXCorePresetManager
@@ -149,9 +147,6 @@ private data class ContainerConfigDialogStaticData(
     val videoMemSizes: List<String>,
     val mouseWarps: List<String>,
     val winCompOpts: List<String>,
-    val wowBox64VersionsBase: List<String>,
-    val box64BionicVersionsBase: List<String>,
-    val box64Presets: List<Box86_64Preset>,
     val fexcoreVersionsBase: List<String>,
     val fexcorePresets: List<FEXCorePreset>,
     val fexcoreTSOPresets: List<String>,
@@ -165,7 +160,6 @@ private data class ContainerConfigDialogStaticData(
     val adrenoVersions: List<String>,
     val sd8EliteVersions: List<String>,
     val bionicWineEntriesBase: List<String>,
-    val emulatorEntries: List<String>,
     val bionicGraphicsDrivers: List<String>,
     val baseWrapperVersions: List<String>,
     val languages: List<String>,
@@ -197,9 +191,6 @@ private fun rememberContainerConfigDialogStaticData(): ContainerConfigDialogStat
         videoMemSizes = stringArrayResource(R.array.video_memory_size_entries).toList(),
         mouseWarps = stringArrayResource(R.array.mouse_warp_override_entries).toList(),
         winCompOpts = stringArrayResource(R.array.win_component_entries).toList(),
-        wowBox64VersionsBase = stringArrayResource(R.array.wowbox64_version_entries).toList(),
-        box64BionicVersionsBase = stringArrayResource(R.array.box64_bionic_version_entries).toList(),
-        box64Presets = Box86_64PresetManager.getPresets("box64", context),
         fexcoreVersionsBase = stringArrayResource(R.array.fexcore_version_entries).toList(),
         fexcorePresets = FEXCorePresetManager.getPresets(context),
         fexcoreTSOPresets = stringArrayResource(R.array.fexcore_preset_entries).toList(),
@@ -213,7 +204,6 @@ private fun rememberContainerConfigDialogStaticData(): ContainerConfigDialogStat
         adrenoVersions = stringArrayResource(R.array.adreno_version_entries).toList(),
         sd8EliteVersions = stringArrayResource(R.array.sd8elite_version_entries).toList(),
         bionicWineEntriesBase = stringArrayResource(R.array.bionic_wine_entries).toList(),
-        emulatorEntries = stringArrayResource(R.array.emulator_entries).toList(),
         bionicGraphicsDrivers = stringArrayResource(R.array.bionic_graphics_driver_entries).toList(),
         baseWrapperVersions = ManifestComponentHelper.bundledGraphicsDriverBase(
             stringArrayResource(R.array.wrapper_graphics_driver_version_entries).toList(),
@@ -277,9 +267,6 @@ fun ContainerConfigDialog(
         val videoMemSizes = staticData.videoMemSizes
         val mouseWarps = staticData.mouseWarps
         val winCompOpts = staticData.winCompOpts
-        val wowBox64VersionsBase = staticData.wowBox64VersionsBase
-        val box64BionicVersionsBase = staticData.box64BionicVersionsBase
-        val box64Presets = staticData.box64Presets
         val fexcoreVersionsBase = staticData.fexcoreVersionsBase
         val fexcorePresets = staticData.fexcorePresets
         val fexcoreTSOPresets = staticData.fexcoreTSOPresets
@@ -295,7 +282,6 @@ fun ContainerConfigDialog(
         val bionicWineEntriesBase = staticData.bionicWineEntriesBase
         val bionicWineEntriesRef = remember { mutableStateOf(bionicWineEntriesBase) }
         var bionicWineEntries by bionicWineEntriesRef
-        val emulatorEntries = staticData.emulatorEntries
         val bionicGraphicsDrivers = staticData.bionicGraphicsDrivers
         val baseWrapperVersions = staticData.baseWrapperVersions
         val wrapperVersionsRef = remember { mutableStateOf(baseWrapperVersions) }
@@ -335,8 +321,6 @@ fun ContainerConfigDialog(
 
         val manifestDxvk = manifestData.items[ManifestContentTypes.DXVK].orEmpty()
         val manifestVkd3d = manifestData.items[ManifestContentTypes.VKD3D].orEmpty()
-        val manifestBox64 = manifestData.items[ManifestContentTypes.BOX64].orEmpty()
-        val manifestWowBox64 = manifestData.items[ManifestContentTypes.WOWBOX64].orEmpty()
         val manifestFexcore = manifestData.items[ManifestContentTypes.FEXCORE].orEmpty()
         val manifestDrivers = manifestData.items[ManifestContentTypes.DRIVER].orEmpty()
         val manifestWine = manifestData.items[ManifestContentTypes.WINE].orEmpty()
@@ -344,8 +328,6 @@ fun ContainerConfigDialog(
 
         val installedDxvk = installedLists?.dxvk.orEmpty()
         val installedVkd3d = installedLists?.vkd3d.orEmpty()
-        val installedBox64 = installedLists?.box64.orEmpty()
-        val installedWowBox64 = installedLists?.wowBox64.orEmpty()
         val installedFexcore = installedLists?.fexcore.orEmpty()
         val installedWine = installedLists?.wine.orEmpty()
         val installedProton = installedLists?.proton.orEmpty()
@@ -362,12 +344,6 @@ fun ContainerConfigDialog(
         val vkd3dOptions = remember(vkd3dVersionsBase, installedVkd3d, manifestVkd3d) {
             ManifestComponentHelper.buildVersionOptionList(vkd3dVersionsBase, installedVkd3d, manifestVkd3d)
         }
-        val box64BionicOptions = remember(box64BionicVersionsBase, installedBox64, manifestBox64) {
-            ManifestComponentHelper.buildVersionOptionList(box64BionicVersionsBase, installedBox64, manifestBox64)
-        }
-        val wowBox64Options = remember(wowBox64VersionsBase, installedWowBox64, manifestWowBox64) {
-            ManifestComponentHelper.buildVersionOptionList(wowBox64VersionsBase, installedWowBox64, manifestWowBox64)
-        }
         val fexcoreOptions = remember(fexcoreVersionsBase, installedFexcore, manifestFexcore) {
             ManifestComponentHelper.buildVersionOptionList(fexcoreVersionsBase, installedFexcore, manifestFexcore)
         }
@@ -375,12 +351,19 @@ fun ContainerConfigDialog(
             ManifestComponentHelper.buildVersionOptionList(baseWrapperVersions, installedWrapperDrivers, manifestDrivers)
         }
 
+        // FEX runs only under arm64ec Wine, so x86_64 builds (which needed Box64) are not offered.
         val bionicWineManifest = remember(manifestWine, manifestProton) {
-            ManifestComponentHelper.filterManifestByVariant(manifestWine, "bionic") +
-                ManifestComponentHelper.filterManifestByVariant(manifestProton, "bionic")
+            (
+                ManifestComponentHelper.filterManifestByVariant(manifestWine, "bionic") +
+                    ManifestComponentHelper.filterManifestByVariant(manifestProton, "bionic")
+                ).filter { EmulatorVersionMigration.isSupportedWine(it.id) }
         }
         val bionicWineOptions = remember(bionicWineEntriesBase, installedWine, installedProton, bionicWineManifest) {
-            ManifestComponentHelper.buildVersionOptionList(bionicWineEntriesBase, installedWine + installedProton, bionicWineManifest)
+            ManifestComponentHelper.buildVersionOptionList(
+                bionicWineEntriesBase,
+                (installedWine + installedProton).filter(EmulatorVersionMigration::isSupportedWine),
+                bionicWineManifest,
+            )
         }
 
         val dxvkManifestById = remember(manifestDxvk) {
@@ -388,12 +371,6 @@ fun ContainerConfigDialog(
         }
         val vkd3dManifestById = remember(manifestVkd3d) {
             manifestVkd3d.associateBy { it.id }
-        }
-        val box64ManifestById = remember(manifestBox64) {
-            manifestBox64.associateBy { it.id }
-        }
-        val wowBox64ManifestById = remember(manifestWowBox64) {
-            manifestWowBox64.associateBy { it.id }
         }
         val fexcoreManifestById = remember(manifestFexcore) {
             manifestFexcore.associateBy { it.id }
@@ -412,7 +389,8 @@ fun ContainerConfigDialog(
             val installed = availabilityUpdated.installed
 
             wrapperVersions = (baseWrapperVersions + availabilityUpdated.installedDrivers).distinct()
-            bionicWineEntries = (bionicWineEntriesBase + installed.proton + installed.wine).distinct()
+            bionicWineEntries = (bionicWineEntriesBase + installed.proton + installed.wine)
+                .filter(EmulatorVersionMigration::isSupportedWine).distinct()
         }
 
         LaunchedEffect(Unit) {
@@ -558,35 +536,6 @@ fun ContainerConfigDialog(
             }
         }
 
-        // Emulator selections (shown for bionic variant): 64-bit and 32-bit
-        val emulator64IndexRef = rememberSaveable {
-            val idx = when {
-                config.wineVersion.contains("x86_64", true) -> 1
-                config.wineVersion.contains("arm64ec", true) -> 0
-                else -> 0
-            }
-            mutableIntStateOf(idx)
-        }
-        var emulator64Index by emulator64IndexRef
-        val emulator32IndexRef = rememberSaveable {
-            val current = config.emulator.ifEmpty { Container.DEFAULT_EMULATOR }
-            val idx = emulatorEntries.indexOfFirst { it.equals(current, true) }.coerceAtLeast(0)
-            mutableIntStateOf(idx)
-        }
-        var emulator32Index by emulator32IndexRef
-
-        // Keep emulator defaults in sync when wineVersion changes
-        LaunchedEffect(config.wineVersion) {
-            if (config.wineVersion.contains("x86_64", true)) {
-                emulator64Index = 1 // Box64
-                emulator32Index = 1 // Box64
-                // lock both later via enabled flags
-            } else if (config.wineVersion.contains("arm64ec", true)) {
-                emulator64Index = 0 // FEXCore
-                if (emulator32Index !in 0..1) emulator32Index = 0
-                // Leave 32-bit editable between FEXCore(0) and Box64(1)
-            }
-        }
         // Max Device Memory (MB) for Vortek/Adreno
         val maxDeviceMemoryIndexRef = rememberSaveable { mutableIntStateOf(4) } // default 4096
         var maxDeviceMemoryIndex by maxDeviceMemoryIndexRef
@@ -664,7 +613,7 @@ fun ContainerConfigDialog(
             val defaultBcnTypeIdx = bcnEmulationTypeEntries.indexOfFirst { it.equals(bcnType, true) }.takeIf { it >= 0 } ?: 0
             bcnEmulationTypeIndex = defaultBcnTypeIdx
 
-            bcnEmulationCacheEnabled = cfg.get("bcnEmulationCache", "0") == "1"
+            bcnEmulationCacheEnabled = cfg.get("bcnEmulationCache", "1") == "1"
             disablePresentWaitChecked = cfg.get("disablePresentWait", "0") == "1"
 
             val syncRaw = cfg.get("syncFrame").ifEmpty { cfg.get("frameSync", "0") }
@@ -731,16 +680,6 @@ fun ContainerConfigDialog(
                 "adreno" -> adrenoVersions
                 "sd-8-elite" -> sd8EliteVersions
                 else -> zinkVersions
-            }
-        }
-
-        fun getVersionsForBox64(): VersionOptionList {
-            return if (config.wineVersion.contains("x86_64", true)) {
-                box64BionicOptions
-            } else if (config.wineVersion.contains("arm64ec", true)) {
-                wowBox64Options
-            } else {
-                box64BionicOptions
             }
         }
 
@@ -1010,8 +949,6 @@ fun ContainerConfigDialog(
             sharpnessDenoise = sharpnessDenoiseRef,
             vibrationIntensity = vibrationIntensityRef,
             adrenotoolsTurnipChecked = adrenotoolsTurnipCheckedRef,
-            emulator64Index = emulator64IndexRef,
-            emulator32Index = emulator32IndexRef,
             screenSizeIndex = screenSizeIndexRef,
             customScreenWidth = customScreenWidthRef,
             customScreenHeight = customScreenHeightRef,
@@ -1049,8 +986,6 @@ fun ContainerConfigDialog(
             videoMemSizes = videoMemSizes,
             mouseWarps = mouseWarps,
             winCompOpts = winCompOpts,
-            wowBox64VersionsBase = wowBox64VersionsBase,
-            box64BionicVersionsBase = box64BionicVersionsBase,
             fexcoreVersionsBase = fexcoreVersionsBase,
             fexcoreTSOPresets = fexcoreTSOPresets,
             fexcoreX87Presets = fexcoreX87Presets,
@@ -1063,26 +998,20 @@ fun ContainerConfigDialog(
             adrenoVersions = adrenoVersions,
             sd8EliteVersions = sd8EliteVersions,
             bionicWineEntriesBase = bionicWineEntriesBase,
-            emulatorEntries = emulatorEntries,
             bionicGraphicsDrivers = bionicGraphicsDriversMerged,
             baseWrapperVersions = baseWrapperVersions,
             languages = languages,
             dxvkOptions = dxvkOptions,
             vkd3dOptions = vkd3dOptions,
-            box64BionicOptions = box64BionicOptions,
-            wowBox64Options = wowBox64Options,
             fexcoreOptions = fexcoreOptions,
             wrapperOptions = wrapperOptions,
             bionicWineOptions = bionicWineOptions,
             dxvkManifestById = dxvkManifestById,
             vkd3dManifestById = vkd3dManifestById,
-            box64ManifestById = box64ManifestById,
-            wowBox64ManifestById = wowBox64ManifestById,
             fexcoreManifestById = fexcoreManifestById,
             wrapperManifestById = wrapperManifestById,
             bionicWineManifestById = bionicWineManifestById,
             gpuCards = gpuCards,
-            box64Presets = box64Presets,
             fexcorePresets = fexcorePresets,
             gpuExtensions = gpuExtensions,
             inspectionMode = inspectionMode,
@@ -1105,7 +1034,6 @@ fun ContainerConfigDialog(
                 folderPicker.launchPicker()
             },
             getVersionsForDriver = { getVersionsForDriver() },
-            getVersionsForBox64 = { getVersionsForBox64() },
             applyScreenSizeToConfig = applyScreenSizeToConfig,
             vkd3dForcedVersion = { vkd3dForcedVersion() },
             currentDxvkContext = { currentDxvkContext() },
@@ -1270,19 +1198,14 @@ private fun Preview_ContainerConfigDialog() {
             installPath = "",
             showFPS = false,
             launchRealSteam = false,
-            launchBionicSteam = false,
             allowSteamUpdates = false,
-            steamType = Container.STEAM_TYPE_HEADLESS,
             cpuList = "0,1,2,3",
             cpuListWoW64 = "0,1,2,3",
             wow64Mode = true,
             startupSelection = 1,
-            box64Version = DefaultVersion.BOX64,
-            box64Preset = Box86_64Preset.COMPATIBILITY,
             desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
             containerVariant = Container.BIONIC,
-            wineVersion = MAIN_WINE_VERSION.identifier(),
-            emulator = "FEXCore",
+            wineVersion = Container.DEFAULT_WINE_VERSION,
             fexcoreVersion = DefaultVersion.FEXCORE,
             fexcoreTSOMode = "Fast",
             fexcoreX87Mode = "Fast",

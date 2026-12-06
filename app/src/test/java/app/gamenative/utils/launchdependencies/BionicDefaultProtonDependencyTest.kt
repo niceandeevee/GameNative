@@ -54,7 +54,7 @@ class BionicDefaultProtonDependencyTest {
     }
 
     @Test
-    fun appliesTo_returnsTrue_whenBionicAndSupportedProtonVersion() {
+    fun appliesTo_onlyArm64ecProton9() {
         every { container.containerVariant } returns Container.BIONIC
         every { container.wineVersion } returns "proton-9.0-arm64ec"
 
@@ -64,7 +64,8 @@ class BionicDefaultProtonDependencyTest {
         val x64Result = BionicDefaultProtonDependency.appliesTo(container, GameSource.STEAM, 3)
 
         assertTrue(armResult)
-        assertTrue(x64Result)
+        // x86_64 Proton needed Box64, which this build does not have
+        assertFalse(x64Result)
     }
 
     @Test
@@ -91,7 +92,7 @@ class BionicDefaultProtonDependencyTest {
         val fallbackMessage = BionicDefaultProtonDependency.getLoadingMessage(context, container, GameSource.STEAM, 7)
 
         assertEquals("Downloading arm64ec Proton", armMessage)
-        assertEquals("Downloading x86_64 Proton", x64Message)
+        assertEquals("Extracting Proton", x64Message)
         assertEquals("Extracting Proton", fallbackMessage)
     }
 

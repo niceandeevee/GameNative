@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Face4
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -376,7 +375,7 @@ private fun CapsuleFallbackBackdrop(
 }
 
 /**
- * Status icons for grid view (installed, family share).
+ * Status icons for grid view (installed).
  */
 @Composable
 private fun GridStatusIcons(appInfo: LibraryItem) {
@@ -398,22 +397,6 @@ private fun GridStatusIcons(appInfo: LibraryItem) {
                     Icons.Filled.Check,
                     contentDescription = stringResource(R.string.library_installed),
                     tint = PluviaTheme.colors.statusInstalled,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
-        if (appInfo.isShared) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Face4,
-                    contentDescription = stringResource(R.string.library_family_shared),
-                    tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(12.dp),
                 )
             }

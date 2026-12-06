@@ -1140,16 +1140,6 @@ object PowerManager {
                             Timber.tag("PowerManager").i("Pinned services.exe (PID: $pid) to CPUs ${backgroundCores.joinToString()}")
                         }
                     }
-
-                // Pin libsteambootstrap.so to the background cores
-                driver.findRunningProcesses("libsteambootstrap.so")
-                    .firstOrNull { it.second.contains("libsteambootstrap.so") }?.let {
-                        val pid = it.first
-                        val success = driver.setCpuAffinityByCores(pid, backgroundCores)
-                        if (success) {
-                            Timber.tag("PowerManager").i("Pinned libsteambootstrap.so (PID: $pid) to CPUs ${backgroundCores.joinToString()}")
-                        }
-                    }
             } catch (e: Exception) {
                 Timber.tag("PowerManager").e(e, "Failed to pin Wine infrastructure")
             }

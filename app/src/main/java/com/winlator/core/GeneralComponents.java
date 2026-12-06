@@ -27,7 +27,6 @@ import org.json.JSONObject;
 public abstract class GeneralComponents {
 
     public enum Type {
-        BOX64,
         TURNIP,
         DXVK,
         VKD3D,
@@ -41,8 +40,6 @@ public abstract class GeneralComponents {
 
         public String title() {
             switch (this) {
-                case BOX64:
-                    return "Box64";
                 case TURNIP:
                     return "Turnip";
                 case DXVK:
@@ -62,8 +59,6 @@ public abstract class GeneralComponents {
 
         private String assetFolder() {
             switch (this) {
-                case BOX64:
-                    return "box64";
                 case TURNIP:
                     return "graphics_driver";
                 case DXVK:
@@ -116,16 +111,13 @@ public abstract class GeneralComponents {
         }
 
         private boolean isVersioned() {
-            return this == BOX64 || this == TURNIP || this == DXVK || this == VKD3D || this == WINED3D;
+            return this == TURNIP || this == DXVK || this == VKD3D || this == WINED3D;
         }
     }
 
     public static ArrayList<String> getBuiltinComponentNames(Type type) {
         String[] items = new String[0];
         switch (type) {
-            case BOX64:
-                items = new String[]{"0.3.4", "0.3.6"};
-                break;
             case TURNIP:
                 items = new String[]{"25.1.0"};
                 break;

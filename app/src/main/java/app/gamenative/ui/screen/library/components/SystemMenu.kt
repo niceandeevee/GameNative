@@ -530,59 +530,6 @@ fun SystemMenu(
                                 }
                             }
 
-                            // Dropdown indicator (only when online)
-                            if (!isOffline && SteamService.isLoggedIn) {
-                                Icon(
-                                    imageVector = if (showStatusPicker) {
-                                        Icons.Default.KeyboardArrowUp
-                                    } else {
-                                        Icons.Default.KeyboardArrowDown
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
-                        // Status picker dropdown
-                        androidx.compose.material3.DropdownMenu(
-                            expanded = showStatusPicker,
-                            onDismissRequest = { showStatusPicker = false },
-                            modifier = Modifier
-                                .width(280.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .padding(8.dp)
-                                    .focusGroup(),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.status),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                                listOf(
-                                    Triple(EPersonaState.Online, stringResource(R.string.status_online), PluviaTheme.colors.statusInstalled),
-                                    Triple(EPersonaState.Away, stringResource(R.string.status_away), PluviaTheme.colors.statusAway),
-                                    Triple(EPersonaState.Invisible, stringResource(R.string.status_invisible), PluviaTheme.colors.statusOffline),
-                                ).forEach { (state, label, color) ->
-                                    StatusOption(
-                                        text = label,
-                                        statusColor = color,
-                                        isSelected = selectedStatus == state,
-                                        onClick = {
-                                            selectedStatus = state
-                                            showStatusPicker = false
-                                            scope.launch {
-                                                SteamService.setPersonaState(state)
-                                            }
-                                        },
-                                    )
-                                }
-                            }
                         }
                     }
 

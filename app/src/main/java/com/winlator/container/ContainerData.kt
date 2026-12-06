@@ -4,7 +4,6 @@ import androidx.compose.runtime.saveable.mapSaver
 import app.gamenative.PluviaApp
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.neuralscale.NeuralscaleSettings
-import com.winlator.box86_64.Box86_64Preset
 import com.winlator.core.DefaultVersion
 import com.winlator.core.WineInfo
 import com.winlator.core.WineThemeManager
@@ -35,24 +34,18 @@ data class ContainerData(
     val installPath: String = "",
     val showFPS: Boolean = false,
     val launchRealSteam: Boolean = false,
-    val launchBionicSteam: Boolean = false,
     val enableAnticheat: Boolean = false,
     val anticheatUserSet: Boolean = false,
     val allowSteamUpdates: Boolean = false,
-    val steamType: String = Container.STEAM_TYPE_HEADLESS,
     val cpuList: String = Container.getFallbackCPUList(),
     val cpuListWoW64: String = Container.getFallbackCPUListWoW64(),
     val wow64Mode: Boolean = true,
     val startupSelection: Byte = Container.STARTUP_SELECTION_ESSENTIAL,
-    val box64Version: String = DefaultVersion.BOX64,
-    val box64Preset: String = Box86_64Preset.COMPATIBILITY,
     val desktopTheme: String = WineThemeManager.DEFAULT_DESKTOP_THEME,
     // container runtime variant (always bionic)
     val containerVariant: String = Container.DEFAULT_VARIANT,
     // wine version identifier (used for bionic variant), defaults to main wine
-    val wineVersion: String = WineInfo.MAIN_WINE_VERSION.identifier(),
-    // selected 32-bit emulator for WoW64 processes (FEXCore/Box64)
-    val emulator: String = Container.DEFAULT_EMULATOR,
+    val wineVersion: String = Container.DEFAULT_WINE_VERSION,
     // FEXCore version (used on arm64ec)
     val fexcoreVersion: String = DefaultVersion.FEXCORE,
     // FEXCore settings (arm64ec): TSOMode, X87Mode, MultiBlock
@@ -154,21 +147,16 @@ data class ContainerData(
                     "installPath" to state.installPath,
                     "showFPS" to state.showFPS,
                     "launchRealSteam" to state.launchRealSteam,
-                    "launchBionicSteam" to state.launchBionicSteam,
                     "enableAnticheat" to state.enableAnticheat,
                     "anticheatUserSet" to state.anticheatUserSet,
                     "allowSteamUpdates" to state.allowSteamUpdates,
-                    "steamType" to state.steamType,
                     "cpuList" to state.cpuList,
                     "cpuListWoW64" to state.cpuListWoW64,
                     "wow64Mode" to state.wow64Mode,
                     "startupSelection" to state.startupSelection,
-                    "box64Version" to state.box64Version,
-                    "box64Preset" to state.box64Preset,
                     "desktopTheme" to state.desktopTheme,
                     "containerVariant" to state.containerVariant,
                     "wineVersion" to state.wineVersion,
-                    "emulator" to state.emulator,
                     "fexcoreVersion" to state.fexcoreVersion,
                     "fexcoreTSOMode" to state.fexcoreTSOMode,
                     "fexcoreX87Mode" to state.fexcoreX87Mode,
@@ -240,21 +228,16 @@ data class ContainerData(
                     installPath = savedMap["installPath"] as String,
                     showFPS = savedMap["showFPS"] as Boolean,
                     launchRealSteam = savedMap["launchRealSteam"] as Boolean,
-                    launchBionicSteam = (savedMap["launchBionicSteam"] as? Boolean) ?: false,
                     enableAnticheat = (savedMap["enableAnticheat"] as? Boolean) ?: false,
                     anticheatUserSet = (savedMap["anticheatUserSet"] as? Boolean) ?: false,
                     allowSteamUpdates = savedMap["allowSteamUpdates"] as Boolean,
-                    steamType = (savedMap["steamType"] as? String) ?: Container.STEAM_TYPE_HEADLESS,
                     cpuList = savedMap["cpuList"] as String,
                     cpuListWoW64 = savedMap["cpuListWoW64"] as String,
                     wow64Mode = savedMap["wow64Mode"] as Boolean,
                     startupSelection = savedMap["startupSelection"] as Byte,
-                    box64Version = savedMap["box64Version"] as String,
-                    box64Preset = savedMap["box64Preset"] as String,
                     desktopTheme = savedMap["desktopTheme"] as String,
                     containerVariant = (savedMap["containerVariant"] as? String) ?: Container.DEFAULT_VARIANT,
-                    wineVersion = (savedMap["wineVersion"] as? String) ?: WineInfo.MAIN_WINE_VERSION.identifier(),
-                    emulator = (savedMap["emulator"] as? String) ?: Container.DEFAULT_EMULATOR,
+                    wineVersion = (savedMap["wineVersion"] as? String) ?: Container.DEFAULT_WINE_VERSION,
                     fexcoreVersion = (savedMap["fexcoreVersion"] as? String) ?: DefaultVersion.FEXCORE,
                     fexcoreTSOMode = (savedMap["fexcoreTSOMode"] as? String) ?: "Fast",
                     fexcoreX87Mode = (savedMap["fexcoreX87Mode"] as? String) ?: "Fast",

@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import app.gamenative.PrefManager
 import app.gamenative.R
-import com.winlator.box86_64.Box86_64PresetManager
 import com.winlator.container.Container
 import com.winlator.contents.ContentProfile
 import com.winlator.core.DefaultVersion
@@ -34,12 +33,18 @@ object BestConfigService {
         val missingComponents: List<String> = emptyList(),
     )
 
-    internal fun usesNativeBox64(wineVersion: String): Boolean =
-        !wineVersion.contains("arm64ec", ignoreCase = true)
-
-    internal fun usesWowBox64(wineVersion: String, emulator: String): Boolean =
-        wineVersion.contains("arm64ec", ignoreCase = true) &&
-            !emulator.equals("FEXCore", ignoreCase = true)
+    /**
+     * FEX-only build: a config's Box64 settings and emulator choice are dropped, and so is an
+     * x86_64 Wine (the container keeps its arm64ec Wine).
+     */
+    internal fun dropBox64Settings(json: JSONObject): JSONObject {
+        json.remove("box64Version")
+        json.remove("box64Preset")
+        json.remove("emulator")
+        val wine = json.optString("wineVersion", "")
+        if (wine.isNotEmpty() && !wine.contains("arm64ec", ignoreCase = true)) json.remove("wineVersion")
+        return json
+    }
 
     /**
      * Filters config JSON based on match type.
@@ -146,7 +151,7 @@ object BestConfigService {
     ): JSONObject {
         val effectiveMatchType = if (preserveConfigValues) "exact_gpu_match" else matchType
         val filteredConfig = filterConfigByMatchType(configJson, effectiveMatchType, storeMatch)
-        val filteredJson = JSONObject(filteredConfig.toString())
+        val filteredJson = dropBox64Settings(JSONObject(filteredConfig.toString()))
         return if (preserveConfigValues) {
             filteredJson
         } else {
@@ -163,8 +168,6 @@ object BestConfigService {
         // Get resource arrays (same as ContainerConfigDialog)
         val dxvkVersions = context.resources.getStringArray(R.array.dxvk_version_entries).toList()
         val vkd3dVersions = context.resources.getStringArray(R.array.vkd3d_version_entries).toList()
-        val box64BionicVersions = context.resources.getStringArray(R.array.box64_bionic_version_entries).toList()
-        val wowBox64Versions = context.resources.getStringArray(R.array.wowbox64_version_entries).toList()
         val fexcoreVersions = context.resources.getStringArray(R.array.fexcore_version_entries).toList()
         val bionicWineEntries = context.resources.getStringArray(R.array.bionic_wine_entries).toList()
         val installed = ManifestComponentHelper.loadInstalledContentLists(context)
@@ -174,27 +177,16 @@ object BestConfigService {
         val dxwrapper = filteredJson.optString("dxwrapper", "")
         val dxwrapperConfig = filteredJson.optString("dxwrapperConfig", "")
         val containerVariant = filteredJson.optString("containerVariant", "")
-        val box64Version = filteredJson.optString("box64Version", "")
         val wineVersion = filteredJson.optString("wineVersion", "")
-        val emulator = filteredJson.optString("emulator", "")
         val fexcoreVersion = filteredJson.optString("fexcoreVersion", "")
         val graphicsDriver = filteredJson.optString("graphicsDriver", "")
         val graphicsDriverConfig = filteredJson.optString("graphicsDriverConfig", "")
-        val box64Preset = filteredJson.optString("box64Preset", "")
         val manifestDxvk = ManifestComponentHelper.filterManifestByVariant(
             manifest.items[ManifestContentTypes.DXVK].orEmpty(),
             containerVariant,
         )
         val manifestVkd3d = ManifestComponentHelper.filterManifestByVariant(
             manifest.items[ManifestContentTypes.VKD3D].orEmpty(),
-            containerVariant,
-        )
-        val manifestBox64 = ManifestComponentHelper.filterManifestByVariant(
-            manifest.items[ManifestContentTypes.BOX64].orEmpty(),
-            containerVariant,
-        )
-        val manifestWowBox64 = ManifestComponentHelper.filterManifestByVariant(
-            manifest.items[ManifestContentTypes.WOWBOX64].orEmpty(),
             containerVariant,
         )
         val manifestFexcore = ManifestComponentHelper.filterManifestByVariant(
@@ -225,16 +217,6 @@ object BestConfigService {
             vkd3dVersions,
             installedContent.vkd3d,
             manifestVkd3d,
-        )
-        val availableBox64Bionic = ManifestComponentHelper.buildAvailableVersions(
-            box64BionicVersions,
-            installedContent.box64,
-            manifestBox64,
-        )
-        val availableWowBox64 = ManifestComponentHelper.buildAvailableVersions(
-            wowBox64Versions,
-            installedContent.wowBox64,
-            manifestWowBox64,
         )
         val availableFexcore = ManifestComponentHelper.buildAvailableVersions(
             fexcoreVersions,
@@ -274,22 +256,6 @@ object BestConfigService {
             }
         }
 
-        // Validate Box64 version
-        if (usesNativeBox64(wineVersion) && box64Version.isNotEmpty()) {
-            if (!ManifestComponentHelper.versionExists(box64Version, availableBox64Bionic)) {
-                Timber.tag("BestConfigService").w("Box64 version $box64Version not found")
-                missing.add("Box64 $box64Version")
-            }
-        }
-
-        // Validate WoWBox64 version (if wineVersion contains arm64ec)
-        if (usesWowBox64(wineVersion, emulator)) {
-            if (box64Version.isNotEmpty() && !ManifestComponentHelper.versionExists(box64Version, availableWowBox64)) {
-                Timber.tag("BestConfigService").w("WoWBox64 version $box64Version not found")
-                missing.add("WoWBox64 $box64Version")
-            }
-        }
-
         // Validate FEXCore version
         if (fexcoreVersion.isNotEmpty() && !ManifestComponentHelper.versionExists(fexcoreVersion, availableFexcore)) {
             Timber.tag("BestConfigService").w("FEXCore version $fexcoreVersion not found")
@@ -322,15 +288,6 @@ object BestConfigService {
                     parts[versionIdx] = "version=${entry.id}"
                     filteredJson.put("graphicsDriverConfig", parts.joinToString(sep))
                 }
-            }
-        }
-
-        // Validate Box64 preset
-        if (box64Preset.isNotEmpty()) {
-            val preset = Box86_64PresetManager.getPreset("box64", context, box64Preset)
-            if (preset == null) {
-                Timber.tag("BestConfigService").w("Box64 preset $box64Preset not found")
-                missing.add("Box64 preset $box64Preset")
             }
         }
 
@@ -369,9 +326,7 @@ object BestConfigService {
         val containerVariant = filteredJson.optString("containerVariant", "")
         val dxwrapper = filteredJson.optString("dxwrapper", "")
         val dxwrapperConfig = filteredJson.optString("dxwrapperConfig", "")
-        val box64Version = filteredJson.optString("box64Version", "")
         val wineVersion = filteredJson.optString("wineVersion", "")
-        val emulator = filteredJson.optString("emulator", "")
         val fexcoreVersion = filteredJson.optString("fexcoreVersion", "")
         val graphicsDriverConfig = filteredJson.optString("graphicsDriverConfig", "")
 
@@ -381,14 +336,6 @@ object BestConfigService {
         )
         val manifestVkd3d = ManifestComponentHelper.filterManifestByVariant(
             manifest.items[ManifestContentTypes.VKD3D].orEmpty(),
-            containerVariant,
-        )
-        val manifestBox64 = ManifestComponentHelper.filterManifestByVariant(
-            manifest.items[ManifestContentTypes.BOX64].orEmpty(),
-            containerVariant,
-        )
-        val manifestWowBox64 = ManifestComponentHelper.filterManifestByVariant(
-            manifest.items[ManifestContentTypes.WOWBOX64].orEmpty(),
             containerVariant,
         )
         val manifestFexcore = ManifestComponentHelper.filterManifestByVariant(
@@ -411,8 +358,6 @@ object BestConfigService {
         // Build locally available versions upfront (base + installed, NO manifest)
         val baseDxvk = context.resources.getStringArray(R.array.dxvk_version_entries).toList()
         val baseVkd3d = context.resources.getStringArray(R.array.vkd3d_version_entries).toList()
-        val baseBox64Bionic = context.resources.getStringArray(R.array.box64_bionic_version_entries).toList()
-        val baseWowBox64 = context.resources.getStringArray(R.array.wowbox64_version_entries).toList()
         val baseFexcore = context.resources.getStringArray(R.array.fexcore_version_entries).toList()
         val baseWineBionic = context.resources.getStringArray(R.array.bionic_wine_entries).toList()
         val baseDrivers = ManifestComponentHelper.bundledGraphicsDriverBase(
@@ -427,16 +372,6 @@ object BestConfigService {
         val locallyAvailableVkd3d = ManifestComponentHelper.buildAvailableVersions(
             base = baseVkd3d,
             installed = installedContent.vkd3d,
-            manifest = emptyList(),
-        )
-        val locallyAvailableBox64Bionic = ManifestComponentHelper.buildAvailableVersions(
-            base = baseBox64Bionic,
-            installed = installedContent.box64,
-            manifest = emptyList(),
-        )
-        val locallyAvailableWowBox64 = ManifestComponentHelper.buildAvailableVersions(
-            base = baseWowBox64,
-            installed = installedContent.wowBox64,
             manifest = emptyList(),
         )
         val locallyAvailableFexcore = ManifestComponentHelper.buildAvailableVersions(
@@ -482,24 +417,6 @@ object BestConfigService {
                 val entry = ManifestComponentHelper.findManifestEntryForVersion(version, manifestVkd3d)
                 if (entry != null) {
                     addRequest(entry, ContentProfile.ContentType.CONTENT_TYPE_VKD3D)
-                }
-            }
-        }
-
-        if (usesNativeBox64(wineVersion) && box64Version.isNotEmpty()) {
-            if (!ManifestComponentHelper.versionExists(box64Version, locallyAvailableBox64Bionic)) {
-                val entry = ManifestComponentHelper.findManifestEntryForVersion(box64Version, manifestBox64)
-                if (entry != null) {
-                    addRequest(entry, ContentProfile.ContentType.CONTENT_TYPE_BOX64)
-                }
-            }
-        }
-
-        if (usesWowBox64(wineVersion, emulator)) {
-            if (box64Version.isNotEmpty() && !ManifestComponentHelper.versionExists(box64Version, locallyAvailableWowBox64)) {
-                val entry = ManifestComponentHelper.findManifestEntryForVersion(box64Version, manifestWowBox64)
-                if (entry != null) {
-                    addRequest(entry, ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64)
                 }
             }
         }
@@ -550,10 +467,9 @@ object BestConfigService {
      * Replace missing component versions in filteredJson with defaults so config can still be applied.
      */
 
-    /** A missing Box64 / WoWBox64 / FEXCore build (not a preset) from [validateComponentVersions]. */
+    /** A missing FEXCore build (not a preset) from [validateComponentVersions]. */
     private fun isEmulatorVersion(entry: String): Boolean =
-        !entry.contains(" preset ") &&
-            (entry.startsWith("Box64 ") || entry.startsWith("WoWBox64 ") || entry.startsWith("FEXCore "))
+        !entry.contains(" preset ") && entry.startsWith("FEXCore ")
 
     private fun replaceWithDefaults(filteredJson: JSONObject, missing: List<String>) {
         for (entry in missing) {
@@ -568,14 +484,8 @@ object BestConfigService {
                     kvs.put("vkd3dVersion", DefaultVersion.VKD3D)
                     filteredJson.put("dxwrapperConfig", kvs.toString())
                 }
-                entry.startsWith("Box64 preset ") -> {
-                    filteredJson.put("box64Preset", PrefManager.box64Preset)
-                }
                 entry.startsWith("FEXCore preset ") -> {
                     filteredJson.put("fexcorePreset", PrefManager.fexcorePreset)
-                }
-                entry.startsWith("Box64 ") || entry.startsWith("WoWBox64 ") -> {
-                    filteredJson.put("box64Version", DefaultVersion.BOX64)
                 }
                 entry.startsWith("FEXCore ") -> {
                     filteredJson.put("fexcoreVersion", DefaultVersion.FEXCORE)
@@ -709,7 +619,7 @@ object BestConfigService {
 
                 // Step 2: check for unavailable component versions
                 val allMissing = validateComponentVersions(context, filteredJson)
-                // Only the default Box64 / WoWBox64 / FEXCore builds are bundled (older ones ship with
+                // Only the default FEXCore build is bundled (older ones ship with
                 // the Legacy flavors), and community configs often name an older build. Those are
                 // interchangeable for a config, so swap in the default instead of rejecting the config.
                 val (emulatorMissing, missingComponents) = allMissing.partition { isEmulatorVersion(it) }
@@ -757,12 +667,6 @@ object BestConfigService {
                         startupSelection.toByte()
                     }
                 }
-                if (filteredJson.has("box64Version") && !filteredJson.isNull("box64Version")) {
-                    resultMap["box64Version"] = filteredJson.optString("box64Version", "")
-                }
-                if (filteredJson.has("box64Preset") && !filteredJson.isNull("box64Preset")) {
-                    resultMap["box64Preset"] = filteredJson.optString("box64Preset", "")
-                }
                 if (filteredJson.has("containerVariant") && !filteredJson.isNull("containerVariant")) {
                     resultMap["containerVariant"] = filteredJson.optString("containerVariant", "")
                 }
@@ -790,14 +694,15 @@ object BestConfigService {
                 if (filteredJson.has("useLegacyDRM") && !filteredJson.isNull("useLegacyDRM")) {
                     resultMap["useLegacyDRM"] = filteredJson.optBoolean("useLegacyDRM", PrefManager.useLegacyDRM)
                 }
-                if (filteredJson.has("launchBionicSteam") && !filteredJson.isNull("launchBionicSteam")) {
-                    resultMap["launchBionicSteam"] = filteredJson.optBoolean("launchBionicSteam", false)
-                }
                 if (filteredJson.has("enableAnticheat") && !filteredJson.isNull("enableAnticheat")) {
                     resultMap["enableAnticheat"] = filteredJson.optBoolean("enableAnticheat", false)
                 }
                 if (filteredJson.has("launchRealSteam") && !filteredJson.isNull("launchRealSteam")) {
                     resultMap["launchRealSteam"] = filteredJson.optBoolean("launchRealSteam", false)
+                }
+                // The bionic Steam client is gone; a config made with it runs the real (headless) client.
+                if (filteredJson.optBoolean("launchBionicSteam", false)) {
+                    resultMap["launchRealSteam"] = true
                 }
                 if (filteredJson.has("steamOfflineMode") && !filteredJson.isNull("steamOfflineMode")) {
                     resultMap["steamOfflineMode"] = filteredJson.optBoolean("steamOfflineMode", PrefManager.steamOfflineMode)

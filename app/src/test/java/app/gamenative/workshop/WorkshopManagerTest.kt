@@ -23,7 +23,6 @@ class WorkshopManagerTest {
 
     private lateinit var tempDir: File
     private lateinit var workshopContentDir: File
-    // configureModSymlinks reads PrefManager.launchBionicSteam for its default argument
     private lateinit var prefs: PrefManagerTestScope
 
     @Before

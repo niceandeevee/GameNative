@@ -177,11 +177,6 @@
         <item>Builtin (Wine)</item>
         <item>Native (Windows)</item>
     </string-array>
-    <!-- Nothing bundled: Box64 and WoWBox64 install from the online manifest when a container uses them. -->
-    <string-array name="box64_bionic_version_entries">
-    </string-array>
-    <string-array name="wowbox64_version_entries">
-    </string-array>
     <string-array name="fexcore_version_entries">
     </string-array>
     <string-array name="dinput_mapper_type_entries">
@@ -228,13 +223,8 @@
         <item>Enabled</item>
         <item>Disabled</item>
     </string-array>
-    <string-array name="emulator_entries">
-        <item>FEXCore</item>
-        <item>Box64</item>
-    </string-array>
     <string-array name="bionic_wine_entries">
         <item>proton-9.0-arm64ec</item>
-        <item>proton-9.0-x86_64</item>
     </string-array>
     <string-array name="container_variant_entries">
         <item>bionic</item>

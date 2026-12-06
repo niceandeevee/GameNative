@@ -261,7 +261,6 @@ fun LibraryOptionsPanel(
                             AppFilter.entries.forEach { appFilter ->
                                 if (appFilter in listOf(
                                         AppFilter.INSTALLED,
-                                        AppFilter.SHARED,
                                         AppFilter.EXPIRED,
                                         AppFilter.VR,
                                     )

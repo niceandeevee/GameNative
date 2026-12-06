@@ -1,5 +1,6 @@
 package com.winlator.core;
 
+import app.gamenative.powercontrol.ContainerAffinity;
 import app.gamenative.powercontrol.PowerManager;
 import com.winlator.core.envvars.EnvVars;
 import com.winlator.winhandler.WinHandler;
@@ -15,6 +16,8 @@ public class Win32AppWorkarounds {
     private final XServer xServer;
     private volatile short taskAffinityMask;
     private volatile short taskAffinityMaskWoW64;
+    // The 32-bit CPU list only when the user set it; 0 means it falls back to the default.
+    private volatile short explicitTaskAffinityMaskWoW64;
 
     private interface DXWrapperConfigWorkaround extends Workaround {
         void setValue(String str, KeyValueSet keyValueSet);
@@ -69,6 +72,10 @@ public class Win32AppWorkarounds {
         this.taskAffinityMaskWoW64 = (short) taskAffinityMaskWoW64;
     }
 
+    public void setExplicitTaskAffinityMaskWoW64(int mask) {
+        this.explicitTaskAffinityMaskWoW64 = (short) mask;
+    }
+
     private void applyWorkaround(Workaround workaround) {
         // Note: Most workarounds that require activity-level changes (env vars, screen size, etc.)
         // are now handled at the container/environment setup level in XServerScreen.kt
@@ -109,12 +116,23 @@ public class Win32AppWorkarounds {
             Timber.tag("PowerManager").i("Power control holds the affinity of %s, container CPU list not applied", className);
             return;
         }
+        boolean pinSteam = !className.equalsIgnoreCase("explorer.exe");
+        if (processId > 0 && !window.hasWoW64Property()) {
+            // Proton 10 and later set no _NET_WM_WOW64, so ask the winhandler whether the process is
+            // 32-bit. Only matters when a 32-bit list was set; otherwise the main list is sent at once.
+            ContainerAffinity.INSTANCE.applyToWindowProcess(winHandler, processId, className,
+                    this.taskAffinityMask & 0xFFFF, this.explicitTaskAffinityMaskWoW64 & 0xFFFF, applied -> {
+                        if (pinSteam) pinSteamWithGame(winHandler, applied);
+                        return kotlin.Unit.INSTANCE;
+                    });
+            return;
+        }
         if (processId > 0) {
             winHandler.setProcessAffinity(processId, processAffinity);
         } else if (!className.isEmpty()) {
             winHandler.setProcessAffinity(window.getClassName(), processAffinity);
         }
-        if (!className.equalsIgnoreCase("explorer.exe")) pinSteamWithGame(winHandler, processAffinity);
+        if (pinSteam) pinSteamWithGame(winHandler, processAffinity);
     }
 
     /**

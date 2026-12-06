@@ -28,7 +28,6 @@ import app.gamenative.ui.enums.LibraryTab
 import app.gamenative.ui.enums.Orientation
 import app.gamenative.ui.enums.PaneType
 import com.materialkolor.PaletteStyle
-import com.winlator.box86_64.Box86_64Preset
 import com.winlator.container.Container
 import com.winlator.core.DefaultVersion
 import `in`.dragonbra.javasteam.enums.EPersonaState
@@ -123,7 +122,9 @@ object PrefManager {
                 pref.remove(STEAM_IP_COUNTRY_CODE)
                 pref.remove(LAST_PICS_CHANGE_NUMBER)
                 pref.remove(STEAM_GAMES_COUNT)
-                pref.remove(PREFERRED_FAMILY_LENDERS_JSON)
+                // Left by the removed Steam Families / parental-controls support.
+                pref.remove(stringPreferencesKey("preferred_family_lenders_json"))
+                pref.remove(stringPreferencesKey("parental_allowed_app_ids"))
             }
         }
     }
@@ -357,13 +358,6 @@ object PrefManager {
         get() = getPref(WINE_VERSION, Container.DEFAULT_WINE_VERSION)
         set(value) {
             setPref(WINE_VERSION, value)
-        }
-
-    private val EMULATOR = stringPreferencesKey("emulator")
-    var emulator: String
-        get() = getPref(EMULATOR, Container.DEFAULT_EMULATOR)
-        set(value) {
-            setPref(EMULATOR, value)
         }
 
     private val FEXCORE_VERSION = stringPreferencesKey("fexcore_version")
@@ -633,13 +627,6 @@ object PrefManager {
         set(value) {
             setPref(SHOW_CONTROLLER_DEBUG_MENU, value)
         }
-    private val LAUNCH_BIONIC_STEAM = booleanPreferencesKey("launch_bionic_steam")
-    var launchBionicSteam: Boolean
-        get() = getPref(LAUNCH_BIONIC_STEAM, false)
-        set(value) {
-            setPref(LAUNCH_BIONIC_STEAM, value)
-        }
-
     private val FORCE_DLC = booleanPreferencesKey("force_dlc")
     var forceDlc: Boolean
         get() = getPref(FORCE_DLC, false)
@@ -736,13 +723,6 @@ object PrefManager {
         get() = getPref(CONTAINER_LANGUAGE, "english")
         set(value) {
             setPref(CONTAINER_LANGUAGE, value)
-        }
-
-    private val BOX64_PRESET = stringPreferencesKey("box64_preset")
-    var box64Preset: String
-        get() = getPref(BOX64_PRESET, Box86_64Preset.COMPATIBILITY)
-        set(value) {
-            setPref(BOX64_PRESET, value)
         }
 
     private val FEXCORE_PRESET = stringPreferencesKey("fexcore_preset")
@@ -877,13 +857,6 @@ object PrefManager {
             setPref(PORTRAIT_BELOW_CUTOUT, value)
         }
 
-    private val BOX_64_VERSION = stringPreferencesKey("box64_version")
-    var box64Version: String
-        get() = getPref(BOX_64_VERSION, DefaultVersion.BOX64)
-        set(value) {
-            setPref(BOX_64_VERSION, value)
-        }
-
     private val EXEC_ARGS = stringPreferencesKey("exec_args")
     var execArgs: String
         get() = getPref(EXEC_ARGS, "")
@@ -994,7 +967,7 @@ object PrefManager {
     private val LIBRARY_FILTER = intPreferencesKey("library_filter")
     var libraryFilter: EnumSet<AppFilter>
         get() {
-            val defaultFilter = EnumSet.of(AppFilter.GAME, AppFilter.SHARED)
+            val defaultFilter = EnumSet.of(AppFilter.GAME)
             val value = getPref(LIBRARY_FILTER, AppFilter.toFlags(defaultFilter))
             return AppFilter.fromFlags(value)
         }
@@ -1060,11 +1033,10 @@ object PrefManager {
      * Get or Set the last known Persona State. See [EPersonaState]
      */
     private val PERSONA_STATE = intPreferencesKey("persona_state")
+    // Always Invisible: this build signs in only to play, so friends never see the account online
+    // or what it is playing. The stored value is ignored.
     var personaState: EPersonaState
-        get() {
-            val value = getPref(PERSONA_STATE, EPersonaState.Online.code())
-            return EPersonaState.from(value)
-        }
+        get() = EPersonaState.Invisible
         set(value) {
             setPref(PERSONA_STATE, value.code())
         }
@@ -1253,24 +1225,6 @@ object PrefManager {
             setPref(CUSTOM_GAMES_COUNT, value)
         }
 
-    // cached parental control allowed app IDs for the last logged-in account.
-    // Stored as "<steamid64>|<comma-separated ids>" so a different account never inherits them.
-    private val PARENTAL_ALLOWED_APP_IDS = stringPreferencesKey("parental_allowed_app_ids")
-    var parentalAllowedAppIds: Set<Int>?
-        get() {
-            val raw = getPref(PARENTAL_ALLOWED_APP_IDS, "")
-            val sep = raw.indexOf('|')
-            if (sep < 0) return null
-            if (raw.substring(0, sep).toLongOrNull() != steamUserSteamId64) return null
-            return raw.substring(sep + 1).split(',').mapNotNull { it.toIntOrNull() }.toSet()
-        }
-        set(value) {
-            setPref(
-                PARENTAL_ALLOWED_APP_IDS,
-                if (value == null) "" else "$steamUserSteamId64|${value.joinToString(",")}",
-            )
-        }
-
     private val STEAM_GAMES_COUNT = intPreferencesKey("steam_games_count")
     var steamGamesCount: Int
         get() = getPref(STEAM_GAMES_COUNT, 0)
@@ -1453,21 +1407,6 @@ object PrefManager {
         get() = getPref(USE_ALT_NOTIFICATION_ICON, false)
         set(value) = setPref(USE_ALT_NOTIFICATION_ICON, value)
 
-    private val ACHIEVEMENT_SHOW_NOTIFICATION = booleanPreferencesKey("achievement_show_notification")
-    var achievementShowNotification: Boolean
-        get() = getPref(ACHIEVEMENT_SHOW_NOTIFICATION, true)
-        set(value) { setPref(ACHIEVEMENT_SHOW_NOTIFICATION, value) }
-
-    private val ACHIEVEMENT_PLAY_SOUND = booleanPreferencesKey("achievement_play_sound")
-    var achievementPlaySound: Boolean
-        get() = getPref(ACHIEVEMENT_PLAY_SOUND, true)
-        set(value) { setPref(ACHIEVEMENT_PLAY_SOUND, value) }
-
-    private val ACHIEVEMENT_NOTIFICATION_POSITION = stringPreferencesKey("achievement_notification_position")
-    var achievementNotificationPosition: String
-        get() = getPref(ACHIEVEMENT_NOTIFICATION_POSITION, "bottom_right")
-        set(value) { setPref(ACHIEVEMENT_NOTIFICATION_POSITION, value) }
-
     private val WARN_BEFORE_EXIT = booleanPreferencesKey("warn_before_exit")
     var warnBeforeExit: Boolean
         get() = getPref(WARN_BEFORE_EXIT, false)
@@ -1499,34 +1438,6 @@ object PrefManager {
         }
 
     /**
-     * Preferred Steam Families lender per appId (appId string → lender steamId64).
-     * Empty / missing entry means use the account's own copy when available.
-     */
-    private val PREFERRED_FAMILY_LENDERS_JSON = stringPreferencesKey("preferred_family_lenders_json")
-
-    private fun decodePreferredFamilyLenders(value: String): Map<Int, Long> =
-        runCatching {
-            Json.decodeFromString<Map<String, Long>>(value)
-                .mapNotNull { (key, lenderSteamId) ->
-                    key.toIntOrNull()?.let { appId -> appId to lenderSteamId }
-                }
-                .toMap()
-        }.getOrDefault(emptyMap())
-
-    var preferredFamilyLenders: Map<Int, Long>
-        get() = decodePreferredFamilyLenders(getPref(PREFERRED_FAMILY_LENDERS_JSON, "{}"))
-        set(value) {
-            if (value.isEmpty()) {
-                removePref(PREFERRED_FAMILY_LENDERS_JSON)
-            } else {
-                setPref(
-                    PREFERRED_FAMILY_LENDERS_JSON,
-                    Json.encodeToString(value.mapKeys { it.key.toString() }),
-                )
-            }
-        }
-
-    /**
      * The [app.gamenative.service.download.SteamDownloadMode] an interrupted download of [appId]
      * was started with, so a resume keeps its intent (a verify stays a verify instead of becoming
      * an update). Deliberately NOT a database column: a new column means a schema version bump, and
@@ -1552,25 +1463,6 @@ object PrefManager {
         dataStore.edit { pref -> pref.remove(stringPreferencesKey("steam_dl_mode_$appId")) }
     }
 
-    fun setPreferredFamilyLender(appId: Int, lenderSteamId: Long?) {
-        scope.launch {
-            dataStore.edit { pref ->
-                val current = decodePreferredFamilyLenders(pref[PREFERRED_FAMILY_LENDERS_JSON] ?: "{}")
-                val updated = current.toMutableMap()
-                if (lenderSteamId == null || lenderSteamId == 0L) {
-                    updated.remove(appId)
-                } else {
-                    updated[appId] = lenderSteamId
-                }
-                if (updated.isEmpty()) {
-                    pref.remove(PREFERRED_FAMILY_LENDERS_JSON)
-                } else {
-                    pref[PREFERRED_FAMILY_LENDERS_JSON] =
-                        Json.encodeToString(updated.mapKeys { it.key.toString() })
-                }
-            }
-        }
-    }
     private val POWER_CONTROL_DEFAULT_ENABLED = booleanPreferencesKey("power_control_default_enabled")
     var powerControlDefaultEnabled: Boolean
         get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, DeviceGate.isDeviceSupported())

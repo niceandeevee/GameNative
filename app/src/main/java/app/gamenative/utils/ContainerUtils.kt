@@ -62,7 +62,6 @@ object ContainerUtils {
             // Adreno 710/720/732 family, so use the device's system driver.
             DefaultVersion.WRAPPER =
                 if (GPUInformation.isAdreno710_720_732(context)) "System" else WRAPPER_TURNIP_CAPABLE
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdrenoA12(context)) {
             DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
@@ -70,7 +69,6 @@ object ContainerUtils {
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_A12
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno85x(context)) {
             DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
@@ -78,7 +76,6 @@ object ContainerUtils {
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_85X
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8EliteGen5(context)) {
             DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
@@ -86,7 +83,6 @@ object ContainerUtils {
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE_GEN5
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8Elite(context)) {
             DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
@@ -94,7 +90,6 @@ object ContainerUtils {
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "1"
         } else {
             DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
@@ -102,7 +97,6 @@ object ContainerUtils {
                 if (GPUInformation.isAdrenoGPU(context)) "Wrapper" else "Wrapper-gamenative"
             DefaultVersion.DXVK = "async-1.10.3"
             DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.STEAM_TYPE = Container.STEAM_TYPE_HEADLESS
             DefaultVersion.ASYNC_CACHE = "0"
         }
         DefaultVersion.DISPLAY_SERVER = Container.defaultDisplayServer(
@@ -147,13 +141,10 @@ object ContainerUtils {
             execArgs = PrefManager.execArgs,
             showFPS = false,
             launchRealSteam = PrefManager.launchRealSteam,
-            launchBionicSteam = PrefManager.launchBionicSteam,
             cpuList = PrefManager.cpuList,
             cpuListWoW64 = PrefManager.cpuListWoW64,
             wow64Mode = PrefManager.wow64Mode,
             startupSelection = PrefManager.startupSelection.toByte(),
-            box64Version = PrefManager.box64Version,
-            box64Preset = PrefManager.box64Preset,
             desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
             language = PrefManager.containerLanguage,
             containerVariant = PrefManager.containerVariant,
@@ -167,7 +158,6 @@ object ContainerUtils {
             fasterExternalLoading = PrefManager.fasterExternalLoading,
             disableLibredirect = PrefManager.disableLibredirect,
             wineVersion = PrefManager.wineVersion,
-            emulator = PrefManager.emulator,
             fexcoreVersion = PrefManager.fexcoreVersion,
             fexcoreTSOMode = PrefManager.fexcoreTSOMode,
             fexcoreX87Mode = PrefManager.fexcoreX87Mode,
@@ -226,13 +216,10 @@ object ContainerUtils {
         PrefManager.drives = containerData.drives
         PrefManager.execArgs = containerData.execArgs
         PrefManager.launchRealSteam = containerData.launchRealSteam
-        PrefManager.launchBionicSteam = containerData.launchBionicSteam
         PrefManager.cpuList = containerData.cpuList
         PrefManager.cpuListWoW64 = containerData.cpuListWoW64
         PrefManager.wow64Mode = containerData.wow64Mode
         PrefManager.startupSelection = containerData.startupSelection.toInt()
-        PrefManager.box64Version = containerData.box64Version
-        PrefManager.box64Preset = containerData.box64Preset
 
         PrefManager.csmt = containerData.csmt
         PrefManager.videoPciDeviceID = containerData.videoPciDeviceID
@@ -256,8 +243,7 @@ object ContainerUtils {
         PrefManager.containerLanguage = containerData.language
         PrefManager.containerVariant = containerData.containerVariant
         PrefManager.wineVersion = containerData.wineVersion
-        // Persist emulator/fexcore defaults for future containers
-        PrefManager.emulator = containerData.emulator
+        // Persist fexcore defaults for future containers
         PrefManager.fexcoreVersion = containerData.fexcoreVersion
         PrefManager.fexcoreTSOMode = containerData.fexcoreTSOMode
         PrefManager.fexcoreX87Mode = containerData.fexcoreX87Mode
@@ -361,21 +347,16 @@ object ContainerUtils {
             executablePath = container.executablePath,
             showFPS = false,
             launchRealSteam = container.isLaunchRealSteamSetting,
-            launchBionicSteam = container.isLaunchBionicSteamSetting,
             enableAnticheat = container.isEnableAnticheat,
             anticheatUserSet = container.isAnticheatUserSet,
             allowSteamUpdates = container.isAllowSteamUpdates,
-            steamType = container.getSteamType(),
             cpuList = container.cpuList,
             cpuListWoW64 = container.cpuListWoW64,
             wow64Mode = container.isWoW64Mode,
             startupSelection = container.startupSelection.toByte(),
-            box64Version = container.box64Version,
-            box64Preset = container.box64Preset,
             desktopTheme = container.desktopTheme,
             containerVariant = container.containerVariant,
             wineVersion = container.wineVersion,
-            emulator = container.emulator,
             fexcoreVersion = container.fexCoreVersion,
             fexcorePreset = container.getFEXCorePreset(),
             language = container.language,
@@ -494,12 +475,9 @@ object ContainerUtils {
                     )
                 }
                     ?: updatedData
-                "box64Version" -> value?.let { updatedData.copy(box64Version = it as? String ?: updatedData.box64Version) } ?: updatedData
-                "box64Preset" -> value?.let { updatedData.copy(box64Preset = it as? String ?: updatedData.box64Preset) } ?: updatedData
                 "containerVariant" -> value?.let { updatedData.copy(containerVariant = it as? String ?: updatedData.containerVariant) }
                     ?: updatedData
                 "wineVersion" -> value?.let { updatedData.copy(wineVersion = it as? String ?: updatedData.wineVersion) } ?: updatedData
-                "emulator" -> value?.let { updatedData.copy(emulator = it as? String ?: updatedData.emulator) } ?: updatedData
                 "fexcoreVersion" -> value?.let { updatedData.copy(fexcoreVersion = it as? String ?: updatedData.fexcoreVersion) }
                     ?: updatedData
                 "fexcoreTSOMode" -> value?.let { updatedData.copy(fexcoreTSOMode = it as? String ?: updatedData.fexcoreTSOMode) }
@@ -531,14 +509,12 @@ object ContainerUtils {
                 } ?: updatedData
                 "wincomponents" -> value?.let { updatedData.copy(wincomponents = it as? String ?: updatedData.wincomponents) } ?: updatedData
                 "videoMemorySize" -> value?.let { updatedData.copy(videoMemorySize = it as? String ?: updatedData.videoMemorySize) } ?: updatedData
-                "launchBionicSteam" -> value?.let { updatedData.copy(launchBionicSteam = it as? Boolean ?: updatedData.launchBionicSteam) } ?: updatedData
                 // a known config only offers the x86-64 switch; the user's own choice stays
                 "enableAnticheat" -> (value as? Boolean)
                     ?.takeUnless { updatedData.anticheatUserSet }
                     ?.let { updatedData.copy(enableAnticheat = it) }
                     ?: updatedData
                 "launchRealSteam" -> value?.let { updatedData.copy(launchRealSteam = it as? Boolean ?: updatedData.launchRealSteam) } ?: updatedData
-                "steamType" -> value?.let { updatedData.copy(steamType = (it as? String)?.takeIf { s -> s.isNotBlank() } ?: updatedData.steamType) } ?: updatedData
                 else -> updatedData
             }
         }
@@ -561,7 +537,6 @@ object ContainerUtils {
         val previousSteamOfflineMode: Boolean = container.isSteamOfflineMode()
 
         val previousUnpackFiles: Boolean = container.isUnpackFiles
-        val previousLaunchBionicSteam: Boolean = container.isLaunchBionicSteamSetting
         val previousLaunchRealSteam: Boolean = container.isLaunchRealSteamSetting
         val previousAnticheat: Boolean = container.isAnticheatEnabled
         val userRegFile = File(container.rootDir, ".wine/user.reg")
@@ -607,22 +582,17 @@ object ContainerUtils {
         container.executablePath = containerData.executablePath
         container.isShowFPS = false
         container.isLaunchRealSteam = containerData.launchRealSteam
-        container.isLaunchBionicSteam = containerData.launchBionicSteam
         container.isEnableAnticheat = containerData.enableAnticheat
         container.isAnticheatUserSet = containerData.anticheatUserSet
-        if (previousLaunchBionicSteam != containerData.launchBionicSteam ||
-            previousLaunchRealSteam != containerData.launchRealSteam ||
+        if (previousLaunchRealSteam != containerData.launchRealSteam ||
             previousAnticheat != container.isAnticheatEnabled) {
             container.setNeedsUnpacking(true)
         }
         container.isAllowSteamUpdates = containerData.allowSteamUpdates
-        container.setSteamType(containerData.steamType)
         container.cpuList = containerData.cpuList
         container.cpuListWoW64 = containerData.cpuListWoW64
         container.isWoW64Mode = containerData.wow64Mode
         container.startupSelection = containerData.startupSelection
-        container.box64Version = containerData.box64Version
-        container.box64Preset = containerData.box64Preset
         container.isSdlControllerAPI = containerData.sdlControllerAPI
         container.isFasterExternalLoading = containerData.fasterExternalLoading
         container.isDisableLibredirect = containerData.disableLibredirect
@@ -631,7 +601,6 @@ object ContainerUtils {
         container.graphicsDriverVersion = containerData.graphicsDriverVersion
         container.containerVariant = containerData.containerVariant
         container.wineVersion = containerData.wineVersion
-        container.emulator = containerData.emulator
         container.fexCoreVersion = containerData.fexcoreVersion
         container.setFEXCorePreset(containerData.fexcorePreset)
         container.setDisableMouseInput(containerData.disableMouseInput)
@@ -935,16 +904,12 @@ object ContainerUtils {
                 execArgs = PrefManager.execArgs,
                 showFPS = false,
                 launchRealSteam = PrefManager.launchRealSteam,
-                launchBionicSteam = PrefManager.launchBionicSteam,
                 wow64Mode = PrefManager.wow64Mode,
                 startupSelection = PrefManager.startupSelection.toByte(),
-                box64Version = PrefManager.box64Version,
-                box64Preset = PrefManager.box64Preset,
                 desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
                 language = PrefManager.containerLanguage,
                 containerVariant = PrefManager.containerVariant,
                 wineVersion = PrefManager.wineVersion,
-                emulator = PrefManager.emulator,
                 fexcoreVersion = PrefManager.fexcoreVersion,
                 fexcoreTSOMode = PrefManager.fexcoreTSOMode,
                 fexcoreX87Mode = PrefManager.fexcoreX87Mode,

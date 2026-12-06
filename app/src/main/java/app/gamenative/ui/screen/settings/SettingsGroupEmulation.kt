@@ -13,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import app.gamenative.PrefManager
 import app.gamenative.R
-import app.gamenative.ui.component.dialog.Box64PresetsDialog
 import app.gamenative.ui.component.dialog.ContainerConfigDialog
 import app.gamenative.ui.component.dialog.FEXCorePresetsDialog
 import app.gamenative.ui.component.dialog.OrientationDialog
@@ -31,7 +30,6 @@ fun SettingsGroupEmulation() {
     ) {
         var showConfigDialog by rememberSaveable { mutableStateOf(false) }
         var showOrientationDialog by rememberSaveable { mutableStateOf(false) }
-        var showBox64PresetsDialog by rememberSaveable { mutableStateOf(false) }
 
         OrientationDialog(
             openDialog = showOrientationDialog,
@@ -50,10 +48,6 @@ fun SettingsGroupEmulation() {
             },
         )
 
-        Box64PresetsDialog(
-            visible = showBox64PresetsDialog,
-            onDismissRequest = { showBox64PresetsDialog = false },
-        )
         var showFexcorePresetsDialog by rememberSaveable { mutableStateOf(false) }
         if (showFexcorePresetsDialog) {
             FEXCorePresetsDialog(
@@ -90,12 +84,6 @@ fun SettingsGroupEmulation() {
             title = { Text(text = stringResource(R.string.settings_emulation_default_config_title)) },
             subtitle = { Text(text = stringResource(R.string.settings_emulation_default_config_subtitle)) },
             onClick = { showConfigDialog = true },
-        )
-        SettingsMenuLink(
-            colors = settingsTileColors(),
-            title = { Text(text = stringResource(R.string.settings_emulation_box64_presets_title)) },
-            subtitle = { Text(stringResource(R.string.settings_emulation_box64_presets_subtitle)) },
-            onClick = { showBox64PresetsDialog = true },
         )
         SettingsMenuLink(
             colors = settingsTileColors(),

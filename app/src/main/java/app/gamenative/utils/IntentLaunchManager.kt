@@ -248,7 +248,6 @@ object IntentLaunchManager {
             installPath = if (json.has("installPath")) json.getString("installPath") else "",
             showFPS = if (json.has("showFPS")) json.getBoolean("showFPS") else false,
             launchRealSteam = if (json.has("launchRealSteam")) json.getBoolean("launchRealSteam") else false,
-            launchBionicSteam = if (json.has("launchBionicSteam")) json.getBoolean("launchBionicSteam") else false,
             cpuList = if (json.has("cpuList")) json.getString("cpuList") else Container.getFallbackCPUList(),
             cpuListWoW64 = if (json.has("cpuListWoW64")) json.getString("cpuListWoW64") else Container.getFallbackCPUListWoW64(),
             wow64Mode = if (json.has("wow64Mode")) json.getBoolean("wow64Mode") else true,
@@ -257,8 +256,6 @@ object IntentLaunchManager {
             } else {
                 Container.STARTUP_SELECTION_ESSENTIAL.toInt().toByte()
             },
-            box64Version = if (json.has("box64Version")) json.getString("box64Version") else "",
-            box64Preset = if (json.has("box64Preset")) json.getString("box64Preset") else "",
             desktopTheme = if (json.has("desktopTheme")) json.getString("desktopTheme") else "",
             csmt = if (json.has("csmt")) json.getBoolean("csmt") else true,
             videoPciDeviceID = if (json.has("videoPciDeviceID")) json.getInt("videoPciDeviceID") else 1728,
@@ -332,7 +329,6 @@ object IntentLaunchManager {
             // Boolean fields: only override if different from parsing defaults
             showFPS = if (override.showFPS != false) override.showFPS else base.showFPS,
             launchRealSteam = if (override.launchRealSteam != false) override.launchRealSteam else base.launchRealSteam,
-            launchBionicSteam = if (override.launchBionicSteam != false) override.launchBionicSteam else base.launchBionicSteam,
             enableAnticheat = base.enableAnticheat,
             anticheatUserSet = base.anticheatUserSet,
             cpuList = if (override.cpuList != Container.getFallbackCPUList()) override.cpuList else base.cpuList,
@@ -347,8 +343,6 @@ object IntentLaunchManager {
             } else {
                 base.startupSelection
             },
-            box64Version = override.box64Version.ifEmpty { base.box64Version },
-            box64Preset = override.box64Preset.ifEmpty { base.box64Preset },
             desktopTheme = override.desktopTheme.ifEmpty { base.desktopTheme },
             csmt = if (override.csmt != true) override.csmt else base.csmt,
             videoPciDeviceID = if (override.videoPciDeviceID != 1728) override.videoPciDeviceID else base.videoPciDeviceID,

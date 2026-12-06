@@ -87,17 +87,50 @@ public abstract class ImageFsInstaller {
     }
 
     // The bionic preloads ship as flat assets (src/modern/assets/); copy them next to the
-    // tarball-extracted variant so BionicProgramLauncherComponent can find them
+    // tarball-extracted variant so BionicProgramLauncherComponent can find them.
+    // Runs on every launch. The stamp holds the app's install time, so an app update replaces the
+    // shims once (an exists check alone kept an older shim forever); other launches only compare it.
+    private static final String SHIM_STAMP = ".bionic_shims.stamp";
+
     private static void ensureBionicLib(Context context, File imagefs) {
         File wxDest = new File(imagefs, "usr/lib/libredirect-bionic-wx.so");
-        if (!wxDest.exists()) {
-            FileUtils.copy(context, "libredirect-bionic-wx.so", wxDest);
-            chmod(wxDest);
-        }
         File wxMinimalDest = new File(imagefs, "usr/lib/libredirect-bionic-wx-minimal.so");
-        if (!wxMinimalDest.exists()) {
-            FileUtils.copy(context, "libredirect-bionic-wx-minimal.so", wxMinimalDest);
-            chmod(wxMinimalDest);
+        File stamp = new File(imagefs, SHIM_STAMP);
+        String installed = appInstallStamp(context);
+        byte[] stampBytes = stamp.isFile() ? FileUtils.read(stamp) : null;
+        boolean current = installed != null && stampBytes != null
+                && installed.equals(new String(stampBytes, java.nio.charset.StandardCharsets.UTF_8).trim());
+        if (current && wxDest.exists() && wxMinimalDest.exists()) return;
+        boolean ok = copyShim(context, "libredirect-bionic-wx.so", wxDest, !current);
+        ok &= copyShim(context, "libredirect-bionic-wx-minimal.so", wxMinimalDest, !current);
+        if (ok && installed != null) FileUtils.writeString(stamp, installed);
+    }
+
+    private static String appInstallStamp(Context context) {
+        try {
+            return String.valueOf(context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Copies an asset through a temp file and a rename, so a process that still maps the old file keeps it intact. */
+    private static boolean copyShim(Context context, String asset, File dest, boolean replace) {
+        if (dest.exists() && !replace) return true;
+        File tmp = new File(dest.getPath() + ".tmp");
+        try (InputStream in = context.getAssets().open(asset)) {
+            File parent = dest.getParentFile();
+            if (parent != null) parent.mkdirs();
+            Files.copy(in, tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.move(tmp.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            chmod(dest);
+            return true;
+        } catch (IOException e) {
+            tmp.delete();
+            // The legacy build ships no shims; nothing to do there.
+            Log.w("ImageFsInstaller", "Shim " + asset + " not installed: " + e.getMessage());
+            return dest.exists();
         }
     }
 
@@ -112,8 +145,6 @@ public abstract class ImageFsInstaller {
         ImageFs imageFs = ImageFs.find(context);
         final File rootDir = imageFs.getRootDir();
 
-        PrefManager.init(context);
-        PrefManager.putString("current_box64_version", "");
 
         // final DownloadProgressDialog dialog = new DownloadProgressDialog(context);
         // dialog.show(R.string.installing_system_files);
