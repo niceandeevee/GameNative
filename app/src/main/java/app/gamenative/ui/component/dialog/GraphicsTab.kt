@@ -570,13 +570,11 @@ private fun LsfgSection(state: ContainerConfigState) {
                     colors = settingsTileColorsAlt(),
                     title = { Text(text = stringResource(R.string.lsfg_enable)) },
                     subtitle = { Text(text = stringResource(R.string.lsfg_description)) },
-                    state = config.lsfgEnabled,
+                    // Always on in this build; the Quick Menu multiplier turns generation off.
+                    enabled = !LsfgVkManager.FORCE_ENABLED,
+                    state = LsfgVkManager.FORCE_ENABLED || config.lsfgEnabled,
                     onCheckedChange = {
-                        state.config.value = if (it) {
-                            config.copy(lsfgEnabled = true)
-                        } else {
-                            config.copy(lsfgEnabled = false)
-                        }
+                        state.config.value = config.copy(lsfgEnabled = it)
                     },
                 )
             }
