@@ -154,6 +154,7 @@ import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.OpenALRedist
 import app.gamenative.utils.PhysXLayout
 import app.gamenative.utils.SteamUtils
+import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -5580,6 +5581,9 @@ private suspend fun setupWineSystemFiles(
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+
+    // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
+    VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
 
     val effectiveStartupSelection = container.startupSelection
     // ":s2" versions the service list (winebth added), so existing prefixes apply it once.
