@@ -102,6 +102,7 @@ import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.data.SteamApp
 import app.gamenative.display.GameNativeDrm
+import app.gamenative.display.GamescopePanelMode
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.display.GamescopeServerComponent
 import app.gamenative.display.GamescopeSettings
@@ -655,6 +656,8 @@ fun XServerScreen(
         onDispose {
             contentResolver.unregisterContentObserver(observer)
             BrightnessManager.clearDisplayBrightnessOverride(activity)
+            // The rest of the app runs at the system's refresh choice again.
+            GamescopePanelMode.clear(activity)
         }
     }
 
@@ -845,6 +848,9 @@ fun XServerScreen(
         } else {
             // Gamescope owns the present path, so the cap goes to it instead of the X11 engines above.
             GamescopeCommandQueue.setFpsLimit(limit)
+            // Put the panel on a rate the presented frames divide evenly (X11 asks SurfaceFlinger for the cap's
+            // rate itself; the daemon doesn't). The display listener reports the new rate to the daemon.
+            GamescopePanelMode.apply(activity, if (isLsfgAvailable && lsfgMultiplier >= 2) limit * lsfgMultiplier else limit)
             // The mode is the display's rate: the cap and the multiplier never move it.
             applyPanelRefresh()
         }
@@ -909,7 +915,10 @@ fun XServerScreen(
 
     fun refreshFpsLimit(view: View?, isX11Display: Boolean) {
         val refreshHz = detectRefreshRateHz(context, view)
-        ui.detectedMaxRefreshRateHz = refreshHz * FPS_LIMITER_MAX_MULTIPLIER
+        // The limiter's range follows the panel's fastest mode: a gamescope session moves the panel down to the
+        // cap's rate, and the range must not shrink with it.
+        val maxHz = maxOf(refreshHz, GamescopePanelMode.maxRefreshHz(activity) ?: 0)
+        ui.detectedMaxRefreshRateHz = maxHz * FPS_LIMITER_MAX_MULTIPLIER
 
         if (!isX11Display)
             applyPanelRefresh(refreshHz)
@@ -945,7 +954,10 @@ fun XServerScreen(
             true
         }
         // Scaled here, not in the resolver, which must keep returning the display's real rate.
-        val detectedMax = detectRefreshRateHz(context, ui.xServerView as? View) * FPS_LIMITER_MAX_MULTIPLIER
+        val detectedMax = maxOf(
+            detectRefreshRateHz(context, ui.xServerView as? View),
+            GamescopePanelMode.maxRefreshHz(activity) ?: 0,
+        ) * FPS_LIMITER_MAX_MULTIPLIER
         ui.detectedMaxRefreshRateHz = detectedMax
         val clampedTarget = fpsLimiterTarget.coerceAtMost(detectedMax).coerceAtLeast(5)
         if (clampedTarget != fpsLimiterTarget) {
@@ -2914,6 +2926,7 @@ fun XServerScreen(
             // A view released without exit() (the activity-destroyed fallback, a restart) still ends
             // the session, so the panel listener goes with it; exit() calls this too, harmlessly.
             releasePanelRefreshListener()
+            GamescopePanelMode.clear(activity)
 
             val releaseBinding = view.tag as? XServerViewReleaseBinding
             releaseBinding?.let { binding ->
