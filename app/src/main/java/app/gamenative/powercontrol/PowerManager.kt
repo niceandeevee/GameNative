@@ -183,16 +183,17 @@ object PowerManager {
      */
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        val samsungDriver = if (SamsungPerformanceDriver.isSamsungDevice()) {
+            SamsungPerformanceDriver(appContext).takeIf { it.isDriverSupported() }.also {
+                if (it == null) Timber.tag("PowerManager").w("Samsung device detected but Performance SDK not available")
+            }
+        } else {
+            null
+        }
         driver = when {
-            SamsungPerformanceDriver.isSamsungDevice() -> {
-                val samsungDriver = SamsungPerformanceDriver(appContext)
-                if (samsungDriver.isDriverSupported()) {
-                    Timber.tag("PowerManager").i("Using Samsung Performance Driver")
-                    samsungDriver
-                } else {
-                    Timber.tag("PowerManager").w("Samsung device detected but Performance SDK not available")
-                    NoOpPerformanceDriver()
-                }
+            samsungDriver != null -> {
+                Timber.tag("PowerManager").i("Using Samsung Performance Driver")
+                samsungDriver
             }
             PServerDriver.checkPServerAvailability() -> {
                 Timber.tag("PowerManager").i("Using PServer Driver")

@@ -68,6 +68,8 @@ import com.winlator.container.Container
  *   clips a fullscreen window inside its virtual desktop with this option; while clipped it moves
  *   the cursor from XI raw motion, relative to where the game last put it, and the X server sends no
  *   core motion during that grab (XServer.injectPointerMoveDelta).
+ * - Mod files kept through Verify Files: files under gamenative_overrides/ in the game folder replace the stock
+ *   file at the same path on each launch (GameDirOverrideFix).
  * - Gamescope's relative pointer for the whole session (--force-grab-cursor): under gamescope, Xwayland replaces
  *   GameNative's X server, so the X11 fix above doesn't apply there. Gamescope otherwise switches between absolute
  *   and relative pointer modes as the game hides and shows its cursor, and absolute positions race the game's
@@ -104,6 +106,9 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
         WineAppDefaultsFix("BlackOps.exe", "X11 Driver", mapOf("GrabFullscreen" to "Y")),
         WineAppDefaultsFix("BlackOps.exe", "DllOverrides", mapOf("gameoverlayrenderer" to "", "xinput1_3" to "native,builtin")),
         GameDirAssetFix("gamefixes/steamcache/xinput1_3.dll", "xinput1_3.dll"),
+        // Mods that replace stock files (zm_box's zone/Common/common_zombie_patch.ff) are kept in gamenative_overrides/
+        // and put back on each launch, so Verify Files or a Steam update can't silently undo them.
+        GameDirOverrideFix(),
         // Plutonium (community client): its plutonium.exe is AnyCPU .NET and only starts as a 32-bit process here.
         DotNet32BitFix(
             listOf("plutonium.exe"),
