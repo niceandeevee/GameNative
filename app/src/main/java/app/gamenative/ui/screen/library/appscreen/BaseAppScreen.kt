@@ -827,17 +827,21 @@ abstract class BaseAppScreen {
      * This is common behavior for all game sources.
      */
     protected fun resetContainerToDefaults(context: Context, libraryItem: LibraryItem) {
-        val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
-        val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
+        val appId = libraryItem.appId
+        // A game with no container yet gets one created here, and that waits on the network.
+        CoroutineScope(Dispatchers.IO).launch {
+            val container = ContainerUtils.getOrCreateContainer(context, appId)
+            val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
 
-        ContainerUtils.applyToContainer(context, libraryItem.appId, defaults)
-        // Put back the settings the game's fixes choose (real Steam, audio driver, DX wrapper...):
-        // plain defaults are often exactly what a fixed game fails on.
-        runCatching {
-            GameFixesRegistry.resetToGameDefaults(context, libraryItem.appId, ContainerUtils.getContainer(context, libraryItem.appId))
-        }.onFailure { Timber.w(it, "Failed to reapply game fixes after container reset") }
+            ContainerUtils.applyToContainer(context, appId, defaults)
+            // Put back the settings the game's fixes choose (real Steam, audio driver, DX wrapper...):
+            // plain defaults are often exactly what a fixed game fails on.
+            runCatching {
+                GameFixesRegistry.resetToGameDefaults(context, appId, ContainerUtils.getContainer(context, appId))
+            }.onFailure { Timber.w(it, "Failed to reapply game fixes after container reset") }
 
-        SnackbarManager.show("Container reset to defaults")
+            SnackbarManager.show("Container reset to defaults")
+        }
     }
 
     /**
@@ -882,8 +886,8 @@ abstract class BaseAppScreen {
         onPlayWithDiagnostics: () -> Unit,
         exportFrontendLauncher: ActivityResultLauncher<String>,
         onOpenStorePage: (() -> Unit)?,
+        isInstalled: Boolean,
     ): List<AppMenuOption> {
-        val isInstalled = isInstalled(context, libraryItem)
         val menuOptions = mutableListOf<AppMenuOption>()
 
         // Always available: Edit Container
@@ -1338,6 +1342,7 @@ abstract class BaseAppScreen {
             onPlayWithDiagnostics,
             exportFrontendLauncher,
             onOpenStorePage,
+            isInstalledState,
         )
 
         // Get download info based on game source for progress tracking
