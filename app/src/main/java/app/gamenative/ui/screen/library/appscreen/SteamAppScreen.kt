@@ -765,29 +765,6 @@ class SteamAppScreen : BaseAppScreen() {
         return libraryItem.gameSource == app.gamenative.data.GameSource.STEAM
     }
 
-    override val supportsAchievements: Boolean = true
-
-    override suspend fun fetchAchievements(libraryItem: LibraryItem): List<Achievement>? =
-        withContext(Dispatchers.IO) { SteamService.fetchAchievementsForDisplay(getGameId(libraryItem)) }
-
-    // Stats need a logged-on session, so a page opened before sign-in finds nothing.
-    @Composable
-    override fun achievementsReadyKey(): Any {
-        var logons by remember { mutableIntStateOf(0) }
-        DisposableEffect(true) {
-            val onLogonEnded: (SteamEvent.LogonEnded) -> Unit = { event ->
-                if (event.loginResult == LoginResult.Success) logons++
-            }
-
-            PluviaApp.events.on<SteamEvent.LogonEnded, Unit>(onLogonEnded)
-
-            onDispose {
-                PluviaApp.events.off<SteamEvent.LogonEnded, Unit>(onLogonEnded)
-            }
-        }
-        return logons
-    }
-
     override suspend fun exportSaves(
         context: Context,
         libraryItem: LibraryItem,

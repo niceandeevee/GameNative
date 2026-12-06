@@ -56,7 +56,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.component.settings.SettingsMultiListDropdown
-import app.gamenative.ui.component.ACHIEVEMENT_NOTIFICATION_POSITION
 import app.gamenative.ui.enums.LibraryTab
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.ImageView
@@ -110,9 +109,6 @@ fun SettingsGroupInterface(
     var showGamepadHints by rememberSaveable { mutableStateOf(PrefManager.showGamepadHints) }
     var libraryTabs by remember { mutableStateOf(PrefManager.libraryTabs) }
 
-    // Achievements
-    var showAchievementNotifications by rememberSaveable { mutableStateOf(PrefManager.achievementShowNotification) }
-    var playAchievementSound by rememberSaveable { mutableStateOf(PrefManager.achievementPlaySound) }
 
 
     // Load Steam regions from assets
@@ -135,43 +131,6 @@ fun SettingsGroupInterface(
     val coroutineScope = rememberCoroutineScope()
 
     SettingsGroup(modifier = Modifier.background(Color.Transparent)) {
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_achievement_show_notification)) },
-            state = showAchievementNotifications,
-            onCheckedChange = {
-                showAchievementNotifications = it
-                PrefManager.achievementShowNotification = it
-            },
-        )
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.settings_achievement_play_sound)) },
-            state = playAchievementSound,
-            onCheckedChange = {
-                playAchievementSound = it
-                PrefManager.achievementPlaySound = it
-            },
-        )
-        // Achievement notification position
-        val achPositionKeys = remember { ACHIEVEMENT_NOTIFICATION_POSITION.keys.toList() }
-        val achPositionLabelResIds = remember { ACHIEVEMENT_NOTIFICATION_POSITION.values.toList() }
-        val achPositionLabels = achPositionLabelResIds.map { stringResource(it) }
-        var achPositionIndex by rememberSaveable {
-            mutableStateOf(
-                achPositionKeys.indexOf(PrefManager.achievementNotificationPosition).takeIf { it >= 0 } ?: achPositionKeys.indexOf("bottom_right")
-            )
-        }
-        SettingsListDropdown(
-            title = { Text(text = stringResource(R.string.settings_achievement_notification_position)) },
-            items = achPositionLabels,
-            value = achPositionIndex,
-            onItemSelected = { idx ->
-                achPositionIndex = idx
-                PrefManager.achievementNotificationPosition = achPositionKeys[idx]
-            },
-            colors = settingsTileColorsAlt(),
-        )
 
         SettingsSwitch(
             colors = settingsTileColorsAlt(),

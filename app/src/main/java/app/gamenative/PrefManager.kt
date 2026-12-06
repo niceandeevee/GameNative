@@ -1452,21 +1452,6 @@ object PrefManager {
         get() = getPref(USE_ALT_NOTIFICATION_ICON, false)
         set(value) = setPref(USE_ALT_NOTIFICATION_ICON, value)
 
-    private val ACHIEVEMENT_SHOW_NOTIFICATION = booleanPreferencesKey("achievement_show_notification")
-    var achievementShowNotification: Boolean
-        get() = getPref(ACHIEVEMENT_SHOW_NOTIFICATION, true)
-        set(value) { setPref(ACHIEVEMENT_SHOW_NOTIFICATION, value) }
-
-    private val ACHIEVEMENT_PLAY_SOUND = booleanPreferencesKey("achievement_play_sound")
-    var achievementPlaySound: Boolean
-        get() = getPref(ACHIEVEMENT_PLAY_SOUND, true)
-        set(value) { setPref(ACHIEVEMENT_PLAY_SOUND, value) }
-
-    private val ACHIEVEMENT_NOTIFICATION_POSITION = stringPreferencesKey("achievement_notification_position")
-    var achievementNotificationPosition: String
-        get() = getPref(ACHIEVEMENT_NOTIFICATION_POSITION, "bottom_right")
-        set(value) { setPref(ACHIEVEMENT_NOTIFICATION_POSITION, value) }
-
     private val WARN_BEFORE_EXIT = booleanPreferencesKey("warn_before_exit")
     var warnBeforeExit: Boolean
         get() = getPref(WARN_BEFORE_EXIT, false)

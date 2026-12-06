@@ -113,7 +113,6 @@ import java.util.EnumSet
 import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.AchievementWatcher
-import app.gamenative.service.SteamHostAchievementPoller
 import app.gamenative.service.SteamService
 import app.gamenative.workshop.WorkshopManager
 import app.gamenative.ui.component.LsfgQuickMenuState
@@ -4683,12 +4682,8 @@ private fun setupXEnvironment(
         throw e
     }
 
-    if (gameSource == GameSource.STEAM && container.isLaunchHeadlessSteam) {
-        val gameIdInt = ContainerUtils.extractGameIdFromContainerId(appId)
-        if (!bootToContainer) {
-            PluviaApp.steamHostAchievementPoller = SteamHostAchievementPoller(gameIdInt, context).also { it.start() }
-        }
-    } else if (gameSource == GameSource.STEAM) {
+    // With the real Steam client in the container, it records achievements itself.
+    if (gameSource == GameSource.STEAM && !container.isLaunchHeadlessSteam) {
         Timber.tag("achievements").d("Setting up achievements for Steam appID=$appId...")
         val gameIdInt = ContainerUtils.extractGameIdFromContainerId(appId)
         val configDirectory = SteamService.findSteamSettingsDir(context, gameIdInt)
@@ -4709,25 +4704,10 @@ private fun setupXEnvironment(
             }
 
             val watchDirs = SteamService.getGseSaveDirs(context, gameIdInt)
-            val cachedAchievements = SteamService.cachedAchievements
-                .takeIf { cachedAchAppId == gameIdInt }
-            val displayNameMap = cachedAchievements?.associate { ach ->
-                ach.name to (ach.displayName?.get(container.language)
-                    ?: ach.displayName?.get("english")
-                    ?: ach.name)
-            } ?: emptyMap()
-            val iconUrlMap = SteamService.cachedAchievements?.associate { ach ->
-                ach.name to ach.icon?.let {
-                    "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/$cachedAchAppId/$it"
-                }
-            } ?: emptyMap()
             PluviaApp.achievementWatcher = AchievementWatcher(
                 appId = gameIdInt,
                 watchDirs = watchDirs,
-                displayNameMap = displayNameMap,
-                iconUrlMap = iconUrlMap,
                 configDirectory = configDirectory,
-                context = context,
             ).also { it.start() }
         } else {
             Timber.tag("achievements").w("Skipping achievement watcher, no steam_settings dir found for appId=$appId")
