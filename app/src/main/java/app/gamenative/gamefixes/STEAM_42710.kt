@@ -68,6 +68,10 @@ import com.winlator.container.Container
  *   clips a fullscreen window inside its virtual desktop with this option; while clipped it moves
  *   the cursor from XI raw motion, relative to where the game last put it, and the X server sends no
  *   core motion during that grab (XServer.injectPointerMoveDelta).
+ * - Gamescope's relative pointer for the whole session (--force-grab-cursor): under gamescope, Xwayland replaces
+ *   GameNative's X server, so the X11 fix above doesn't apply there. Gamescope otherwise switches between absolute
+ *   and relative pointer modes as the game hides and shows its cursor, and absolute positions race the game's
+ *   per-frame recentring the same way. Kept relative, stick motion reaches Wine as relative steps only.
  */
 val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -91,6 +95,7 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
             setOf("d3d9.samplerAnisotropy = 16; d3d9.samplerLodBias = -0.3", "d3d9.samplerAnisotropy = 16", "d3d9.samplerAnisotropy = 0"),
         ),
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
+        ContainerSettingDefaultFix.gamescopeForceGrabCursor(true),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),

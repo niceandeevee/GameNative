@@ -28,6 +28,17 @@ object GamescopeSettings {
 
     const val EXTRA_GUEST_GL = "gamescopeGuestGl"
 
+    /**
+     * "1": gamescope keeps the pointer in relative mode for the whole session (`--force-grab-cursor`)
+     * instead of switching between absolute and relative as the game hides and shows its cursor.
+     */
+    const val EXTRA_FORCE_GRAB_CURSOR = "gamescopeForceGrabCursor"
+
+    /** The `--force-grab-cursor` argument when the container asks for it, else "". */
+    @JvmStatic
+    fun forceGrabCursorArg(container: Container?): String =
+        if (container?.getExtra(EXTRA_FORCE_GRAB_CURSOR, "") == "1") " --force-grab-cursor" else ""
+
     const val GUEST_GL_ZINK = "zink"
 
     const val GUEST_GL_KOPPER = "kopper"
