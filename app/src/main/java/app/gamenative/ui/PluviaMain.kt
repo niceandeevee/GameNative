@@ -68,7 +68,6 @@ import app.gamenative.service.SteamService
 import app.gamenative.service.download.SteamDownloadMode
 import app.gamenative.ui.component.AchievementOverlay
 import app.gamenative.ui.component.ConnectionStatusBanner
-import app.gamenative.ui.component.GameInviteOverlay
 import app.gamenative.ui.component.dialog.ContainerConfigDialog
 import app.gamenative.ui.component.dialog.LoadingDialog
 import app.gamenative.ui.component.dialog.MessageDialog
@@ -1370,7 +1369,6 @@ fun PluviaMain(
             }
 
             AchievementOverlay()
-            GameInviteOverlay()
         }
     }
 }

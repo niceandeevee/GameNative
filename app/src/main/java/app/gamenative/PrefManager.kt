@@ -1060,11 +1060,10 @@ object PrefManager {
      * Get or Set the last known Persona State. See [EPersonaState]
      */
     private val PERSONA_STATE = intPreferencesKey("persona_state")
+    // Always Invisible: this build signs in only to play, so friends never see the account online
+    // or what it is playing. The stored value is ignored.
     var personaState: EPersonaState
-        get() {
-            val value = getPref(PERSONA_STATE, EPersonaState.Online.code())
-            return EPersonaState.from(value)
-        }
+        get() = EPersonaState.Invisible
         set(value) {
             setPref(PERSONA_STATE, value.code())
         }

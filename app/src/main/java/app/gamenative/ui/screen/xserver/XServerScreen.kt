@@ -120,7 +120,6 @@ import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.QuickMenuAction
-import app.gamenative.ui.component.SteamInviteState
 import app.gamenative.ui.component.dialog.MessageDialog
 import app.gamenative.ui.component.parseBooleanExtra
 import app.gamenative.ui.component.parsePositiveFpsLimit
@@ -3093,14 +3092,10 @@ fun XServerScreen(
                 onFlowScaleChanged = ::applyLsfgFlowScale,
                 onPerformanceModeChanged = ::applyLsfgPerformanceMode,
             ),
-            onRequestOpen = { ui.showQuickMenu = true },
             onAnimationComplete = { isMenuVisible ->
                 if (isMenuVisible) {
-                    // An invite dialog the game asked for must not suspend it -- the game has to
-                    // keep running to receive the peer that's joining.
-                    if (!SteamInviteState.openedForGameRequest) pauseForOverlayIfAllowed()
+                    pauseForOverlayIfAllowed()
                 } else {
-                    SteamInviteState.openedForGameRequest = false
                     if (ui.shouldForceResumeOnMenuClose) {
                         forceResumeIfSuspended()
                         ui.shouldForceResumeOnMenuClose = false
