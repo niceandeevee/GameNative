@@ -9,6 +9,7 @@ project(gn_container_adrenotools LANGUAGES C CXX)
 # of the same name and fail to link on Samsung and Xiaomi devices. adrenotools and linkernsbypass
 # name it in their link lines but use nothing from it, so libraries that are not used are dropped.
 add_link_options(-Wl,--as-needed)
+include(${CMAKE_CURRENT_LIST_DIR}/../../lto.cmake)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../adrenotools-patched.cmake)
 
