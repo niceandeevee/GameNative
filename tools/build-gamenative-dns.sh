@@ -17,7 +17,7 @@ out="$APP/app/src/main/jniLibs/arm64-v8a/libgamenative_dns_v4mapped.so"
 
 # Compile from the source directory so the artifact records a plain file name.
 cd "$src_dir"
-"$BIN/clang" --target=aarch64-linux-android26 -shared -fPIC -O2 -Wall \
+"$BIN/clang" --target=aarch64-linux-android26 -shared -fPIC -O2 -flto=full -Wall \
     -Wl,-z,max-page-size=16384 \
     -o "$out" gamenative_dns_v4mapped.c -ldl
 

@@ -68,6 +68,7 @@ configure_and_build "$CPP" "$BUILD/main" vulkan_renderer
 
 for flavor in modern legacy; do
     dest="$REPO/app/src/$flavor/jniLibs/arm64-v8a"
+    [ -d "$dest" ] || continue
     cp "$BUILD/extras/libextras.so" "$dest/libextras.so"
     cp "$BUILD/extras/adrenotools-build/src/hook/libhook_impl.so" "$dest/libhook_impl.so"
     cp "$BUILD/main/libvulkan_renderer.so" "$dest/libvulkan_renderer.so"
