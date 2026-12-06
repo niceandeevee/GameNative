@@ -110,6 +110,7 @@ import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
 import app.gamenative.ui.enums.Orientation
 import java.util.EnumSet
+import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.AchievementWatcher
 import app.gamenative.service.SteamHostAchievementPoller
@@ -2456,6 +2457,16 @@ fun XServerScreen(
                             taskAffinityMask = ProcessHelper.getAffinityMask(container.getCPUList(true)).toShort().toInt()
                             taskAffinityMaskWoW64 = ProcessHelper.getAffinityMask(container.getCPUListWoW64(true)).toShort().toInt()
                             ui.win32AppWorkarounds?.setTaskAffinityMasks(taskAffinityMask, taskAffinityMaskWoW64)
+                            // A list counts as set only when it differs from the default, so a container
+                            // saved with the defaults keeps today's behaviour.
+                            val explicitMask = explicitAffinityMask(container.getCPUList(false), Container.getFallbackCPUList())
+                            val explicitMaskWoW64 = explicitAffinityMask(container.getCPUListWoW64(false), Container.getFallbackCPUListWoW64())
+                            ui.win32AppWorkarounds?.setExplicitTaskAffinityMaskWoW64(explicitMaskWoW64)
+                            if (isGamescopeSession) {
+                                ContainerAffinity.arm(getxServer().winHandler, explicitMask, explicitMaskWoW64)
+                            } else {
+                                ContainerAffinity.disarm()
+                            }
                             containerVariantChanged = hasContainerVariantChanged(container, imageFs)
                             firstTimeBoot = container.getExtra("appVersion").isEmpty() || containerVariantChanged
                             needsUnpacking = container.isNeedsUnpacking
@@ -3901,25 +3912,11 @@ fun getAvailableControlProfiles(context: Context): List<String> {
     return PluviaApp.inputControlsManager?.getProfiles(false)?.map { it.getName() } ?: emptyList()
 }
 
-private fun assignTaskAffinity(
-    window: Window,
-    winHandler: WinHandler,
-    taskAffinityMask: Int,
-    taskAffinityMaskWoW64: Int,
-) {
-    if (taskAffinityMask == 0) return
-    val processId = window.getProcessId()
-    val className = window.getClassName()
-    val processAffinity = if (window.isWoW64()) taskAffinityMaskWoW64 else taskAffinityMask
-
-    if (className.equals("steam.exe")) {
-        return;
-    }
-    if (processId > 0) {
-        winHandler.setProcessAffinity(processId, processAffinity)
-    } else if (!className.isEmpty()) {
-        winHandler.setProcessAffinity(window.getClassName(), processAffinity)
-    }
+/** The mask of a CPU list the user set, or 0 when it is unset or the same as the default. */
+internal fun explicitAffinityMask(cpuList: String?, fallback: String): Int {
+    if (cpuList.isNullOrEmpty()) return 0
+    val mask = ProcessHelper.getAffinityMask(cpuList).toShort().toInt() and 0xFFFF
+    return if (mask == (ProcessHelper.getAffinityMask(fallback).toShort().toInt() and 0xFFFF)) 0 else mask
 }
 
 /**
@@ -4987,6 +4984,7 @@ private fun exit(
     reason: String,
 ) {
     Timber.i("Exit called: $reason")
+    ContainerAffinity.disarm()
 
     if (!isExiting.compareAndSet(false, true)) {
         Timber.i("Exit already in progress, ignoring duplicate request")

@@ -74,6 +74,8 @@ public class WinHandler {
     private Thread initTimeoutThread;
     private InetAddress localhost;
     private OnGetProcessInfoListener onGetProcessInfoListener;
+    // Extra readers of GET_PROCESS replies (ContainerAffinity), alongside the task manager's listener.
+    private final java.util.concurrent.CopyOnWriteArrayList<OnGetProcessInfoListener> processInfoObservers = new java.util.concurrent.CopyOnWriteArrayList<>();
     private PreferredInputApi preferredInputApi;
     private final ByteBuffer receiveData;
     private final DatagramPacket receivePacket;
@@ -500,8 +502,11 @@ public class WinHandler {
             this.sendData.put(RequestCodes.LIST_PROCESSES);
             this.sendData.putInt(0);
             boolean sent = sendPacket(CLIENT_PORT);
-            if (!sent && (onGetProcessInfoListener = this.onGetProcessInfoListener) != null) {
-                onGetProcessInfoListener.onGetProcessInfo(0, 0, null);
+            if (!sent) {
+                if ((onGetProcessInfoListener = this.onGetProcessInfoListener) != null) {
+                    onGetProcessInfoListener.onGetProcessInfo(0, 0, null);
+                }
+                dispatchProcessInfo(0, 0, null);
             }
             Log.d(TAG, "WinHandler listProcesses " + (sent ? "sent" : "not sent"));
         });
@@ -593,6 +598,24 @@ public class WinHandler {
         synchronized (this.actions) {
             this.actions.add(action);
             this.actions.notify();
+        }
+    }
+
+    public void addProcessInfoObserver(OnGetProcessInfoListener observer) {
+        processInfoObservers.addIfAbsent(observer);
+    }
+
+    public void removeProcessInfoObserver(OnGetProcessInfoListener observer) {
+        processInfoObservers.remove(observer);
+    }
+
+    private void dispatchProcessInfo(int index, int count, ProcessInfo info) {
+        for (OnGetProcessInfoListener observer : processInfoObservers) {
+            try {
+                observer.onGetProcessInfo(index, count, info);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Process info observer failed", e);
+            }
         }
     }
 
@@ -715,7 +738,8 @@ public class WinHandler {
                 }
                 return;
             case RequestCodes.GET_PROCESS:
-                if (this.onGetProcessInfoListener == null) {
+                OnGetProcessInfoListener processInfoListener = this.onGetProcessInfoListener;
+                if (processInfoListener == null && processInfoObservers.isEmpty()) {
                     return;
                 }
                 ByteBuffer byteBuffer = this.receiveData;
@@ -729,7 +753,11 @@ public class WinHandler {
                 byte[] bytes = new byte[32];
                 this.receiveData.get(bytes);
                 String name = StringUtils.fromANSIString(bytes);
-                this.onGetProcessInfoListener.onGetProcessInfo(index, numProcesses, new ProcessInfo(pid, name, memoryUsage, affinityMask, wow64Process));
+                ProcessInfo processInfo = new ProcessInfo(pid, name, memoryUsage, affinityMask, wow64Process);
+                if (processInfoListener != null) {
+                    processInfoListener.onGetProcessInfo(index, numProcesses, processInfo);
+                }
+                dispatchProcessInfo(index, numProcesses, processInfo);
                 return;
             case RequestCodes.GET_GAMEPAD:
                 forgetLastSentGamepadState(port);
