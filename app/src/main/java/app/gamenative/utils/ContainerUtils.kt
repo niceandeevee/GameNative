@@ -174,6 +174,7 @@ object ContainerUtils {
             hdrEnabled = PrefManager.hdrEnabled,
             gamescopeOutputResolution = PrefManager.gamescopeOutputResolution,
             gamescopeGuestGl = PrefManager.gamescopeGuestGl,
+            gamescopeForceGrabCursor = PrefManager.gamescopeForceGrabCursor,
             neuralscaleBackend = PrefManager.neuralscaleBackend,
             neuralscaleSync = PrefManager.neuralscaleSync,
             neuralscaleSharpness = PrefManager.neuralscaleSharpness,
@@ -231,6 +232,7 @@ object ContainerUtils {
         PrefManager.hdrEnabled = containerData.hdrEnabled
         PrefManager.gamescopeOutputResolution = containerData.gamescopeOutputResolution
         PrefManager.gamescopeGuestGl = containerData.gamescopeGuestGl
+        PrefManager.gamescopeForceGrabCursor = containerData.gamescopeForceGrabCursor
         PrefManager.neuralscaleBackend = containerData.neuralscaleBackend
         PrefManager.neuralscaleSync = containerData.neuralscaleSync
         PrefManager.neuralscaleSharpness = containerData.neuralscaleSharpness
@@ -397,6 +399,7 @@ object ContainerUtils {
                 GamescopeSettings.EXTRA_GUEST_GL,
                 GamescopeSettings.GUEST_GL_DEFAULT,
             ),
+            gamescopeForceGrabCursor = container.getExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, "0") == "1",
             neuralscaleBackend = container.getExtra(
                 NeuralscaleSettings.EXTRA_BACKEND,
                 NeuralscaleSettings.BACKEND_DEFAULT,
@@ -625,6 +628,7 @@ object ContainerUtils {
         container.putExtra("sharpnessEffect", containerData.sharpnessEffect)
         container.putExtra(GamescopeSettings.EXTRA_OUTPUT_RESOLUTION, containerData.gamescopeOutputResolution)
         container.putExtra(GamescopeSettings.EXTRA_GUEST_GL, containerData.gamescopeGuestGl)
+        container.putExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, if (containerData.gamescopeForceGrabCursor) "1" else "0")
         container.putExtra(NeuralscaleSettings.EXTRA_BACKEND, containerData.neuralscaleBackend)
         container.putExtra(NeuralscaleSettings.EXTRA_SYNC, containerData.neuralscaleSync)
         container.putExtra(NeuralscaleSettings.EXTRA_SHARPNESS, containerData.neuralscaleSharpness.toString())
@@ -924,6 +928,7 @@ object ContainerUtils {
                 hdrEnabled = PrefManager.hdrEnabled,
                 gamescopeOutputResolution = PrefManager.gamescopeOutputResolution,
                 gamescopeGuestGl = PrefManager.gamescopeGuestGl,
+                gamescopeForceGrabCursor = PrefManager.gamescopeForceGrabCursor,
                 neuralscaleBackend = PrefManager.neuralscaleBackend,
                 neuralscaleSync = PrefManager.neuralscaleSync,
                 neuralscaleSharpness = PrefManager.neuralscaleSharpness,

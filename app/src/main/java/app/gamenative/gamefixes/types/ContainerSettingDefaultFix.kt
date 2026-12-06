@@ -1,6 +1,7 @@
 package app.gamenative.gamefixes
 
 import android.content.Context
+import app.gamenative.display.GamescopeSettings
 import com.winlator.container.Container
 import com.winlator.core.KeyValueSet
 import timber.log.Timber
@@ -56,6 +57,13 @@ class ContainerSettingDefaultFix(
         /** "Enable mod loaders": DLL overrides for mod loaders placed next to the game executable (ModDllOverrides). */
         fun loadMods(enabled: Boolean) = ContainerSettingDefaultFix(
             "loadMods", if (enabled) "1" else "0", { if (it.isLoadMods) "1" else "0" }, { c, v -> c.setLoadMods(v == "1") },
+        )
+
+        /** Gamescope sessions keep the pointer in relative mode throughout (`--force-grab-cursor`). */
+        fun gamescopeForceGrabCursor(enabled: Boolean) = ContainerSettingDefaultFix(
+            "gamescopeForceGrabCursor", if (enabled) "1" else "0",
+            { it.getExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, "0") },
+            { c, v -> c.putExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, v) },
         )
 
         /** One entry of the Windows components list ("1" = native DLLs, "0" = Wine's builtin). */

@@ -65,6 +65,8 @@ data class ContainerData(
     /** Gamescope output (`-W`/`-H`) resolution; [GamescopeSettings.OUTPUT_RESOLUTION_OFF] follows the container's General-tab screen size. */
     val gamescopeOutputResolution: String = GamescopeSettings.OUTPUT_RESOLUTION_DEFAULT,
     val gamescopeGuestGl: String = GamescopeSettings.GUEST_GL_DEFAULT,
+    /** Gamescope `--force-grab-cursor`: always relative mouse, like the X11 path's raw-motion pointer lock. */
+    val gamescopeForceGrabCursor: Boolean = false,
     val neuralscaleBackend: String = NeuralscaleSettings.BACKEND_DEFAULT,
     val neuralscaleSync: String = NeuralscaleSettings.SYNC_DEFAULT,
     val neuralscaleSharpness: Int = NeuralscaleSettings.SHARPNESS_DEFAULT,
@@ -180,6 +182,7 @@ data class ContainerData(
                     "hdrEnabled" to state.hdrEnabled,
                     "gamescopeOutputResolution" to state.gamescopeOutputResolution,
                     "gamescopeGuestGl" to state.gamescopeGuestGl,
+                    "gamescopeForceGrabCursor" to state.gamescopeForceGrabCursor,
                     "neuralscaleBackend" to state.neuralscaleBackend,
                     "neuralscaleSync" to state.neuralscaleSync,
                     "neuralscaleSharpness" to state.neuralscaleSharpness,
@@ -263,6 +266,7 @@ data class ContainerData(
                         ?: GamescopeSettings.OUTPUT_RESOLUTION_DEFAULT,
                     gamescopeGuestGl = (savedMap["gamescopeGuestGl"] as? String)
                         ?: GamescopeSettings.GUEST_GL_DEFAULT,
+                    gamescopeForceGrabCursor = (savedMap["gamescopeForceGrabCursor"] as? Boolean) ?: false,
                     neuralscaleBackend = (savedMap["neuralscaleBackend"] as? String)
                         ?: NeuralscaleSettings.BACKEND_DEFAULT,
                     neuralscaleSync = (savedMap["neuralscaleSync"] as? String)

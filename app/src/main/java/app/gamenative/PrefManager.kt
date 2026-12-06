@@ -251,6 +251,13 @@ object PrefManager {
             setPref(GAMESCOPE_GUEST_GL, value)
         }
 
+    private val GAMESCOPE_FORCE_GRAB_CURSOR = booleanPreferencesKey("gamescopeForceGrabCursor")
+    var gamescopeForceGrabCursor: Boolean
+        get() = getPref(GAMESCOPE_FORCE_GRAB_CURSOR, false)
+        set(value) {
+            setPref(GAMESCOPE_FORCE_GRAB_CURSOR, value)
+        }
+
     private val NEURALSCALE_BACKEND = stringPreferencesKey("neuralscaleBackend")
     var neuralscaleBackend: String
         get() = getPref(NEURALSCALE_BACKEND, NeuralscaleSettings.BACKEND_DEFAULT)

@@ -179,6 +179,19 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                     },
                 )
             }
+            // Gamescope relative mouse: the stick / touch mouse moves the camera through Xwayland's pointer lock
+            // instead of absolute warps, the gamescope analog of the X11 raw-motion grab path. Launch-time flag.
+            if (!isX11Display) {
+                SettingsSwitch(
+                    colors = settingsTileColorsAlt(),
+                    title = { Text(text = stringResource(R.string.gamescope_force_grab_cursor)) },
+                    subtitle = { Text(text = stringResource(R.string.gamescope_force_grab_cursor_description)) },
+                    state = config.gamescopeForceGrabCursor,
+                    onCheckedChange = {
+                        state.config.value = config.copy(gamescopeForceGrabCursor = it)
+                    },
+                )
+            }
             DxWrapperSection(state)
             // Bionic: Exposed Vulkan Extensions (same UI as Vortek)
             SettingsMultiListDropdown(

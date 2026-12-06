@@ -665,6 +665,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 + (hdr ? " --hdr-enabled" : "")
                 + (reshade.isEmpty() ? "" : " --reshade-effect " + reshade)
                 + GamescopeSettings.scalerArg(container)
+                + GamescopeSettings.forceGrabCursorArg(container)
                 + gamescopeModeGeometry() + " -- " + command;
     }
 
