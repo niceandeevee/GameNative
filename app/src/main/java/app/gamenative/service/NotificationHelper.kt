@@ -24,6 +24,7 @@ class NotificationHelper @Inject constructor(@ApplicationContext appContext: Con
 
     companion object {
         private const val CHANNEL_ID = "pluvia_foreground_service"
+        const val CHANNEL_SERVICE = CHANNEL_ID
         private const val CHANNEL_NAME = "GameNative Foreground Service"
         private const val GROUP_KEY = "app.gamenative.services"
 
@@ -31,8 +32,23 @@ class NotificationHelper @Inject constructor(@ApplicationContext appContext: Con
         private const val NOTIFICATION_ID_SUMMARY = 100
 
         const val ACTION_EXIT = "com.oxgames.pluvia.EXIT"
+        const val ACTION_CANCEL_SAVE_UPLOAD = "app.gamenative.CANCEL_SAVE_UPLOAD"
+
+        const val NOTIFICATION_ID_SAVE_UPLOAD = 63
 
         private const val NO_PROGRESS = -2
+
+        fun createServiceChannel(context: Context) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Allows to display GameNative foreground notifications"
+                setShowBadge(false)
+            }
+            (context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
     }
 
     private val notificationManager: NotificationManager =
@@ -44,25 +60,12 @@ class NotificationHelper @Inject constructor(@ApplicationContext appContext: Con
     private var summaryContent: String = "Connected"
 
     init {
-        createNotificationChannel()
+        createServiceChannel(context)
     }
 
     private fun serviceNameFor(id: Int): String = when (id) {
         NOTIFICATION_ID_STEAM -> "Steam"
         else -> context.getString(R.string.app_name)
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = "Allows to display GameNative foreground notifications"
-            setShowBadge(false)
-        }
-
-        notificationManager.createNotificationChannel(channel)
     }
 
     @Synchronized

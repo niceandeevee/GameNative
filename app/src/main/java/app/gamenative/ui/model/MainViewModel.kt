@@ -14,7 +14,6 @@ import app.gamenative.db.dao.LibraryPlayHistoryDao
 import app.gamenative.di.IAppTheme
 import app.gamenative.enums.AppTheme
 import app.gamenative.enums.LoginResult
-import app.gamenative.enums.PathType
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
 import app.gamenative.service.ActiveGameRegistry
@@ -37,10 +36,12 @@ import `in`.dragonbra.javasteam.steam.handlers.steamapps.AppProcessInfo
 import java.nio.file.Paths
 import javax.inject.Inject
 import kotlin.io.path.name
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import app.gamenative.service.cloud.CloseSyncTracker
 import app.gamenative.utils.LaunchSkip
+import app.gamenative.service.cloud.ExitCloudSync
+import app.gamenative.service.cloud.PendingSaveUploads
+import app.gamenative.service.cloud.SaveUploadService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -499,6 +500,7 @@ class MainViewModel @Inject constructor(
         gameWindowSeen = false
         gamePlayedThisSession = true
         PrefManager.hasAttemptedGameLaunch = true
+        PendingSaveUploads.remove(context, appId)
         // Show booting splash before launching the app
         viewModelScope.launch {
             viewModelScope.launch(Dispatchers.IO) {
@@ -592,7 +594,7 @@ class MainViewModel @Inject constructor(
 
                 // read once per exit, so a failure is never left for a later game
                 app.gamenative.ui.screen.xserver.SteamHostStatusWatch.takeFailure()
-                handleExitCloudSync(context, appId, gameId)
+                handleExitCloudSync(context, appId)
                 closeSync.complete()
 
                 // Prompt user to save temporary container configuration if one was applied
@@ -615,30 +617,16 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    private suspend fun handleExitCloudSync(context: Context, appId: String, gameId: Int) {
-        val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
-        // isOffline is derived from Steam's login state (see PluviaMain's startDestination / onClickPlay)
-        // so only gate Steam on it.
-        val isLocalSavesOnly = ContainerUtils.isLocalSavesOnly(context, appId)
-        if (isLocalSavesOnly || (gameSource == GameSource.STEAM && isOffline.value)) {
-            Timber.tag("Exit").i("Local saves only or offline mode enabled for $appId — skipping cloud sync on exit")
+    private suspend fun handleExitCloudSync(context: Context, appId: String) {
+        if (ContainerUtils.isLocalSavesOnly(context, appId)) {
+            Timber.tag("Exit").i("Local saves only for $appId — skipping cloud sync on exit")
             return
         }
-
-        if (gameSource == GameSource.STEAM) {
-            try {
-                val container = withContext(Dispatchers.IO) {
-                    ContainerUtils.getContainer(context, appId)
-                }
-                SteamService.closeApp(context, gameId, isOffline.value) { prefix ->
-                    PathType.from(prefix).toAbsPath(container, gameId, SteamService.userSteamId!!.accountID)
-                }.await()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Timber.tag("Steam").e(t, "[Cloud Saves] Exception during close app sync for $gameId")
-            }
+        if (!ExitCloudSync.isReady(context, appId) && SaveUploadService.enqueue(context, appId)) {
+            Timber.tag("Exit").i("No connection for $appId — save upload waits for one")
+            return
         }
+        ExitCloudSync.run(context, appId)
     }
 
     private fun startBootGameExitWatch(context: Context, appId: String) = viewModelScope.launch(Dispatchers.IO) {

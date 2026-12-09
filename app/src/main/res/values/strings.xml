@@ -2233,4 +2233,7 @@
     <string name="gyro_degrees_per_second_value">%1$.1f°/s</string>
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
+    <string name="save_upload_waiting">Waiting for a connection to upload your save</string>
+    <string name="save_upload_uploading">Uploading your save</string>
+    <string name="save_upload_cancel">Cancel upload</string>
 </resources>
