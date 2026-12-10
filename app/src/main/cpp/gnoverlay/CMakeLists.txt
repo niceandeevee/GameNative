@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(gnoverlay C)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../lto.cmake)
+
 set(CMAKE_C_STANDARD 11)
 
 add_library(gnoverlay SHARED
@@ -25,7 +27,7 @@ target_compile_options(gnoverlay PRIVATE
         -fvisibility=hidden
         -U_FORTIFY_SOURCE
         -D_FORTIFY_SOURCE=0
-        -O2
+        -O3
         -Wall
         -Wextra
 )

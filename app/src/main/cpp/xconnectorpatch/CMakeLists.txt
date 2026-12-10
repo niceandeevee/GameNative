@@ -4,6 +4,8 @@ set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} -s")
 
 project(XConnectorPatch C)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../lto.cmake)
+
 add_library(xconnectorpatch SHARED xconnectorpatch.c)
 
 target_link_libraries(xconnectorpatch log)
