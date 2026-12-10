@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(evshim C)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../lto.cmake)
+
 set(CMAKE_C_STANDARD 11)
 
 set(SDL2_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/../third_party)

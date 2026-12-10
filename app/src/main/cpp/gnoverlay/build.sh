@@ -9,7 +9,7 @@ OUT="$HERE/out/bionic"
 mkdir -p "$OUT"
 
 "$BIN/clang" --target=aarch64-linux-android29 \
-    -std=gnu11 -O2 -fPIC -shared -fvisibility=hidden \
+    -std=gnu11 -O3 -fPIC -shared -fvisibility=hidden \
     -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wextra \
     -o "$OUT/libgnoverlay.so" \
     "$HERE/gnoverlay_core.c" "$HERE/gnoverlay_hooks.c" \

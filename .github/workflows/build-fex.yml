@@ -15,6 +15,17 @@ on:
       version_code:
         description: Version code (raise it for every new build)
         default: '1'
+      cpu_flags:
+        description: CPU flags for both DLLs (empty = FEX's generic ARMv8.0 build)
+        default: '-march=armv8.6-a+fp16 -mtune=cortex-x4'
+      arm64ec_lto:
+        description: Full LTO for the ARM64EC DLL too (falls back to no LTO if the link fails)
+        type: boolean
+        default: true
+      probe:
+        description: Run the ARM64EC LTO diagnostic (tools/fex/ec-lto-probe.sh) and skip publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -61,23 +72,54 @@ jobs:
           tar -xf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$HOME/llvm-mingw" --strip-components=1
           echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
 
+      - name: ARM64EC LTO probe
+        if: ${{ inputs.probe }}
+        run: bash tools/fex/ec-lto-probe.sh
+
       - name: Build
+        env:
+          CPU_FLAGS: ${{ inputs.cpu_flags }}
         run: |
           cd fex
-          for target in wow64 arm64ec; do
-            case "$target" in
-              # LTO: full for WOW64 (tools/fex/lto-full.cmake). ARM64EC links with no LTO: with thin or full LTO,
-              # llvm-mingw's linker loses libc++ symbols under ARM64EC mangling ("(EC symbol)" in libFEXCore.dll).
-              wow64) cc=aarch64; lto=True ;;
-              arm64ec) cc=arm64ec; lto=False ;;
-            esac
-            cmake -S . -B "build_$target" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
-              -DMINGW_TRIPLE=${cc}-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
-              -DENABLE_LTO=$lto -DCMAKE_PROJECT_INCLUDE="$GITHUB_WORKSPACE/tools/fex/lto-full.cmake" -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
-              -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF
-            cmake --build "build_$target"
-            DESTDIR="$PWD/install" cmake --build "build_$target" -t install
+          # CPU flags: with -march in CMAKE_C/CXX_FLAGS, FEX adds no -march/-mcpu of its own (TUNE_* are then unused).
+          # They tune FEX's own compiled code for the device; the x86 code FEX emits at run time already uses the
+          # host CPU's features (it detects them on startup) whatever these flags are.
+          build() { # build <dir> <triple> <lto> [extra cmake args]
+            cmake -S . -B "$1" "${@:4}" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+              -DMINGW_TRIPLE=$2-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
+              -DCMAKE_C_FLAGS="$CPU_FLAGS" -DCMAKE_CXX_FLAGS="$CPU_FLAGS" \
+              -DENABLE_LTO=$3 -DCMAKE_PROJECT_INCLUDE="$GITHUB_WORKSPACE/tools/fex/lto-full.cmake" -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
+              -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF &&
+            cmake --build "$1"
+          }
+          # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake).
+          build build_wow64 aarch64 True
+          DESTDIR="$PWD/install" cmake --build build_wow64 -t install
+          # ARM64EC (64-bit games): built without LTO first (the fallback, and the source of the keep object), then
+          # with full LTO when asked. lld drops the static library members LTO-compiled ARM64EC code calls
+          # ("undefined symbol: ... (EC symbol)"); tools/fex/ec-lto-keep.sh writes an object that references them.
+          build build_arm64ec_nolto arm64ec False
+          ecdir=build_arm64ec_nolto; ec_lto=False
+          if [ "${{ inputs.arm64ec_lto }}" = true ]; then
+            bash ../tools/fex/ec-lto-keep.sh build_arm64ec_nolto "$PWD/ec-lto-keep.S"
+            # lld can't resolve assembly's mangled "#SyncThreadContext" against the LTO definition (keeping the
+            # symbol isn't enough); call it by its plain name, the ARM64EC alias of the native function, as
+            # LTO-compiled code does. Only the LTO build sees this: the fallback above is already built.
+            sed -i 's/bl "#SyncThreadContext"/bl SyncThreadContext/' Source/Windows/ARM64EC/Module.S
+            grep -n "SyncThreadContext" Source/Windows/ARM64EC/Module.S
+            if LDFLAGS="-Wl,--error-limit=0" build build_arm64ec arm64ec True -DGN_FEX_EC_KEEP="$PWD/ec-lto-keep.S"; then
+              ecdir=build_arm64ec; ec_lto=True
+            else
+              echo "::warning::ARM64EC LTO link failed; shipping the ARM64EC DLL built without LTO"
+            fi
+          fi
+          DESTDIR="$PWD/install" cmake --build $ecdir -t install
+          echo "EC_LTO=$ec_lto" >> "$GITHUB_ENV"
+          # Evidence in the log: the CPU flags reached every compile, and the LTO DLL differs from the fallback.
+          for d in build_wow64 build_arm64ec_nolto build_arm64ec; do
+            [ -f $d/build.ninja ] && echo "$d: $(grep -c -- "-march=" $d/build.ninja) build lines with -march"
           done
+          ls -l build_*/Bin/lib*fex.dll
           find install -type f
 
       - name: Package .wcp
@@ -100,7 +142,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "$name",
             "versionCode": $code,
-            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative breakpoint patches",
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative patches; LTO wow64 full, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
             "files": [${files%,}]
           }
           EOF
@@ -109,7 +151,13 @@ jobs:
           tar -C "$pkg" -cf - profile.json system32 | zstd -19 -o "$out"
           echo "WCP=$out" >> "$GITHUB_ENV"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.WCP }}
+          path: ${{ env.WCP }}
+
       - name: Publish
+        if: ${{ !inputs.probe }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
