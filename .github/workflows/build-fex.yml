@@ -102,6 +102,11 @@ jobs:
           ecdir=build_arm64ec_nolto; ec_lto=False
           if [ "${{ inputs.arm64ec_lto }}" = true ]; then
             bash ../tools/fex/ec-lto-keep.sh build_arm64ec_nolto "$PWD/ec-lto-keep.S"
+            # lld can't resolve assembly's mangled "#SyncThreadContext" against the LTO definition (keeping the
+            # symbol isn't enough); call it by its plain name, the ARM64EC alias of the native function, as
+            # LTO-compiled code does. Only the LTO build sees this: the fallback above is already built.
+            sed -i 's/bl "#SyncThreadContext"/bl SyncThreadContext/' Source/Windows/ARM64EC/Module.S
+            grep -n "SyncThreadContext" Source/Windows/ARM64EC/Module.S
             if LDFLAGS="-Wl,--error-limit=0" build build_arm64ec arm64ec True -DGN_FEX_EC_KEEP="$PWD/ec-lto-keep.S"; then
               ecdir=build_arm64ec; ec_lto=True
             else
