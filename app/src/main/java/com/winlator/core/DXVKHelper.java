@@ -19,7 +19,13 @@ public class DXVKHelper {
 
     public static void setEnvVars(Context context, KeyValueSet config, EnvVars envVars) {
         ImageFs imageFs = ImageFs.find(context);
-        envVars.put("DXVK_STATE_CACHE_PATH", "/data/data/app.gamenative/files/imagefs"+ImageFs.CACHE_PATH);
+        // DXVK opens this through Wine like DXVK_CONFIG_FILE below: a bare "/data/..." is read against the
+        // current drive (C:\data\data\...), which doesn't exist, and DXVK only creates the last directory,
+        // so the state cache (which gplasync's DXVK_GPLASYNCCACHE also lives in) was never written and every
+        // launch rebuilt its pipelines. Pass it through z: and make sure the directory exists.
+        File stateCacheDir = new File(imageFs.cache_path);
+        if (!stateCacheDir.isDirectory() && !stateCacheDir.mkdirs()) Log.w(TAG, "Could not create " + stateCacheDir);
+        envVars.put("DXVK_STATE_CACHE_PATH", toWinePath(stateCacheDir));
         envVars.put("DXVK_LOG_LEVEL", "none");
 
         File dxvkConfigFile = new File(imageFs.config_path+"/dxvk.conf");

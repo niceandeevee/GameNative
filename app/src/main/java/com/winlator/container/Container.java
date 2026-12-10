@@ -1265,11 +1265,42 @@ public class Container {
         return cpuList;
     }
 
+    /**
+     * 32-bit (WoW64) processes default to the cores outside the slowest cluster, read from each core's
+     * cpuinfo_max_freq: on a Snapdragon 8 Gen 3 that is cores 2-7 (five Cortex-A720 and the Cortex-X4), where
+     * "the upper half" left out two of the big cores. Without frequency data (or with a single cluster) it is
+     * the upper half of the cores, as before.
+     */
     public static String getFallbackCPUListWoW64() {
-        String cpuList = "";
         int numProcessors = Runtime.getRuntime().availableProcessors();
-        for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
-        return cpuList;
+        long[] maxFreq = new long[numProcessors];
+        long lowest = Long.MAX_VALUE, highest = 0;
+        for (int i = 0; i < numProcessors; i++) {
+            maxFreq[i] = readCpuMaxFreq(i);
+            if (maxFreq[i] <= 0) { lowest = -1; break; }
+            lowest = Math.min(lowest, maxFreq[i]);
+            highest = Math.max(highest, maxFreq[i]);
+        }
+        StringBuilder cpuList = new StringBuilder();
+        if (lowest > 0 && highest > lowest) {
+            for (int i = 0; i < numProcessors; i++) {
+                if (maxFreq[i] > lowest) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
+            }
+        }
+        if (cpuList.length() == 0) {
+            for (int i = numProcessors / 2; i < numProcessors; i++) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
+        }
+        return cpuList.toString();
+    }
+
+    private static long readCpuMaxFreq(int cpu) {
+        java.io.File file = new java.io.File("/sys/devices/system/cpu/cpu" + cpu + "/cpufreq/cpuinfo_max_freq");
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file))) {
+            String line = reader.readLine();
+            return line != null ? Long.parseLong(line.trim()) : -1;
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     // Disable external mouse input
