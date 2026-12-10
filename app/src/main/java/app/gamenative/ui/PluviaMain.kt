@@ -75,6 +75,7 @@ import app.gamenative.ui.components.BootingSplash
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.enums.ConnectionState
 import app.gamenative.launch.AnticheatGate
+import app.gamenative.launch.BaseGameGate
 import app.gamenative.launch.SteamAgreementGate
 import app.gamenative.ui.enums.DialogType
 import app.gamenative.ui.enums.Orientation
@@ -1020,6 +1021,7 @@ fun PluviaMain(
             )
 
             SteamAgreementGate.Prompt()
+            BaseGameGate.Prompt()
             AnticheatGate.Prompt()
 
             val scope = rememberCoroutineScope()
@@ -1439,6 +1441,12 @@ fun preLaunchApp(
             setLoadingDialogVisible(false)
             return@launch
         }
+        if (!bootToContainer && ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM &&
+            !BaseGameGate.confirm(context, appId, isOffline, setLoadingDialogVisible)
+        ) {
+            setLoadingDialogVisible(false)
+            return@launch
+        }
 
         // create container if it does not already exist
         // TODO: combine somehow with container creation in HomeLibraryAppScreen
@@ -1469,6 +1477,7 @@ fun preLaunchApp(
             )
             return@launch
         }
+        BaseGameGate.storeAnswer(context, container, useTemporaryOverride)
 
         // Clear session metadata on every launch to ensure fresh values
         container.clearSessionMetadata()

@@ -30,6 +30,7 @@ import app.gamenative.data.GameProcessInfo
 import app.gamenative.data.GameSource
 import app.gamenative.data.LaunchInfo
 import app.gamenative.data.forBranch
+import app.gamenative.data.windowsLaunchEntries
 import app.gamenative.data.OwnedGames
 import app.gamenative.data.PostSyncInfo
 import app.gamenative.data.SteamAgreementState
@@ -2665,10 +2666,8 @@ class SteamService : Service(), IChallengeUrlChanged {
 
         fun getWindowsLaunchInfos(appId: Int): List<LaunchInfo> {
             return getAppInfoOf(appId)?.let { appInfo ->
-                appInfo.config.launch.filter { launchInfo ->
-                    // since configOS was unreliable and configArch was even more unreliable
-                    launchInfo.executable.endsWith(".exe", ignoreCase = true)
-                }.forBranch { getInstalledApp(appId)?.branch }
+                // by file type, since configOS was unreliable and configArch was even more unreliable
+                appInfo.config.launch.windowsLaunchEntries { getInstalledApp(appId)?.branch }
             }.orEmpty()
         }
 

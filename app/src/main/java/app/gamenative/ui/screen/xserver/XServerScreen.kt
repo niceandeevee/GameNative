@@ -133,6 +133,7 @@ import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.downloader.CoreDriverDownloader
 import app.gamenative.utils.protonFixes.CommonControlsV6
 import app.gamenative.utils.CustomGameScanner
+import app.gamenative.utils.DotNetCoreDetector
 import app.gamenative.utils.LsfgQuickMenuHelper
 import app.gamenative.utils.LsfgVkManager
 import app.gamenative.utils.ManifestComponentHelper
@@ -4385,6 +4386,13 @@ private fun setupXEnvironment(
         preInstallCommands.firstOrNull()?.executable ?: gameExecutable
     guestProgramLauncherComponent.isWoW64Mode = wow64Mode
     if (!container.isLaunchRealSteam) envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
+    if (!bootToContainer && !testGraphics) {
+        val installDir = container.drives?.let { ContainerUtils.getADrivePath(it) }?.let { File(it) }
+        if (installDir != null && runCatching { DotNetCoreDetector.isDotNetCore(installDir) }.getOrDefault(false)) {
+            Timber.i(".NET Core runtime found in $installDir, applying its runtime defaults")
+            DotNetCoreDetector.DEFAULT_ENV.forEach { (name, value) -> envVars.put(name, value) }
+        }
+    }
 
     envVars.putAll(container.envVars)
     if (container.isLoadMods && !bootToContainer && !testGraphics) ModDllOverrides.apply(container, envVars)
