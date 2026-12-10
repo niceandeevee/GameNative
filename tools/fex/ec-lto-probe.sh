@@ -36,6 +36,10 @@ try full_exe     $cxx -O2 -flto=full -static -Dprobe=main_probe t.cpp -Wl,--entr
 $cxx -O2 -c keep.cpp -o keep.o
 try full_keepobj $cxx -O2 -flto=full -shared -static t.cpp keep.o -o f.dll
 try full_wholeac $cxx -O2 -flto=full -shared -static t.cpp -Wl,--whole-archive -lc++ -Wl,--no-whole-archive -o g.dll
+mkdir -p kb/CMakeFiles/t.dir && $cxx -O2 -c t.cpp -o kb/CMakeFiles/t.dir/t.obj
+bash "$OLDPWD/tools/fex/ec-lto-keep.sh" kb keep.S >/dev/null && $cxx -c keep.S -o keepS.o && grep -c xword keep.S
+try full_keepgen  $cxx -O2 -flto=full -shared -static t.cpp keepS.o -o h.dll
+try full_keepgen_nodefault $cxx -O2 -flto=full -shared -static -nostdlib -nostartfiles -nodefaultlibs t.cpp keepS.o -lc++ -lc++abi -lunwind $($cxx -print-libgcc-file-name) -lucrt -lkernel32 -Wl,--entry=0 -o i.dll
 lib=$($cxx -print-file-name=libc++.a)
 echo "libc++: $lib"
 llvm-nm -A "$lib" 2>/dev/null | grep -m6 "lock@mutex@__1@std" || true

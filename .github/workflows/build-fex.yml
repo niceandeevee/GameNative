@@ -84,8 +84,8 @@ jobs:
           # CPU flags: with -march in CMAKE_C/CXX_FLAGS, FEX adds no -march/-mcpu of its own (TUNE_* are then unused).
           # They tune FEX's own compiled code for the device; the x86 code FEX emits at run time already uses the
           # host CPU's features (it detects them on startup) whatever these flags are.
-          build() { # build <dir> <triple> <lto>
-            cmake -S . -B "$1" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+          build() { # build <dir> <triple> <lto> [extra cmake args]
+            cmake -S . -B "$1" "${@:4}" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
               -DMINGW_TRIPLE=$2-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
               -DCMAKE_C_FLAGS="$CPU_FLAGS" -DCMAKE_CXX_FLAGS="$CPU_FLAGS" \
               -DENABLE_LTO=$3 -DCMAKE_PROJECT_INCLUDE="$GITHUB_WORKSPACE/tools/fex/lto-full.cmake" -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
@@ -95,17 +95,26 @@ jobs:
           # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake).
           build build_wow64 aarch64 True
           DESTDIR="$PWD/install" cmake --build build_wow64 -t install
-          # ARM64EC (64-bit games): full LTO when asked. llvm-mingw's linker has lost libc++/CRT symbols under ARM64EC
-          # mangling with LTO before ("(EC symbol)" in libFEXCore.dll), so a failed link falls back to no LTO.
-          ec_lto=False
+          # ARM64EC (64-bit games): built without LTO first (the fallback, and the source of the keep object), then
+          # with full LTO when asked. lld drops the static library members LTO-compiled ARM64EC code calls
+          # ("undefined symbol: ... (EC symbol)"); tools/fex/ec-lto-keep.sh writes an object that references them.
+          build build_arm64ec_nolto arm64ec False
+          ecdir=build_arm64ec_nolto; ec_lto=False
           if [ "${{ inputs.arm64ec_lto }}" = true ]; then
-            if LDFLAGS="-Wl,--error-limit=0" build build_arm64ec arm64ec True; then ec_lto=True
-            else echo "::warning::ARM64EC LTO link failed; building the ARM64EC DLL without LTO"; fi
+            bash ../tools/fex/ec-lto-keep.sh build_arm64ec_nolto "$PWD/ec-lto-keep.S"
+            if LDFLAGS="-Wl,--error-limit=0" build build_arm64ec arm64ec True -DGN_FEX_EC_KEEP="$PWD/ec-lto-keep.S"; then
+              ecdir=build_arm64ec; ec_lto=True
+            else
+              echo "::warning::ARM64EC LTO link failed; shipping the ARM64EC DLL built without LTO"
+            fi
           fi
-          [ $ec_lto = True ] || build build_arm64ec_nolto arm64ec False
-          [ $ec_lto = True ] && ecdir=build_arm64ec || ecdir=build_arm64ec_nolto
           DESTDIR="$PWD/install" cmake --build $ecdir -t install
           echo "EC_LTO=$ec_lto" >> "$GITHUB_ENV"
+          # Evidence in the log: the CPU flags reached every compile, and the LTO DLL differs from the fallback.
+          for d in build_wow64 build_arm64ec_nolto build_arm64ec; do
+            [ -f $d/build.ninja ] && echo "$d: $(grep -c -- "-march=" $d/build.ninja) build lines with -march"
+          done
+          ls -l build_*/Bin/lib*fex.dll
           find install -type f
 
       - name: Package .wcp
