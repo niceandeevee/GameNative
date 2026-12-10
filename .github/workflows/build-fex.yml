@@ -113,7 +113,13 @@ jobs:
               echo "::warning::ARM64EC LTO link failed; shipping the ARM64EC DLL built without LTO"
             fi
           fi
-          DESTDIR="$PWD/install" cmake --build $ecdir -t install
+          if [ $ec_lto = True ]; then
+            # The LTO build leaves out FEXOfflineCompiler64.exe (tools/fex/lto-full.cmake), which its install step
+            # expects; the package only takes the DLL, so copy that (already patched for Wine at link time).
+            install -D -m 755 build_arm64ec/Bin/libarm64ecfex.dll install/usr/lib/wine/aarch64-windows/libarm64ecfex.dll
+          else
+            DESTDIR="$PWD/install" cmake --build $ecdir -t install
+          fi
           echo "EC_LTO=$ec_lto" >> "$GITHUB_ENV"
           # Evidence in the log: the CPU flags reached every compile, and the LTO DLL differs from the fallback.
           for d in build_wow64 build_arm64ec_nolto build_arm64ec; do
