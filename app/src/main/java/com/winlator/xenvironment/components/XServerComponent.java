@@ -26,6 +26,8 @@ public class XServerComponent extends EnvironmentComponent {
         connector = new XConnectorEpoll(socketConfig, new XClientConnectionHandler(xServer), new XClientRequestHandler());
         connector.setInitialInputBufferCapacity(262144);
         connector.setCanReceiveAncillaryMessages(true);
+        // Every X request, Present and DRI3 included, is handled on this one thread: each game frame passes through it.
+        connector.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         connector.start();
     }
 

@@ -18,6 +18,8 @@ public class XConnectorEpoll implements Runnable {
     private final int shutdownFd;
     private boolean running = false;
     private boolean multithreadedClients = false;
+    // Linux nice value for the connector's threads (android.os.Process.THREAD_PRIORITY_*); null keeps the default.
+    private Integer threadPriority = null;
     private boolean canReceiveAncillaryMessages = false;
     private boolean monitorClients = true;
     private int initialInputBufferCapacity = 128;
@@ -123,6 +125,7 @@ public class XConnectorEpoll implements Runnable {
 
     @Override // java.lang.Runnable
     public void run() {
+        applyThreadPriority();
         while (this.running) {
             if (!doEpollIndefinitely(this.epollFd, this.serverFd, !this.multithreadedClients && this.monitorClients)) {
                 if (this.running) {
@@ -141,6 +144,7 @@ public class XConnectorEpoll implements Runnable {
         if (this.multithreadedClients) {
             client.shutdownFd = createEventFd();
             client.pollThread = new Thread(() -> {
+                applyThreadPriority();
                 connectionHandler.handleNewConnection(client);
                 while (client.connected &&                        // stay in loop
                         waitForSocketRead(client.clientSocket.fd,  // until socket readable
@@ -299,6 +303,24 @@ public class XConnectorEpoll implements Runnable {
 
     public void setInitialOutputBufferCapacity(int initialOutputBufferCapacity) {
         this.initialOutputBufferCapacity = initialOutputBufferCapacity;
+    }
+
+    /**
+     * Runs the connector's threads at this nice value. They sleep in epoll, so a higher priority costs
+     * nothing at idle; it lets a request (a frame being presented, audio being written) run as soon as
+     * it arrives instead of waiting behind the game's own busy threads on the same core.
+     */
+    public void setThreadPriority(int threadPriority) {
+        this.threadPriority = threadPriority;
+    }
+
+    private void applyThreadPriority() {
+        if (threadPriority == null) return;
+        try {
+            android.os.Process.setThreadPriority(threadPriority);
+        } catch (RuntimeException e) {
+            Log.w(TAG, logPrefix() + " Could not set thread priority " + threadPriority, e);
+        }
     }
 
     public void setMultithreadedClients(boolean multithreadedClients) {

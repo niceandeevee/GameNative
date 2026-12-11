@@ -33,6 +33,8 @@ public class ALSAServerComponent extends EnvironmentComponent {
         XConnectorEpoll xConnectorEpoll = new XConnectorEpoll(this.socketConfig, new ALSAClientConnectionHandler(this.options, imagefs.getVariant()), new ALSARequestHandler());
         this.connector = xConnectorEpoll;
         xConnectorEpoll.setMultithreadedClients(true);
+        // Each client's thread writes its PCM data to Android; a late wake-up is an audio underrun.
+        xConnectorEpoll.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
         this.connector.start();
         isPaused = false;
     }
