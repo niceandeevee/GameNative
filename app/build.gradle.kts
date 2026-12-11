@@ -124,9 +124,9 @@ android {
             useLegacyPackaging = true
         }
         dex {
-            // Store the dex compressed: the APK download is about 10 MB smaller. Android unpacks and
-            // compiles it at install time either way, so installed size is about the same.
-            useLegacyPackaging = true
+            // Store the dex uncompressed: ART reads it in place instead of unpacking it at install and
+            // on every recompile. The APK is larger; speed comes first.
+            useLegacyPackaging = false
         }
     }
     testOptions {

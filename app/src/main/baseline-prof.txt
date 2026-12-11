@@ -1,0 +1,7 @@
+# Compile the app's own code ahead of time at install, instead of interpreting and JIT-compiling it
+# in the first sessions after every update. Sideloaded APKs get no cloud profile, and the X server,
+# input and renderer glue in com.winlator run on every frame and X request.
+HSPLcom/winlator/**->**(**)**
+Lcom/winlator/**;
+HSPLapp/gamenative/**->**(**)**
+Lapp/gamenative/**;
