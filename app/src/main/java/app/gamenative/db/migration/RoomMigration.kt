@@ -429,3 +429,10 @@ private fun migrateNexusModSupportToV24(connection: SQLiteConnection) {
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_mod_overwrite_manifest_install_id` ON `mod_overwrite_manifest` (`install_id`)")
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_mod_overwrite_manifest_target_path` ON `mod_overwrite_manifest` (`target_path`)")
 }
+
+/** Index steam_app.dlc_for_app_id for the library's owned-apps query and the DLC lookups. */
+internal val ROOM_MIGRATION_V30_to_V31 = object : Migration(30, 31) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_steam_app_dlc_for_app_id` ON `steam_app` (`dlc_for_app_id`)")
+    }
+}

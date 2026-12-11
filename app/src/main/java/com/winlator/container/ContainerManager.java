@@ -34,6 +34,38 @@ public class ContainerManager {
     private final File homeDir;
     private final Context context;
 
+    // ContainerManager is constructed per call (about 20 call sites, several per launch), and each
+    // one re-read every .container file. Cache the text, keyed by path and checked against mtime
+    // and length; Container objects are still built fresh, since callers mutate them.
+    private static final class CachedConfig {
+        final long mtime, length;
+        final String content;
+        CachedConfig(long mtime, long length, String content) {
+            this.mtime = mtime; this.length = length; this.content = content;
+        }
+    }
+    private static final java.util.concurrent.ConcurrentHashMap<String, CachedConfig> CONFIG_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    static String readConfigCached(File configFile) {
+        String key = configFile.getAbsolutePath();
+        long mtime = configFile.lastModified();
+        if (mtime == 0L) {
+            CONFIG_CACHE.remove(key);
+            return null;
+        }
+        long length = configFile.length();
+        CachedConfig cached = CONFIG_CACHE.get(key);
+        if (cached != null && cached.mtime == mtime && cached.length == length) return cached.content;
+        String content = FileUtils.readString(configFile);
+        if (content != null) CONFIG_CACHE.put(key, new CachedConfig(mtime, length, content));
+        return content;
+    }
+
+    public static void invalidateConfig(File configFile) {
+        CONFIG_CACHE.remove(configFile.getAbsolutePath());
+    }
+
     public ContainerManager(Context context) {
         this.context = context;
         File rootDir = ImageFs.find(context).getRootDir();
@@ -58,7 +90,7 @@ public class ContainerManager {
                         container.setRootDir(new File(homeDir, ImageFs.USER+"-"+container.id));
                         try {
                             File configFile = container.getConfigFile();
-                            String configContent = FileUtils.readString(configFile);
+                            String configContent = readConfigCached(configFile);
 
                             if (configContent == null || configContent.trim().isEmpty()) {
                                 Log.w("ContainerManager", "Container config file is null or empty, skipping: " + containerId);
@@ -203,6 +235,7 @@ public class ContainerManager {
 
     private void removeContainer(Container container) {
         File rootDir = container.getRootDir();
+        invalidateConfig(container.getConfigFile());
         boolean deleted = FileUtils.delete(rootDir);
         if (!deleted) {
             Log.w("Container Manager", "Container " + container.id + " left files behind in " + rootDir);

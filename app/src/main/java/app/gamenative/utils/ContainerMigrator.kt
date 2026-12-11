@@ -171,6 +171,7 @@ object ContainerMigrator {
             val data = JSONObject(configContent)
             data.put("id", newContainerId)
             FileUtils.writeString(configFile, data.toString())
+            com.winlator.container.ContainerManager.invalidateConfig(configFile)
             Timber.i("Updated container config ID to $newContainerId")
         } catch (e: Exception) {
             Timber.e(e, "Failed to update container config for $newContainerId")

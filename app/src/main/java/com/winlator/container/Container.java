@@ -833,7 +833,9 @@ public class Container {
             data.put("portraitBelowCutout", portraitBelowCutout);
 
             data.put("wineVersion", wineVersion);
-            return FileUtils.writeString(getConfigFile(), data.toString());
+            boolean saved = FileUtils.writeString(getConfigFile(), data.toString());
+            ContainerManager.invalidateConfig(getConfigFile());
+            return saved;
         }
         catch (JSONException e) {
             Log.e("Container", "Failed to save data: " + e);

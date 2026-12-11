@@ -17,6 +17,7 @@ import app.gamenative.db.migration.ROOM_MIGRATION_V24_to_V25
 import app.gamenative.db.migration.ROOM_MIGRATION_V26_to_V27
 import app.gamenative.db.migration.ROOM_MIGRATION_V28_to_V29
 import app.gamenative.db.migration.ROOM_MIGRATION_V29_to_V30
+import app.gamenative.db.migration.ROOM_MIGRATION_V30_to_V31
 import app.gamenative.db.migration.ROOM_MIGRATION_V7_to_V8
 import dagger.Module
 import dagger.Provides
@@ -41,6 +42,7 @@ class DatabaseModule {
                 ROOM_MIGRATION_V26_to_V27,
                 ROOM_MIGRATION_V28_to_V29,
                 ROOM_MIGRATION_V29_to_V30,
+                ROOM_MIGRATION_V30_to_V31,
             )
             .build()
     }
