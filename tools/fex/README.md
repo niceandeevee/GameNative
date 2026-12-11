@@ -2,8 +2,10 @@
 
 `.github/workflows/build-fex.yml` builds FEX's Wine DLLs (`libwow64fex.dll`, `libarm64ecfex.dll`) from an upstream FEX release plus the patches in `patches/`, and attaches a `.wcp` package to a
 `fex-<version name>` GitHub release. Import that file in GameNative's Contents Manager, then pick the version in a
-container's FEXCore Version setting. The pack leaves out FEXOfflineCompiler: GameNative reads its presence as
-support for the gn series' code-map capture, which upstream FEX lacks, so code caching stays off with these builds.
+container's FEXCore Version setting. The pack includes FEXOfflineCompiler32.exe and FEXOfflineCompiler64.exe, which
+GameNative reads as support for code caches: upstream FEX records code maps and compiles caches in the format the app
+uses. (The 64-bit compiler comes from the non-LTO ARM64EC build; its LTO link hits the same lld bug as the DLL.)
+Indirect branch records (a gn-series extra) are not added: they are only for a cache server, which the app doesn't use.
 
 Patches:
 
