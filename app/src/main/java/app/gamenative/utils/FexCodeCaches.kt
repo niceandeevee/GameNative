@@ -989,7 +989,7 @@ object FexCodeCaches {
 
     private fun buildOf(context: Context, container: Container, launcher: BionicProgramLauncherComponent): Pair<String, Map<String, String>> {
         val config = sortedMapOf<String, String>()
-        val env = FEXCorePresetManager.getEnvVars(context, launcher.getFexCorePreset())
+        val env = FEXCorePresetManager.getEnvVars(context, launcher.getFexCorePreset(), container)
         launcher.envVars?.let { env.putAll(it) }
         for (name in env) CODEGEN_OPTIONS[name.uppercase(Locale.ROOT)]?.let { config[it] = env.get(name) }
         if (FexCodeMaps.indirectBranchesEnabled()) config["CodeMapIndirectBranches"] = "1"

@@ -361,6 +361,7 @@ object ContainerUtils {
             wineVersion = container.wineVersion,
             fexcoreVersion = container.fexCoreVersion,
             fexcorePreset = container.getFEXCorePreset(),
+            fexcoreX87Precision = container.getFEXCoreX87Precision(),
             language = container.language,
             sdlControllerAPI = container.isSdlControllerAPI,
             fasterExternalLoading = container.isFasterExternalLoading,
@@ -491,6 +492,8 @@ object ContainerUtils {
                     ?: updatedData
                 "fexcorePreset" -> value?.let { updatedData.copy(fexcorePreset = it as? String ?: updatedData.fexcorePreset) }
                     ?: updatedData
+                "fexcoreX87Precision" -> value?.let { updatedData.copy(fexcoreX87Precision = it as? String ?: updatedData.fexcoreX87Precision) }
+                    ?: updatedData
                 "useLegacyDRM" -> value?.let { updatedData.copy(useLegacyDRM = it as? Boolean ?: updatedData.useLegacyDRM) } ?: updatedData
                 "steamOfflineMode" -> value?.let { updatedData.copy(steamOfflineMode = it as? Boolean ?: updatedData.steamOfflineMode) } ?: updatedData
                 "loadMods" -> value?.let { updatedData.copy(loadMods = it as? Boolean ?: updatedData.loadMods) } ?: updatedData
@@ -606,6 +609,7 @@ object ContainerUtils {
         container.wineVersion = containerData.wineVersion
         container.fexCoreVersion = containerData.fexcoreVersion
         container.setFEXCorePreset(containerData.fexcorePreset)
+        container.setFEXCoreX87Precision(containerData.fexcoreX87Precision)
         container.setDisableMouseInput(containerData.disableMouseInput)
         container.setTouchscreenMode(containerData.touchscreenMode)
         container.setShooterMode(containerData.shooterMode)

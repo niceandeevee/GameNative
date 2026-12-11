@@ -16,6 +16,24 @@ import app.gamenative.R;
 import timber.log.Timber;
 
 public abstract class FEXCorePresetManager {
+    /**
+     * The preset's options with the container's own FEX overrides applied (today: x87 precision). Both the
+     * launch and the code-cache compiler read FEX's options from here, so the caches are built for the
+     * options the game runs with.
+     */
+    public static EnvVars getEnvVars(Context context, String id, com.winlator.container.Container container) {
+        EnvVars envVars = getEnvVars(context, id);
+        if (container != null) {
+            String x87 = FEXCorePreset.x87ReducedPrecisionValue(container.getFEXCoreX87Precision());
+            if (x87 != null) {
+                envVars.put("FEX_X87REDUCEDPRECISION", x87);
+                Timber.i("FEX x87 precision for this container: %s (FEX_X87REDUCEDPRECISION=%s)",
+                    container.getFEXCoreX87Precision(), x87);
+            }
+        }
+        return envVars;
+    }
+
     public static EnvVars getEnvVars(Context context, String id) {
         EnvVars envVars = new EnvVars();
 

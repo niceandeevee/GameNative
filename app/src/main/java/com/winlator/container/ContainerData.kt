@@ -54,6 +54,8 @@ data class ContainerData(
     val fexcoreMultiBlock: String = "Disabled",
     // FEXCore preset (arm64ec)
     val fexcorePreset: String = FEXCorePreset.INTERMEDIATE,
+    // x87 precision override (arm64ec): FEXCorePreset.X87_PRESET, X87_REDUCED or X87_FULL
+    val fexcoreX87Precision: String = FEXCorePreset.X87_PRESET,
     // wine registry
     val renderer: String = "gl",
     val csmt: Boolean = true,
@@ -164,6 +166,7 @@ data class ContainerData(
                     "fexcoreX87Mode" to state.fexcoreX87Mode,
                     "fexcoreMultiBlock" to state.fexcoreMultiBlock,
                     "fexcorePreset" to state.fexcorePreset,
+                    "fexcoreX87Precision" to state.fexcoreX87Precision,
                     "sdlControllerAPI" to state.sdlControllerAPI,
                     "fasterExternalLoading" to state.fasterExternalLoading,
                     "disableLibredirect" to state.disableLibredirect,
@@ -246,6 +249,7 @@ data class ContainerData(
                     fexcoreX87Mode = (savedMap["fexcoreX87Mode"] as? String) ?: "Fast",
                     fexcoreMultiBlock = (savedMap["fexcoreMultiBlock"] as? String) ?: "Disabled",
                     fexcorePreset = (savedMap["fexcorePreset"] as? String) ?: FEXCorePreset.INTERMEDIATE,
+                    fexcoreX87Precision = (savedMap["fexcoreX87Precision"] as? String) ?: FEXCorePreset.X87_PRESET,
                     sdlControllerAPI = savedMap["sdlControllerAPI"] as Boolean,
                     fasterExternalLoading = (savedMap["fasterExternalLoading"] as? Boolean) ?: false,
                     disableLibredirect = (savedMap["disableLibredirect"] as? Boolean) ?: false,

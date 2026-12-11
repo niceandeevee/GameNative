@@ -116,6 +116,8 @@ public class Container {
     private String desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME;
     private String fexcoreVersion = DefaultVersion.FEXCORE;
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
+    // x87 precision for this container: FEXCorePreset.X87_PRESET (the preset decides), X87_REDUCED or X87_FULL.
+    private String fexcoreX87Precision = FEXCorePreset.X87_PRESET;
     private File rootDir;
     private String installPath = "";
     private JSONObject extraData;
@@ -519,6 +521,10 @@ public class Container {
 
     public String getFEXCorePreset() { return fexcorePreset; }
 
+    public void setFEXCoreX87Precision(String precision) { this.fexcoreX87Precision = FEXCorePreset.normalizeX87Precision(precision); }
+
+    public String getFEXCoreX87Precision() { return fexcoreX87Precision; }
+
     public File getRootDir() {
         return rootDir;
     }
@@ -770,6 +776,7 @@ public class Container {
             data.put("wow64Mode", wow64Mode);
             data.put("startupSelection", startupSelection);
             data.put("fexcorePreset", fexcorePreset);
+            data.put("fexcoreX87Precision", fexcoreX87Precision);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
             data.put("sessionMetadata", sessionMetadata);
@@ -955,6 +962,9 @@ public class Container {
                     break;
                 case "fexcorePreset":
                     setFEXCorePreset(data.getString(key));
+                    break;
+                case "fexcoreX87Precision":
+                    setFEXCoreX87Precision(data.getString(key));
                     break;
                 case "audioDriver" :
                     setAudioDriver(data.getString(key));
