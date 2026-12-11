@@ -4260,6 +4260,10 @@ class SteamService : Service(), IChallengeUrlChanged {
                 // fetch the user's Steam collections for the library filter
                 steamCollectionsJob = scope.launch { fetchSteamCollections() }
 
+                // A reconnect logs on again: stop the previous session's loops first, or each
+                // reconnect leaves another pair draining the same channels and polling twice.
+                picsChangesCheckerJob?.cancel()
+                picsGetProductInfoJob?.cancel()
                 picsChangesCheckerJob = continuousPICSChangesChecker()
                 picsGetProductInfoJob = continuousPICSGetProductInfo()
 
@@ -4666,9 +4670,22 @@ class SteamService : Service(), IChallengeUrlChanged {
                         )
                     }
 
-                if (licensesToAdd.isNotEmpty()) {
-                    Timber.i("Adding ${licensesToAdd.size} licenses")
-                    licensesToAdd.chunked(500).forEach { chunk ->
+                // Rows are replaced on insert, which used to reset the app and depot lists that the
+                // package PICS results filled in. Keep them, so an unchanged package needs no refetch.
+                val existingLicenses = licenseDao.findLicenses(licensesToAdd.map { it.packageId })
+                    .associateBy { it.packageId }
+                val mergedLicenses = licensesToAdd.map { license ->
+                    existingLicenses[license.packageId]?.let { old ->
+                        license.copy().apply {
+                            appIds = old.appIds
+                            depotIds = old.depotIds
+                        }
+                    } ?: license
+                }
+
+                if (mergedLicenses.isNotEmpty()) {
+                    Timber.i("Adding ${mergedLicenses.size} licenses")
+                    mergedLicenses.chunked(500).forEach { chunk ->
                         licenseDao.insertAll(chunk)
                     }
                 }
@@ -4682,8 +4699,20 @@ class SteamService : Service(), IChallengeUrlChanged {
                     licenseDao.deleteStaleLicenses(packageIds)
                 }
 
-                // Get PICS information with the current license database.
-                licenseDao.getAllLicenses()
+                // Fetch PICS only for packages that are new, changed, never resolved, or hold an
+                // app that still needs PICS. Every reconnect used to refetch every package and
+                // then every owned app. App updates inside unchanged packages come from the
+                // change check, which now runs at logon.
+                val appsNeedingPics = appDao.getAppIdsNeedingPics(CURRENT_UFS_PARSE_VERSION).toHashSet()
+                val packagesToFetch = licenseDao.getAllLicenses().filter { license ->
+                    val old = existingLicenses[license.packageId]
+                    old == null ||
+                        old.lastChangeNumber != license.lastChangeNumber ||
+                        license.appIds.isEmpty() ||
+                        license.appIds.any { it in appsNeedingPics }
+                }
+                Timber.i("onLicenseList: ${packagesToFetch.size} package(s) need PICS")
+                packagesToFetch
                     .map { PICSRequest(it.packageId, it.accessToken) }
                     .chunked(MAX_PICS_BUFFER)
                     .forEach { chunk ->
@@ -4714,13 +4743,12 @@ class SteamService : Service(), IChallengeUrlChanged {
      */
     private fun continuousPICSChangesChecker(): Job = scope.launch {
         while (isActive && isLoggedIn) {
-            // Initial delay before each check
-            delay(5.minutes)
-
+            // Check right away at logon (unchanged packages are no longer refetched, so app
+            // updates come from here), then every five minutes.
             // Library metadata changes can wait: don't wake the radio or write the database mid-game.
-            if (gameRunning) continue
+            if (!gameRunning) PICSChangesCheck()
 
-            PICSChangesCheck()
+            delay(5.minutes)
         }
     }
 
@@ -4754,6 +4782,22 @@ class SteamService : Service(), IChallengeUrlChanged {
                         "\n\tpkgChangesCount: ${changesSince.packageChanges.size}",
 
                 )
+
+                // The last change number is too old for a delta: refresh every package, which
+                // also fetches the app access tokens and then every owned app.
+                if (changesSince.isRequiresFullUpdate || changesSince.isRequiresFullAppUpdate ||
+                    changesSince.isRequiresFullPackageUpdate
+                ) {
+                    launch {
+                        licenseDao.getAllLicenses()
+                            .map { PICSRequest(it.packageId, it.accessToken) }
+                            .chunked(MAX_PICS_BUFFER)
+                            .forEach { chunk ->
+                                ensureActive()
+                                packagePicsChannel.send(chunk)
+                            }
+                    }
+                }
 
                 // Process any app changes
                 launch {
