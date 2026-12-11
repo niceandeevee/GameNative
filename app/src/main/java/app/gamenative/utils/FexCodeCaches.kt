@@ -65,6 +65,17 @@ object FexCodeCaches {
     private const val POLL_MS = 250L
     private const val HEARTBEAT_MS = 30_000L
 
+    // An image that takes far longer than the compiler's speed allows (about 1,250 blocks/s) is stuck:
+    // a compiler that dies under Wine can wait forever instead of exiting. 45 s plus 4 ms a block is
+    // five times the expected time for the largest images.
+    private const val STALL_BASE_MS = 45_000L
+    private const val STALL_MS_PER_BLOCK = 4L
+
+    // Failures in one container, with no cache ever built under the current FEX build, after which the
+    // compiler is taken to be unusable for that build (a broken pack fails every image). A FEX build
+    // change clears the marks, so the next build is tried again.
+    private const val UNUSABLE_COMPILER_FAILURES = 3
+
     // One large game's exe is about 240 MB of cache; the base cap keeps it plus its own DLLs and the Steam
     // client's. The cap grows to a quarter of the storage the caches could use (their own size plus the
     // free space), up to the max, so a full container keeps more when the device has room. Every cache
@@ -341,6 +352,10 @@ object FexCodeCaches {
     ) {
         val state = readState(container)
         mergeAndPrune(container, state)
+        if (state.optString("build") == buildId(context, container, launcher) && compilerUnusable(state)) {
+            Timber.tag(TAG).i("Pre-launch build for ${container.id} skipped: ${unusableReason(container)}")
+            return
+        }
         val selection = selectImages(container, state, log = false)
         val pending = withCompiler(container, selection.images, log = false)
         if (pending.isEmpty()) return nothingToBuild(container, selection)
@@ -679,6 +694,10 @@ object FexCodeCaches {
 
         val (build, config) = buildOf(context, container, launcher)
         invalidateIfBuildChanged(container, state, build)
+        if (compilerUnusable(state)) {
+            writeState(container, state)
+            return skipped(unusableReason(container))
+        }
 
         val images = withCompiler(container, selectImages(container, state).images, log = true)
         writeState(container, state)
@@ -730,6 +749,7 @@ object FexCodeCaches {
         val finished = mutableSetOf<String>()
         var currentSince = started
         var lastHeartbeat = started
+        var stalledKey: String? = null
         fun logOf(key: String) =
             tail(listOf("out", "err").joinToString("\n") { File(logs, "$key.$it.txt").takeIf { f -> f.isFile }?.readText().orEmpty() })
         while (run.isActive) {
@@ -750,6 +770,14 @@ object FexCodeCaches {
                 lastHeartbeat = now
             }
             val current = images.firstOrNull { it.first !in finished }
+            if (current != null) {
+                val limit = STALL_BASE_MS + current.second.optInt("blocks") * STALL_MS_PER_BLOCK
+                if (now - currentSince > limit) {
+                    stalledKey = current.first
+                    ended = "stalled: ${current.second.optString("name")} made no progress in ${limit / 1000} s"
+                    break
+                }
+            }
             if (current != null && now - lastHeartbeat >= HEARTBEAT_MS) {
                 lastHeartbeat = now
                 Timber.tag(TAG).i(
@@ -806,6 +834,11 @@ object FexCodeCaches {
                 } else {
                     Timber.tag(TAG).w("Could not move ${output.name} into ${cacheDir.path}")
                 }
+            } else if (key == stalledKey) {
+                // Marked like a failure, so it waits until its map grows instead of stalling every run.
+                failed++
+                entry.put("failedBlocks", blocks)
+                Timber.tag(TAG).w("Compile of $name ($key) stalled and was stopped; skipped until its map grows")
             } else if (exit != null) {
                 failed++
                 entry.put("failedBlocks", blocks)
@@ -850,6 +883,25 @@ object FexCodeCaches {
             ok
         }
     }
+
+    /**
+     * Whether this container's images failed often enough under the current FEX build, with none
+     * built, that the compiler itself must be broken. The marks are per build: a change clears them.
+     */
+    private fun compilerUnusable(state: JSONObject): Boolean {
+        val entries = imagesOf(state)
+        var failed = 0
+        for (key in entries.keys()) {
+            val entry = entries.getJSONObject(key)
+            if (entry.has("builtBlocks") || entry.optString("cacheName").isNotEmpty()) return false
+            if (entry.has("failedBlocks")) failed++
+        }
+        return failed >= UNUSABLE_COMPILER_FAILURES
+    }
+
+    private fun unusableReason(container: Container) =
+        "the code cache compiler of FEX ${container.fexCoreVersion} failed on $UNUSABLE_COMPILER_FAILURES or more images " +
+            "here and never built a cache; it is not run again until the FEX build changes"
 
     /** Images to build, most blocks first, and the recorded blocks that wait below the rebuild threshold. */
     private class Selection(val images: List<Pair<String, JSONObject>>, val waitingBlocks: Int)
