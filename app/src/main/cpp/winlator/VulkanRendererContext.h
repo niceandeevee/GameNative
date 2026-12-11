@@ -249,7 +249,7 @@ private:
     float maxAnisotropy           = 1.0f;
     bool  cubicSupported          = false;
     VkPhysicalDeviceMemoryProperties memProperties{};
-    VkPresentModeKHR requestedPresentMode = VK_PRESENT_MODE_FIFO_KHR;
+    VkPresentModeKHR requestedPresentMode = VK_PRESENT_MODE_MAILBOX_KHR;
     uint32_t graphicsQueueFamilyIndex = 0;
     std::vector<VkPresentModeKHR> availablePresentModes;
 

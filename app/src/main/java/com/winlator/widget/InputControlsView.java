@@ -660,14 +660,33 @@ public class InputControlsView extends View {
     // Monotonic clock for the steps; tests substitute their own
     java.util.function.LongSupplier mouseMoveClock = System::nanoTime;
 
+    // After this many ticks with no movement (1 s) the timer stops itself; the next press starts it
+    // again. It used to wake 250 times a second for the whole session at display priority.
+    private static final int MOUSE_MOVE_IDLE_TICKS = 250;
+
     private synchronized void createMouseMoveTimer() {
         if (profile != null && mouseMoveTimer == null) {
             synchronized (mouseMoveStateLock) {
                 lastMouseMoveNanos = mouseMoveClock.getAsLong();
             }
-            mouseMoveTimer = new Timer("StickMouse", true);
+            final Timer timer = new Timer("StickMouse", true);
+            mouseMoveTimer = timer;
             mouseMoveTimer.scheduleAtFixedRate(new TimerTask() {
                 private boolean priorityRaised = false;
+                private int idleTicks = 0;
+
+                private void stopIfStillIdle() {
+                    synchronized (InputControlsView.this) {
+                        synchronized (mouseMoveStateLock) {
+                            if (mouseMoveOffset.x != 0f || mouseMoveOffset.y != 0f) {
+                                idleTicks = 0;
+                                return;
+                            }
+                        }
+                        if (mouseMoveTimer == timer) mouseMoveTimer = null;
+                        timer.cancel();
+                    }
+                }
 
                 @Override
                 public void run() {
@@ -680,6 +699,7 @@ public class InputControlsView extends View {
                         }
                     }
                     long now = mouseMoveClock.getAsLong();
+                    boolean stop = false;
                     synchronized (mouseMoveStateLock) {
                         ControlsProfile currentProfile = profile;
                         if (currentProfile == null) return;
@@ -689,19 +709,26 @@ public class InputControlsView extends View {
 
                         if (mouseMoveOffset.x == 0f) mouseMoveRemainder.x = 0f;
                         if (mouseMoveOffset.y == 0f) mouseMoveRemainder.y = 0f;
-                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) return;
-
-                        float step = 10 * currentProfile.getCursorSpeed()
-                                * (float) ((double) elapsedNanos / MOUSE_MOVE_REFERENCE_NANOS);
-                        float scaledX = mouseMoveOffset.x * step + mouseMoveRemainder.x;
-                        float scaledY = mouseMoveOffset.y * step + mouseMoveRemainder.y;
-                        int deltaX = (int)scaledX;
-                        int deltaY = (int)scaledY;
-                        mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY);
-                        if (deltaX != 0 || deltaY != 0) {
-                            xServer.injectPointerMoveDelta(deltaX, deltaY);
+                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) {
+                            if (++idleTicks < MOUSE_MOVE_IDLE_TICKS) return;
+                            stop = true;
+                        }
+                        else {
+                            idleTicks = 0;
+                            float step = 10 * currentProfile.getCursorSpeed()
+                                    * (float) ((double) elapsedNanos / MOUSE_MOVE_REFERENCE_NANOS);
+                            float scaledX = mouseMoveOffset.x * step + mouseMoveRemainder.x;
+                            float scaledY = mouseMoveOffset.y * step + mouseMoveRemainder.y;
+                            int deltaX = (int)scaledX;
+                            int deltaY = (int)scaledY;
+                            mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY);
+                            if (deltaX != 0 || deltaY != 0) {
+                                xServer.injectPointerMoveDelta(deltaX, deltaY);
+                            }
                         }
                     }
+                    // Outside mouseMoveStateLock: stopIfStillIdle takes the view lock first.
+                    if (stop) stopIfStillIdle();
                 }
             }, 0, MOUSE_MOVE_PERIOD_MS);
         }

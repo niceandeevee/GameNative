@@ -629,6 +629,14 @@ public class WinHandler {
         }
     }
 
+    private static void raisePriority() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not raise WinHandler thread priority", e);
+        }
+    }
+
     private void startSendThread() {
         initTimeoutThread = new Thread(() -> {
             try {
@@ -648,6 +656,9 @@ public class WinHandler {
         initTimeoutThread.start();
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
+            // Mouse, key and gamepad packets to the guest go out on this thread; at the default priority
+            // they could wait behind the game's own busy threads.
+            raisePriority();
             while (this.running) {
                 Runnable action;
                 synchronized (this.actions) {
@@ -970,6 +981,7 @@ public class WinHandler {
         }
         ExecutorService receiveExecutor = Executors.newSingleThreadExecutor();
         receiveExecutor.execute(() -> {
+            raisePriority();
             try {
                 while (this.running && this.socket != null) {
                     this.socket.receive(this.receivePacket);

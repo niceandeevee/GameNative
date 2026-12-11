@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Declares the app handles Android's Performance game mode itself, so the system applies no
+     interventions of its own (resolution downscaling or an fps override) to the emulated game. -->
+<game-mode-config xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsPerformanceGameMode="true"
+    android:supportsBatteryGameMode="false"
+    android:allowGameDownscaling="false"
+    android:allowGameFpsOverride="false" />

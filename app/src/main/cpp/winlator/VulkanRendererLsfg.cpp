@@ -256,7 +256,7 @@ void VulkanRendererContext::setFrameGenerationEnabled(bool enabled) {
         createLsfg();
     }
     fbResized.store(true);
-    dirtyCV.notify_one();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
     RLOG("Frame generation composite path %s (supported=%d)",
          enabled ? "enabled" : "disabled", (int)framegenSupported);
 }
@@ -276,7 +276,7 @@ void VulkanRendererContext::setFrameGenerationShaders(const std::string& cachePa
         createLsfg();
     }
     fbResized.store(true);
-    dirtyCV.notify_one();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::setSourceFrameCount(uint64_t count) {
@@ -302,7 +302,7 @@ void VulkanRendererContext::setFrameGenerationMode(int multiplier, int targetRat
     }
     if (framegenExtraImages() != previous_images) {
         fbResized.store(true);
-        dirtyCV.notify_one();
+        { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
     }
 }
 

@@ -22,10 +22,10 @@ public class DXVKHelper {
         // DXVK opens this through Wine like DXVK_CONFIG_FILE below: a bare "/data/..." is read against the
         // current drive (C:\data\data\...), which doesn't exist, and DXVK only creates the last directory,
         // so the state cache (which gplasync's DXVK_GPLASYNCCACHE also lives in) was never written and every
-        // launch rebuilt its pipelines. Pass it through z: and make sure the directory exists.
+        // launch rebuilt its pipelines. Pass it as a Wine path (see toWinePath) and make sure it exists.
         File stateCacheDir = new File(imageFs.cache_path);
         if (!stateCacheDir.isDirectory() && !stateCacheDir.mkdirs()) Log.w(TAG, "Could not create " + stateCacheDir);
-        envVars.put("DXVK_STATE_CACHE_PATH", toWinePath(stateCacheDir));
+        envVars.put("DXVK_STATE_CACHE_PATH", toWinePath(imageFs.getRootDir(), stateCacheDir));
         envVars.put("DXVK_LOG_LEVEL", "none");
 
         File dxvkConfigFile = new File(imageFs.config_path+"/dxvk.conf");
@@ -89,7 +89,7 @@ public class DXVKHelper {
         // Without this, Black Ops on async-1.10.3 saw ~4 GB of texture memory instead of the 1 GB cap,
         // loaded full-resolution textures and ran its 32-bit address space out in the intro movie.
         writeConfigFile(dxvkConfigFile, content.toString());
-        envVars.put("DXVK_CONFIG_FILE", toWinePath(dxvkConfigFile));
+        envVars.put("DXVK_CONFIG_FILE", toWinePath(imageFs.getRootDir(), dxvkConfigFile));
         if (content.length() > 0) envVars.put("DXVK_CONFIG", content.toString());
         else envVars.remove("DXVK_CONFIG");
     }
@@ -103,9 +103,25 @@ public class DXVKHelper {
         return file.toString();
     }
 
-    /** Path of a Unix file as Wine programs open it, through the z: drive that maps to /. */
-    static String toWinePath(File file) {
-        return "Z:" + file.getAbsolutePath();
+    /**
+     * Path of a file inside imagefs as Wine programs open it. Z: is the imagefs root, not "/"
+     * (WineUtils.createDosdevicesSymlinks), so "Z:/data/user/0/..." pointed at a folder that doesn't
+     * exist and DXVK never read its config or wrote its state cache. A file outside imagefs goes
+     * through W:, the "/" catch-all drive.
+     */
+    static String toWinePath(File root, File file) {
+        String rootPath = canonical(root);
+        String path = canonical(file);
+        if (path.startsWith(rootPath + "/")) return "Z:\\" + path.substring(rootPath.length() + 1).replace('/', '\\');
+        return "W:" + path.replace('/', '\\');
+    }
+
+    private static String canonical(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (java.io.IOException e) {
+            return file.getAbsolutePath();
+        }
     }
 
     /**

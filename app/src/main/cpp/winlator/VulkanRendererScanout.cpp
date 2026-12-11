@@ -295,7 +295,7 @@ void VulkanRendererContext::scanoutSetCursorImage(void* pixels, short w, short h
     { std::lock_guard<std::mutex> lk(scanoutMutex);
       cursorImageDirty = true; }
     needsRender.store(true, std::memory_order_release);
-    dirtyCV.notify_one();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::scanoutSetCursorPos(short x, short y, short hotX, short hotY) {
@@ -305,5 +305,5 @@ void VulkanRendererContext::scanoutSetCursorPos(short x, short y, short hotX, sh
       pendingCursorX=x; pendingCursorY=y; pendingCursorHotX=hotX; pendingCursorHotY=hotY;
       cursorPosDirty=true; }
     cursorMoved.store(true, std::memory_order_relaxed);
-    dirtyCV.notify_one();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
