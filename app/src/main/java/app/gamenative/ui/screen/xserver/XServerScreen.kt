@@ -4253,9 +4253,19 @@ private fun setupXEnvironment(
         if (logFile.exists()) logFile.delete()
     }
 
+    // One stream for the session: appendText opened and closed the file for every line, tens of
+    // thousands of times with +loaddll, slowing the pump that drains Wine's output while it boots.
+    // Unbuffered, so nothing is lost if the process dies.
+    val logStream = if (captureLogs) logFile?.let { f ->
+        runCatching { java.io.FileOutputStream(f, true) }.getOrNull()
+    } else null
     ProcessHelper.addDebugCallback { line ->
-        if (captureLogs) {
-            logFile?.appendText(line + "\n")
+        if (logStream != null) {
+            try {
+                logStream.write((line + "\n").toByteArray())
+            } catch (e: java.io.IOException) {
+                // Disk full or the file was removed: keep the session going.
+            }
         }
     }
 
@@ -5297,8 +5307,8 @@ private fun extractArm64ecInputDLLs(context: Context, container: Container) {
     val wineVersion: String? = container.getWineVersion()
     if (wineVersion == null || !wineVersion.contains("proton-9.0-arm64ec")) return
     val wineFolder = File(ImageFs.find(context).getWinePath() + "/lib/wine/")
-    // The asset only changes with an app update, so the version code identifies it.
-    val signature = listOf(inputAsset, AppUtils.getVersionCode(context), wineFolder.path).joinToString("|")
+    // The asset only changes with an app update; the bundled-assets identity says whether it did.
+    val signature = listOf(inputAsset, ExtractionFingerprint.bundledAssetsIdentity(context), wineFolder.path).joinToString("|")
     ExtractionFingerprint.runIfChanged(container, "arm64ec-input-dlls", signature) { recorder ->
         TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context.assets, inputAsset, wineFolder, recorder).also {
             if (!it) Timber.w("Failed to extract $inputAsset")
@@ -5376,7 +5386,7 @@ private suspend fun setupWineSystemFiles(
         container.wineVersion,
         container.graphicsDriver,
         DXVKHelper.parseConfig(container.dxWrapperConfig).get("version"),
-        appVersion,
+        ExtractionFingerprint.bundledAssetsIdentity(context),
         imgVersion,
     ).joinToString("|")
     val dxwrapperIntact = ALWAYS_REEXTRACT &&
@@ -5514,7 +5524,8 @@ private suspend fun setupWineSystemFiles(
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
 
     val effectiveStartupSelection = container.startupSelection
-    val startupSelection = effectiveStartupSelection.toString()
+    // ":s2" versions the service list (winebth added), so existing prefixes apply it once.
+    val startupSelection = "$effectiveStartupSelection:s2"
     if (startupSelection != container.getExtra("startupSelection")) {
         WineUtils.changeServicesStatus(container, effectiveStartupSelection != Container.STARTUP_SELECTION_NORMAL)
         container.putExtra("startupSelection", startupSelection)
@@ -5985,7 +5996,7 @@ private suspend fun extractGraphicsDriverFiles(
     val wrapperSignature = listOf(
         mainWrapperSelection,
         container.wineVersion,
-        AppUtils.getVersionCode(context).toString(),
+        ExtractionFingerprint.bundledAssetsIdentity(context),
     ).joinToString("|")
     val wrapperIntact = ALWAYS_REEXTRACT && !firstTimeBoot &&
         mainWrapperSelection == lastInstalledMainWrapper &&

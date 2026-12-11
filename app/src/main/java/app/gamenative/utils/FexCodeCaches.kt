@@ -344,6 +344,20 @@ object FexCodeCaches {
         val selection = selectImages(container, state, log = false)
         val pending = withCompiler(container, selection.images, log = false)
         if (pending.isEmpty()) return nothingToBuild(container, selection)
+        // Every image here already has a cache that only grew past the rebuild threshold: the game
+        // loads that cache now and the missing blocks are JIT-compiled as before. Rebuilding first
+        // blocked the launch for 5-7 s; the compile after the session does it instead.
+        val allHaveCache = pending.all { (_, entry) ->
+            val cacheName = entry.optString("cacheName")
+            cacheName.isNotEmpty() && File(cacheDir(container), cacheName).isFile
+        }
+        if (allHaveCache) {
+            Timber.tag(TAG).i(
+                "Pre-launch build for ${container.id} deferred: all ${pending.size} images have a cache; " +
+                    "they are rebuilt after this session",
+            )
+            return
+        }
         val newBlocks = pending.sumOf { (_, entry) ->
             val built = entry.optInt("builtBlocks", 0).takeIf { File(cacheDir(container), entry.optString("cacheName")).isFile } ?: 0
             (entry.optInt("blocks") - built).coerceAtLeast(0)

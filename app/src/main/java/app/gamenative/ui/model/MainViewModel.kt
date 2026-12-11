@@ -551,9 +551,6 @@ class MainViewModel @Inject constructor(
                 container
             }
 
-            // Small delay to ensure the splash screen is visible before proceeding
-            delay(100)
-
             val container = apiJob.await()
             if (container.isLaunchRealSteam && !bootAwaitingGameWindow) {
                 bootAwaitingGameWindow = true

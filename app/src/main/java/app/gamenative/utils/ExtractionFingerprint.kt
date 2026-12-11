@@ -1,6 +1,7 @@
 package app.gamenative.utils
 
 import com.winlator.container.Container
+import com.winlator.core.AppUtils
 import com.winlator.core.OnExtractFileListener
 import java.io.File
 import timber.log.Timber
@@ -76,6 +77,41 @@ object ExtractionFingerprint {
 
     fun clear(container: Container, key: String) {
         recordFile(container, key).delete()
+    }
+
+    /**
+     * Bump when the extraction code itself changes what ends up on disk, so containers extract
+     * again even though the bundled archives did not change.
+     */
+    private const val EXTRACTION_LOGIC_VERSION = 1
+
+    @Volatile private var bundledAssets: String? = null
+
+    /**
+     * Identity of the APK's bundled assets, from the CRC and size of each entry in the zip index
+     * (nothing is decompressed). Signatures used the app version code instead, so every app
+     * update re-extracted DXVK, the wrapper and extra libs (1-2 s) even when those archives were
+     * byte-identical. Falls back to the version code if the APK can't be read.
+     */
+    fun bundledAssetsIdentity(context: android.content.Context): String {
+        bundledAssets?.let { return it }
+        val identity = try {
+            val crc = java.util.zip.CRC32()
+            java.util.zip.ZipFile(context.applicationInfo.sourceDir).use { zip ->
+                val entries = zip.entries().asSequence()
+                    .filter { it.name.startsWith("assets/") && !it.isDirectory }
+                    .sortedBy { it.name }
+                for (entry in entries) {
+                    crc.update("${entry.name}:${entry.crc}:${entry.size}\n".toByteArray())
+                }
+            }
+            "assets-%08x-v%d".format(crc.value, EXTRACTION_LOGIC_VERSION)
+        } catch (e: Exception) {
+            Timber.w(e, "Could not read the APK index; using the version code for extraction signatures")
+            "version-${AppUtils.getVersionCode(context)}"
+        }
+        bundledAssets = identity
+        return identity
     }
 
     /** Identity of a source archive or file for a signature: its length and mtime, or "missing". */
