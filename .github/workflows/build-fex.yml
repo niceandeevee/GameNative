@@ -16,10 +16,18 @@ on:
         description: Version code (raise it for every new build)
         default: '1'
       cpu_flags:
-        description: CPU flags for both DLLs (empty = FEX's generic ARMv8.0 build)
+        description: CPU flags for both DLLs ("none" = FEX's generic ARMv8.0 build)
         default: '-march=armv8.6-a+fp16 -mtune=cortex-x4'
+      wow64_lto:
+        description: Full LTO for the WOW64 DLL (32-bit games)
+        type: boolean
+        default: true
       arm64ec_lto:
         description: Full LTO for the ARM64EC DLL too (falls back to no LTO if the link fails)
+        type: boolean
+        default: true
+      plain_x87:
+        description: Build the x87 soft-float code without the CPU flags (FEX's defaults); the rest keeps them
         type: boolean
         default: true
       probe:
@@ -56,11 +64,18 @@ jobs:
       - name: Apply GameNative patches
         run: |
           cd fex
+          # GameNative's FEX series (github.com/GameNative/FEX, branch gamenative: gamenative/series) first: the
+          # Windows code cache tools only work with it. Then this repo's own patches, rebased onto the series.
+          gn=$(grep -v -e '^#' -e '^$' ../tools/fex/patches/gn/series)
+          for p in $gn; do
+            echo "Applying gn/$p"
+            git apply --whitespace=nowarn "../tools/fex/patches/gn/$p"
+          done
           for p in ../tools/fex/patches/*.patch; do
             echo "Applying $p"
             git apply --whitespace=nowarn "$p"
           done
-          echo "PATCH_COUNT=$(ls ../tools/fex/patches/*.patch | wc -l)" >> "$GITHUB_ENV"
+          echo "PATCH_COUNT=$(( $(echo "$gn" | wc -l) + $(ls ../tools/fex/patches/*.patch | wc -l) ))" >> "$GITHUB_ENV"
 
       - name: Install llvm-mingw
         env:
@@ -81,19 +96,23 @@ jobs:
           CPU_FLAGS: ${{ inputs.cpu_flags }}
         run: |
           cd fex
+          # "none" turns the CPU flags off (an empty input falls back to the default).
+          [ "$CPU_FLAGS" = none ] && CPU_FLAGS=
+          PLAIN_X87=OFF; [ -n "$CPU_FLAGS" ] && [ "${{ inputs.plain_x87 }}" = true ] && PLAIN_X87=ON
           # CPU flags: with -march in CMAKE_C/CXX_FLAGS, FEX adds no -march/-mcpu of its own (TUNE_* are then unused).
           # They tune FEX's own compiled code for the device; the x86 code FEX emits at run time already uses the
           # host CPU's features (it detects them on startup) whatever these flags are.
           build() { # build <dir> <triple> <lto> [extra cmake args]
             cmake -S . -B "$1" "${@:4}" -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
               -DMINGW_TRIPLE=$2-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
-              -DCMAKE_C_FLAGS="$CPU_FLAGS" -DCMAKE_CXX_FLAGS="$CPU_FLAGS" \
+              -DCMAKE_C_FLAGS="$CPU_FLAGS" -DCMAKE_CXX_FLAGS="$CPU_FLAGS" -DGN_FEX_PLAIN_X87=$PLAIN_X87 \
               -DENABLE_LTO=$3 -DCMAKE_PROJECT_INCLUDE="$GITHUB_WORKSPACE/tools/fex/lto-full.cmake" -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
               -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF &&
             cmake --build "$1"
           }
-          # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake).
-          build build_wow64 aarch64 True
+          # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake) unless turned off.
+          wow64_lto=False; [ "${{ inputs.wow64_lto }}" = true ] && wow64_lto=True
+          build build_wow64 aarch64 $wow64_lto
           DESTDIR="$PWD/install" cmake --build build_wow64 -t install
           # ARM64EC (64-bit games): built without LTO first (the fallback, and the source of the keep object), then
           # with full LTO when asked. lld drops the static library members LTO-compiled ARM64EC code calls
@@ -127,6 +146,7 @@ jobs:
           # Evidence in the log: the CPU flags reached every compile, and the LTO DLL differs from the fallback.
           for d in build_wow64 build_arm64ec_nolto build_arm64ec; do
             [ -f $d/build.ninja ] && echo "$d: $(grep -c -- "-march=" $d/build.ninja) build lines with -march"
+            [ -f $d/build.ninja ] && echo "$d: x87 soft-float flags: $(grep -A3 'extF80_add.c.obj:' $d/build.ninja | grep -o -- '-march=[^ ]*' | tr '\n' ' ')"
           done
           ls -l build_*/Bin/lib*fex.dll
           find install -type f
@@ -152,7 +172,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "$name",
             "versionCode": $code,
-            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative patches; code caches; LTO wow64 full, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} patches (GameNative series + ours); code caches; LTO wow64 ${{ inputs.wow64_lto }}, arm64ec ${EC_LTO}; CPU flags: ${{ inputs.cpu_flags }} (x87 soft-float without them: ${{ inputs.plain_x87 }})",
             "files": [${files%,}]
           }
           EOF
