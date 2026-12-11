@@ -802,6 +802,11 @@
     <!-- Container Configuration: Emulation -->
     <string name="fexcore_version">FEXCore Version</string>
     <string name="fexcore_preset">FEXCore Preset</string>
+    <string name="fexcore_x87_precision">x87 precision</string>
+    <string name="fexcore_x87_precision_subtitle">For this container only. Reduced is faster and avoids FEX\'s 80-bit software float code; Full keeps exact x87 maths for games that need it.</string>
+    <string name="fexcore_x87_precision_preset">Use the preset\'s setting</string>
+    <string name="fexcore_x87_precision_reduced">Reduced (64-bit, faster)</string>
+    <string name="fexcore_x87_precision_full">Full (80-bit, accurate)</string>
     <string name="fexcore_presets">FEXCore Presets</string>
     <string name="fexcore_presets_description">View, modify, and create FEXCore presets</string>
     <string name="preset_name">Preset name</string>
