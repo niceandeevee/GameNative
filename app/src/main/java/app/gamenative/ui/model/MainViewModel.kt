@@ -39,6 +39,7 @@ import kotlin.io.path.name
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import app.gamenative.service.cloud.CloseSyncTracker
+import app.gamenative.utils.LaunchSkip
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -784,6 +785,9 @@ class MainViewModel @Inject constructor(
     fun abortBoot() {
         viewModelScope.launch {
             Timber.tag("MainViewModel").i("Boot aborted from the splash")
+            // Stop a skippable launch step (the FEX code cache build) too: it otherwise keeps running its
+            // Wine processes after the session is gone.
+            LaunchSkip.action.value?.invoke()
             bootAwaitingGameWindow = false
             bootingSplashTimeoutJob?.cancel()
             bootingSplashTimeoutJob = null
