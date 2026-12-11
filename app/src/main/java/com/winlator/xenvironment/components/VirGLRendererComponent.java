@@ -37,6 +37,8 @@ public class VirGLRendererComponent extends EnvironmentComponent implements Conn
         Log.d("VirGLRendererComponent", "Starting...");
         if (connector != null) return;
         connector = new XConnectorEpoll(socketConfig, this, this);
+        // VirGL forwards the game's OpenGL calls over this socket.
+        connector.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         connector.start();
     }
 

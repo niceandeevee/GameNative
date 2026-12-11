@@ -90,6 +90,8 @@ public class VortekRendererComponent extends EnvironmentComponent implements Con
         XConnectorEpoll xConnectorEpoll = new XConnectorEpoll(this.socketConfig, this, this);
         this.connector = xConnectorEpoll;
         xConnectorEpoll.setInitialInputBufferCapacity(8);
+        // Vortek forwards the game's Vulkan calls over this socket.
+        xConnectorEpoll.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         this.connector.setInitialOutputBufferCapacity(0);
         this.connector.start();
     }

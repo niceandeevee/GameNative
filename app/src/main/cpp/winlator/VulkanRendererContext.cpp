@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <inttypes.h>
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include "window_vert.h"
 #include "window_frag.h"
 
@@ -1064,6 +1065,10 @@ void VulkanRendererContext::disableXrTarget() {
 }
 
 void VulkanRendererContext::renderLoop() {
+    // Every frame shown on screen is drawn here; at the default priority the game's own busy threads
+    // on the same core could delay it. -10 is what Android gives its UI render threads. Without the
+    // permission this does nothing.
+    setpriority(PRIO_PROCESS, 0, -10);
 
     while (isRunning) {
         { std::unique_lock<std::mutex> lk(dirtyMutex);
