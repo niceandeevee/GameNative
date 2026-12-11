@@ -16,7 +16,7 @@ on:
         description: Version code (raise it for every new build)
         default: '1'
       cpu_flags:
-        description: CPU flags for both DLLs (empty = FEX's generic ARMv8.0 build)
+        description: CPU flags for both DLLs ("none" = FEX's generic ARMv8.0 build)
         default: '-march=armv8.6-a+fp16 -mtune=cortex-x4'
       wow64_lto:
         description: Full LTO for the WOW64 DLL (32-bit games)
@@ -92,6 +92,8 @@ jobs:
           CPU_FLAGS: ${{ inputs.cpu_flags }}
         run: |
           cd fex
+          # "none" turns the CPU flags off (an empty input falls back to the default).
+          [ "$CPU_FLAGS" = none ] && CPU_FLAGS=
           # CPU flags: with -march in CMAKE_C/CXX_FLAGS, FEX adds no -march/-mcpu of its own (TUNE_* are then unused).
           # They tune FEX's own compiled code for the device; the x86 code FEX emits at run time already uses the
           # host CPU's features (it detects them on startup) whatever these flags are.
@@ -164,7 +166,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "$name",
             "versionCode": $code,
-            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} patches (GameNative series + ours); code caches; LTO wow64 ${{ inputs.wow64_lto }}, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} patches (GameNative series + ours); code caches; LTO wow64 ${{ inputs.wow64_lto }}, arm64ec ${EC_LTO}; CPU flags: ${{ inputs.cpu_flags }}",
             "files": [${files%,}]
           }
           EOF
