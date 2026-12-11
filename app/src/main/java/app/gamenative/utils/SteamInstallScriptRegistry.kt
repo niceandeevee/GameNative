@@ -176,13 +176,22 @@ object SteamInstallScriptRegistry {
      */
     private fun applyInlineRunProcessMarks(prefixDir: File, gameDir: File, appId: Int) {
         if (!File(prefixDir, "system.reg").isFile) return
+        // The fetch is two Steam round trips (up to 10 s) on the launch thread. Once this prefix has the
+        // marks for the app's current change number, later launches skip it.
+        val changeNumber = SteamService.getAppInfoOf(appId)?.lastChangeNumber ?: 0
+        val stamp = File(prefixDir, ".gn-inline-installscript-$appId")
+        if (changeNumber > 0 && stamp.isFile && runCatching { stamp.readText().trim() }.getOrNull() == changeNumber.toString()) return
         val script = kotlinx.coroutines.runBlocking {
             kotlinx.coroutines.withTimeoutOrNull(INLINE_SCRIPT_TIMEOUT_MS) { SteamService.fetchInlineInstallScript(appId) }
         } ?: return
-        val runProcess = script["Run Process"].takeUnless { it === KeyValue.INVALID } ?: return
+        fun markDone() {
+            if (changeNumber > 0) runCatching { stamp.writeText(changeNumber.toString()) }
+        }
+        val runProcess = script["Run Process"].takeUnless { it === KeyValue.INVALID } ?: return markDone()
         val entries = parseRunProcessMarks(runProcess, appId, gameDir)
-        if (entries.isEmpty() || allPresent(prefixDir, entries)) return
+        if (entries.isEmpty() || allPresent(prefixDir, entries)) return markDone()
         write(prefixDir, entries, keepHigherDwords = true)
+        markDone()
         Timber.i("Applied ${entries.size} run-process marks from the inline install script of app $appId")
     }
 

@@ -19,8 +19,20 @@ class DXVKHelperTest {
     }
 
     @Test
-    fun winePathGoesThroughRootDrive() {
-        assertEquals("Z:/data/x/.config/dxvk.conf", DXVKHelper.toWinePath(File("/data/x/.config/dxvk.conf")))
+    fun winePathIsRelativeToTheImagefsDrive() {
+        val root = Files.createTempDirectory("imagefs").toFile()
+        val file = File(root, "home/xuser/.config/dxvk.conf")
+        assertEquals("Z:\\home\\xuser\\.config\\dxvk.conf", DXVKHelper.toWinePath(root, file))
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun winePathOutsideImagefsUsesTheRootCatchAllDrive() {
+        val root = Files.createTempDirectory("imagefs").toFile()
+        val outside = Files.createTempDirectory("other").toFile()
+        assertEquals("W:" + outside.canonicalPath.replace('/', '\\'), DXVKHelper.toWinePath(root, outside))
+        root.deleteRecursively()
+        outside.deleteRecursively()
     }
 
     @Test

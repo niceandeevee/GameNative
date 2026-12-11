@@ -90,7 +90,7 @@ public class Container {
     private String dxwrapper = DEFAULT_DXWRAPPER;
     private String dxwrapperConfig = DEFAULT_DXWRAPPERCONFIG;
     private String graphicsDriverConfig = DEFAULT_GRAPHICSDRIVERCONFIG;
-    private String rendererPresentMode = "fifo";
+    private String rendererPresentMode = "mailbox";
     private String displayRenderer = Container.DEFAULT_DISPLAY_RENDERER;
     private String displayServer = DefaultVersion.DISPLAY_SERVER;
     private boolean sfCompatMode = true;
@@ -264,7 +264,7 @@ public class Container {
 
     public String getRendererPresentMode() { return rendererPresentMode; }
 
-    public void setRendererPresentMode(String v) { this.rendererPresentMode = v != null ? v : "fifo"; }
+    public void setRendererPresentMode(String v) { this.rendererPresentMode = v != null ? v : "mailbox"; }
 
     public String getDisplayRenderer() { return displayRenderer; }
 

@@ -2194,7 +2194,7 @@ fun XServerScreen(
                 val renderer = this.renderer
                 if (!useGLRenderer && renderer is VulkanRenderer) {
                     renderer.setFrameGenerationArmed(isLsfgAvailable)
-                    val pm = container.rendererPresentMode.ifEmpty { "fifo" }
+                    val pm = container.rendererPresentMode.ifEmpty { "mailbox" }
                     val vkMode = when (pm.lowercase(Locale.getDefault())) {
                         "mailbox" -> 1
                         "immediate" -> 0
@@ -2364,8 +2364,6 @@ fun XServerScreen(
                                 xServerState.value.winStarted = true
                             }
                             if (!getxServer().isFlatPresentationEnabled) return
-                            if (window.isApplicationWindow()) {
-                            }
                             if (frameRatingWindowId == -1 && window.isApplicationWindow()) {
                                 refreshFrameRatingTracking("content-update")
                             }

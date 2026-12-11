@@ -660,14 +660,33 @@ public class InputControlsView extends View {
     // Monotonic clock for the steps; tests substitute their own
     java.util.function.LongSupplier mouseMoveClock = System::nanoTime;
 
+    // After this many ticks with no movement (1 s) the timer stops itself; the next press starts it
+    // again. It used to wake 250 times a second for the whole session at display priority.
+    private static final int MOUSE_MOVE_IDLE_TICKS = 250;
+
     private synchronized void createMouseMoveTimer() {
         if (profile != null && mouseMoveTimer == null) {
             synchronized (mouseMoveStateLock) {
                 lastMouseMoveNanos = mouseMoveClock.getAsLong();
             }
-            mouseMoveTimer = new Timer("StickMouse", true);
+            final Timer timer = new Timer("StickMouse", true);
+            mouseMoveTimer = timer;
             mouseMoveTimer.scheduleAtFixedRate(new TimerTask() {
                 private boolean priorityRaised = false;
+                private int idleTicks = 0;
+
+                private void stopIfStillIdle() {
+                    synchronized (InputControlsView.this) {
+                        synchronized (mouseMoveStateLock) {
+                            if (mouseMoveOffset.x != 0f || mouseMoveOffset.y != 0f) {
+                                idleTicks = 0;
+                                return;
+                            }
+                        }
+                        if (mouseMoveTimer == timer) mouseMoveTimer = null;
+                        timer.cancel();
+                    }
+                }
 
                 @Override
                 public void run() {
@@ -689,6 +708,18 @@ public class InputControlsView extends View {
 
                         if (mouseMoveOffset.x == 0f) mouseMoveRemainder.x = 0f;
                         if (mouseMoveOffset.y == 0f) mouseMoveRemainder.y = 0f;
+                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) {
+                            if (++idleTicks < MOUSE_MOVE_IDLE_TICKS) return;
+                        }
+                        else idleTicks = 0;
+                    }
+                    if (idleTicks >= MOUSE_MOVE_IDLE_TICKS) {
+                        stopIfStillIdle();
+                        return;
+                    }
+                    synchronized (mouseMoveStateLock) {
+                        ControlsProfile currentProfile = profile;
+                        if (currentProfile == null) return;
                         if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) return;
 
                         float step = 10 * currentProfile.getCursorSpeed()

@@ -27,7 +27,7 @@ VulkanRendererContext::VulkanRendererContext(ANativeWindow* win, int cW, int cH,
 }
 
 VulkanRendererContext::~VulkanRendererContext() {
-    isRunning = false; dirtyCV.notify_all();
+    isRunning = false; { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
     if (renderThread.joinable()) renderThread.join();
     std::lock_guard<std::mutex> lk(renderMutex);
     vk_.DeviceWaitIdle(device);
@@ -341,8 +341,11 @@ void VulkanRendererContext::createSwapchain() {
     uint32_t fmtN=0; vk_.GetPhysicalDeviceSurfaceFormatsKHR(physicalDevice,surface,&fmtN,nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmtN); vk_.GetPhysicalDeviceSurfaceFormatsKHR(physicalDevice,surface,&fmtN,fmts.data());
     swapchainFmt = VK_FORMAT_R8G8B8A8_UNORM;
-    uint32_t imgCount = caps.minImageCount + 1 + framegenExtraImages();
+    // FIFO queues every finished frame, so each image past the minimum is one more refresh of delay;
+    // mailbox replaces queued frames, so the spare image costs nothing there.
+    uint32_t imgCount = caps.minImageCount + (requestedPresentMode==VK_PRESENT_MODE_FIFO_KHR ? 0 : 1) + framegenExtraImages();
     if (caps.maxImageCount > 0 && imgCount > caps.maxImageCount) imgCount = caps.maxImageCount;
+    if (imgCount < 2) imgCount = 2;
 
     if (framegenArmed) {
         bool transferDstCapable = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0;
@@ -1045,7 +1048,7 @@ int64_t VulkanRendererContext::enableXrTarget() {
     if (xrAhb!=nullptr) { xrTargetActive.store(false); destroyXrTargetResources(); }
     if (!createXrTargetResources(w,h)) return 0;
     xrTargetActive.store(true);
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
     return (int64_t)(intptr_t)xrAhb;
 }
 
@@ -1061,7 +1064,7 @@ void VulkanRendererContext::disableXrTarget() {
     if (device!=VK_NULL_HANDLE) vk_.DeviceWaitIdle(device);
     xrTargetActive.store(false);
     destroyXrTargetResources();
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::renderLoop() {
@@ -1398,7 +1401,7 @@ ok=true;}catch(...){}
             RLOG_E("renderFrame: failed to recreate frame synchronization objects; stopping renderer");
             isRunning = false;
             fbResized.store(false);
-            dirtyCV.notify_all();
+            { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
             return false;
         }
         fbResized.store(true);
@@ -1537,12 +1540,12 @@ ok=true;}catch(...){}
 void VulkanRendererContext::onSurfaceResized(int w, int h) {
     std::lock_guard<std::mutex> lk(renderMutex);
     if (w==0||h==0) return;
-    surfaceWidth=w; surfaceHeight=h; fbResized.store(true); dirtyCV.notify_one();
+    surfaceWidth=w; surfaceHeight=h; fbResized.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::detachSurface() {
     surfaceDetached.store(true, std::memory_order_release);
-    dirtyCV.notify_all();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
 
     { std::unique_lock<std::shared_mutex> frameLock(frameMutex); }
 
@@ -1583,23 +1586,23 @@ bool VulkanRendererContext::reattachSurface(ANativeWindow* newWindow) {
         surfaceDetached.store(false, std::memory_order_release);
     }
     needsRender.store(true, std::memory_order_release);
-    dirtyCV.notify_all();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
     __android_log_print(ANDROID_LOG_DEBUG, "Winlator_Renderer", "reattachSurface: OK");
     return true;
 }
 
 void VulkanRendererContext::setTransform(float ox, float oy, float sx, float sy) {
     { std::lock_guard<std::mutex> lk(renderMutex); sceneOffsetX=ox;sceneOffsetY=oy;sceneScaleX=sx;sceneScaleY=sy; }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updatePointerPosition(short x, short y) {
     pointerX.store(x); pointerY.store(y);
-    if (cursorVisible.load()) { cursorMoved.store(true); dirtyCV.notify_one(); }
+    if (cursorVisible.load()) { cursorMoved.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one(); }
 }
 
 void VulkanRendererContext::setCursorVisible(bool v) {
-    cursorVisible.store(v); cursorMoved.store(true); dirtyCV.notify_one();
+    cursorVisible.store(v); cursorMoved.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short hotX, short hotY) {
@@ -1608,7 +1611,7 @@ void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short 
     ensureCursorTex(w,h);
     cursorPixels.resize((size_t)w*h); memcpy(cursorPixels.data(),px,(size_t)w*h*4);
     cursorHotX=hotX; cursorHotY=hotY;
-    isCursorImageDirty.store(true); needsRender.store(true); dirtyCV.notify_one();
+    isCursorImageDirty.store(true); needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, short h, short stride, int, int) {
@@ -1630,7 +1633,8 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
     const int32_t srcStride=stride>0?stride:w;
     uint32_t* src2=static_cast<uint32_t*>(px);
     uint8_t*  dst2=static_cast<uint8_t*>(mapped);
-    for (int row=0;row<h;++row)
+    if (srcStride==w) memcpy(dst2, src2, dstPitch*(size_t)h);
+    else for (int row=0;row<h;++row)
         memcpy(dst2+(size_t)row*dstPitch,
                &src2[(size_t)row*srcStride],(size_t)w*4);
     {
@@ -1638,7 +1642,7 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
         auto it=texMap.find(id);
         if (it!=texMap.end()) it->second.dirty=true;
     }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* ahb, short, short, int, int) {
@@ -1680,14 +1684,14 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
         wt.needsTransition  = true;
         src.needsTransition = false;
     }
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::setRenderList(const int64_t* ids, const int* xs, const int* ys, int count) {
     std::lock_guard<std::mutex> lk(renderMutex);
     renderList.resize(count);
     for (int i=0;i<count;i++) renderList[i]={ids[i],xs[i],ys[i]};
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::removeWindow(int64_t id) {
@@ -1720,7 +1724,7 @@ void VulkanRendererContext::removeWindow(int64_t id) {
 
     renderList.erase(std::remove_if(renderList.begin(),renderList.end(),
         [id](const RenderEntry& e){return e.id==id;}),renderList.end());
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::cleanupAllAHBCache() {
@@ -1784,7 +1788,7 @@ void VulkanRendererContext::setFilterMode(int mode) {
 
     for (auto& [ahb,wt]:ahbImportCache) updateDS(wt.ds, wt.view);
     if (cursorDS!=VK_NULL_HANDLE&&cursorView!=VK_NULL_HANDLE) updateDS(cursorDS, cursorView);
-    needsRender.store(true); dirtyCV.notify_one();
+    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::setSwapRB(bool enabled) {
@@ -1805,7 +1809,7 @@ void VulkanRendererContext::setEffect(int effectId, float sharpness, int effectM
     RLOG("setEffect: id=%d sharpness=%.3f mask=%d brightness=%.3f contrast=%.3f gamma=%.3f",
         activeEffectId, activeSharpness, activeEffectMask, activeBrightness, activeContrast, activeGamma);
     needsRender.store(true);
-    dirtyCV.notify_one();
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::setPresentMode(VkPresentModeKHR mode) {
@@ -1816,7 +1820,7 @@ void VulkanRendererContext::setPresentMode(VkPresentModeKHR mode) {
         (int)mode, (int)supported, (int)target);
     if (requestedPresentMode==target) { RLOG("setPresentMode: already set, skipping"); return; }
     requestedPresentMode=target;
-    fbResized.store(true); dirtyCV.notify_one();
+    fbResized.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 std::vector<int> VulkanRendererContext::getSupportedPresentModes() const {
