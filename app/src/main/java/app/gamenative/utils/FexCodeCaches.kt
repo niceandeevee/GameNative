@@ -63,6 +63,7 @@ object FexCodeCaches {
     private const val STOP_WAIT_MS = 5_000L
     private const val WINE_EXIT_WAIT_MS = 15_000L
     private const val POLL_MS = 250L
+    private const val HEARTBEAT_MS = 30_000L
 
     // One large game's exe is about 240 MB of cache; the base cap keeps it plus its own DLLs and the Steam
     // client's. The cap grows to a quarter of the storage the caches could use (their own size plus the
@@ -105,11 +106,15 @@ object FexCodeCaches {
     @Volatile
     private var captureLauncher: BionicProgramLauncherComponent? = null
 
-    private class Mode(val beforeLaunch: Boolean, val stopRequested: () -> String?, val onProgress: (done: Int, total: Int) -> Unit)
+    private class Mode(
+        val beforeLaunch: Boolean,
+        val stopRequested: () -> String?,
+        val onProgress: (done: Int, total: Int, image: String, seconds: Int) -> Unit,
+    )
 
     private class Outcome(val images: Int, val produced: Int, val ended: String?)
 
-    private val afterSessionMode = Mode(false, { stopReason }, { _, _ -> })
+    private val afterSessionMode = Mode(false, { stopReason }, { _, _, _, _ -> })
 
     private fun fexDir(container: Container) = File(container.rootDir, FEX_DIR)
     private fun cacheDir(container: Container) = File(fexDir(container), "cache")
@@ -300,7 +305,7 @@ object FexCodeCaches {
                         else -> null
                     }
                 },
-                onProgress = { done, total -> showProgress(context, (done + 1).coerceAtMost(total), total) },
+                onProgress = { done, total, image, seconds -> showProgress(context, (done + 1).coerceAtMost(total), total, image, seconds) },
             )
             val work = synchronized(lock) {
                 if (job?.isActive == true) return@synchronized null
@@ -366,6 +371,12 @@ object FexCodeCaches {
 
     private fun showProgress(context: Context, current: Int, total: Int) {
         PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(context.getString(R.string.fex_code_cache_building, current, total)))
+    }
+
+    private fun showProgress(context: Context, current: Int, total: Int, image: String, seconds: Int) {
+        PluviaApp.events.emit(
+            AndroidEvent.SetBootingSplashText(context.getString(R.string.fex_code_cache_building_image, current, total, image, seconds)),
+        )
     }
 
     private fun mergeAndPrune(container: Container, state: JSONObject) {
@@ -701,21 +712,52 @@ object FexCodeCaches {
         val unset = arrayOf("FEX_ENABLECODECACHINGWIP")
         val run = scope.async { launcher.execShellCommand("wine cmd /c $WIN_WORK_DIR\\compile.bat", true, env, unset) }
         var ended: String? = null
-        var shown = 0
+        var shownSecond = -1L
+        val finished = mutableSetOf<String>()
+        var currentSince = started
+        var lastHeartbeat = started
+        fun logOf(key: String) =
+            tail(listOf("out", "err").joinToString("\n") { File(logs, "$key.$it.txt").takeIf { f -> f.isFile }?.readText().orEmpty() })
         while (run.isActive) {
             mode.stopRequested()?.let { ended = "stopped: $it" }
             if (ended == null && SystemClock.elapsedRealtime() - started > COMPILE_TIMEOUT_MS) ended = "hit the ${COMPILE_TIMEOUT_MS / 60_000}-minute limit"
             if (ended != null) break
-            if (mode.beforeLaunch) {
-                val done = logs.list().orEmpty().count { it.endsWith(".exit.txt") }
-                if (done != shown && done < images.size) {
-                    shown = done
-                    mode.onProgress(done, images.size)
+            val now = SystemClock.elapsedRealtime()
+            // The bat runs the images in order, so the first without an exit file is the one compiling.
+            for ((key, entry) in images) {
+                if (key in finished) continue
+                val exit = File(logs, "$key.exit.txt").takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() } ?: break
+                finished += key
+                Timber.tag(TAG).i(
+                    "Compiled %s (%d of %d, %d blocks) in %.1f s, exit %s"
+                        .format(Locale.ROOT, entry.optString("name"), finished.size, images.size, entry.optInt("blocks"), (now - currentSince) / 1000.0, exit),
+                )
+                currentSince = now
+                lastHeartbeat = now
+            }
+            val current = images.firstOrNull { it.first !in finished }
+            if (current != null && now - lastHeartbeat >= HEARTBEAT_MS) {
+                lastHeartbeat = now
+                Timber.tag(TAG).i(
+                    "Still compiling ${current.second.optString("name")} after ${(now - currentSince) / 1000} s; its output so far:\n${logOf(current.first)}",
+                )
+            }
+            if (mode.beforeLaunch && current != null) {
+                val second = (now - currentSince) / 1000
+                if (second != shownSecond) {
+                    shownSecond = second
+                    mode.onProgress(finished.size, images.size, current.second.optString("name"), second.toInt())
                 }
             }
             withTimeoutOrNull(POLL_MS) { run.join() }
         }
-        ended?.let { reason -> Timber.tag(TAG).w("Compile for ${container.id} $reason; killing its Wine processes") }
+        ended?.let { reason ->
+            val current = images.firstOrNull { it.first !in finished }
+            Timber.tag(TAG).w(
+                "Compile for ${container.id} $reason; killing its Wine processes" +
+                    (current?.let { "; it was compiling ${it.second.optString("name")} for ${(SystemClock.elapsedRealtime() - currentSince) / 1000} s:\n${logOf(it.first)}" } ?: ""),
+            )
+        }
         // Before a launch the compile's wineserver must not linger: the guest would attach to it.
         if (ended != null || mode.beforeLaunch) {
             runCatching { launcher.execShellCommand("wineserver -k", true, env, unset) }
