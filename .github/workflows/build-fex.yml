@@ -18,6 +18,10 @@ on:
       cpu_flags:
         description: CPU flags for both DLLs (empty = FEX's generic ARMv8.0 build)
         default: '-march=armv8.6-a+fp16 -mtune=cortex-x4'
+      wow64_lto:
+        description: Full LTO for the WOW64 DLL (32-bit games)
+        type: boolean
+        default: true
       arm64ec_lto:
         description: Full LTO for the ARM64EC DLL too (falls back to no LTO if the link fails)
         type: boolean
@@ -56,11 +60,18 @@ jobs:
       - name: Apply GameNative patches
         run: |
           cd fex
+          # GameNative's FEX series (github.com/GameNative/FEX, branch gamenative: gamenative/series) first: the
+          # Windows code cache tools only work with it. Then this repo's own patches, rebased onto the series.
+          gn=$(grep -v -e '^#' -e '^$' ../tools/fex/patches/gn/series)
+          for p in $gn; do
+            echo "Applying gn/$p"
+            git apply --whitespace=nowarn "../tools/fex/patches/gn/$p"
+          done
           for p in ../tools/fex/patches/*.patch; do
             echo "Applying $p"
             git apply --whitespace=nowarn "$p"
           done
-          echo "PATCH_COUNT=$(ls ../tools/fex/patches/*.patch | wc -l)" >> "$GITHUB_ENV"
+          echo "PATCH_COUNT=$(( $(echo "$gn" | wc -l) + $(ls ../tools/fex/patches/*.patch | wc -l) ))" >> "$GITHUB_ENV"
 
       - name: Install llvm-mingw
         env:
@@ -92,8 +103,9 @@ jobs:
               -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF &&
             cmake --build "$1"
           }
-          # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake).
-          build build_wow64 aarch64 True
+          # WOW64 (32-bit games): full LTO (tools/fex/lto-full.cmake) unless turned off.
+          wow64_lto=False; [ "${{ inputs.wow64_lto }}" = true ] && wow64_lto=True
+          build build_wow64 aarch64 $wow64_lto
           DESTDIR="$PWD/install" cmake --build build_wow64 -t install
           # ARM64EC (64-bit games): built without LTO first (the fallback, and the source of the keep object), then
           # with full LTO when asked. lld drops the static library members LTO-compiled ARM64EC code calls
@@ -152,7 +164,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "$name",
             "versionCode": $code,
-            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative patches; code caches; LTO wow64 full, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} patches (GameNative series + ours); code caches; LTO wow64 ${{ inputs.wow64_lto }}, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
             "files": [${files%,}]
           }
           EOF

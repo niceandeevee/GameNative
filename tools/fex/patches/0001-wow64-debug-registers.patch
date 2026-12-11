@@ -1,8 +1,8 @@
 diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
-index 1a036639..4714ea5b 100644
+index 42f4f25..2ad4d76 100644
 --- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
-@@ -3772,6 +3772,17 @@ void OpDispatchBuilder::POPFOp(OpcodeArgs) {
+@@ -3795,6 +3795,17 @@ void OpDispatchBuilder::POPFOp(OpcodeArgs) {
    // Add back our flag constants
    // Bit 1 is always 1
    // Bit 9 is always 1 because we always have interrupts enabled
@@ -21,7 +21,7 @@ index 1a036639..4714ea5b 100644
    Src = _Or(OpSize::i64Bit, Src, Constant(0x202));
  
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b998af8d..2edf109f 100644
+index b432e56..3c633a1 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -499,8 +499,8 @@ index b998af8d..2edf109f 100644
 +      DebugRegs::AfterSyscall();
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
-     }
-@@ -531,6 +930,10 @@ public:
+ 
+@@ -537,6 +936,10 @@ public:
    }
  
    std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
@@ -511,7 +511,7 @@ index b998af8d..2edf109f 100644
      return ImageTracker->LookupExecutableFileSection(Address);
    }
  
-@@ -567,6 +970,20 @@ void BTCpuProcessInit() {
+@@ -573,6 +976,20 @@ void BTCpuProcessInit() {
    FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
    FEXCore::Config::ReloadMetaLayer();
    FEX::Windows::Logging::Init();
@@ -532,7 +532,7 @@ index b998af8d..2edf109f 100644
  
    FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
    FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
-@@ -676,6 +1093,9 @@ void BTCpuThreadInit() {
+@@ -688,6 +1105,9 @@ void BTCpuThreadInit() {
  
    auto ThreadTID = GetCurrentThreadId();
    Threads.emplace(ThreadTID, Thread);
@@ -542,7 +542,7 @@ index b998af8d..2edf109f 100644
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
-@@ -694,6 +1114,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -706,6 +1126,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
  
    LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
@@ -552,7 +552,7 @@ index b998af8d..2edf109f 100644
    const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
    bool Self = ThreadTID == GetCurrentThreadId();
    if (!Self) {
-@@ -719,6 +1142,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -731,6 +1154,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -560,7 +560,7 @@ index b998af8d..2edf109f 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -784,10 +1208,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -796,10 +1220,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
    Context::UnlockJITContext();
  }
  
@@ -832,7 +832,7 @@ index b998af8d..2edf109f 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -811,6 +1496,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -837,6 +1522,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -843,7 +843,7 @@ index b998af8d..2edf109f 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -859,11 +1548,49 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -885,11 +1574,49 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    LogMan::Msg::DFmt("pc: {:X} eip: {:X} code: {:X}", Context->Pc, WowContext->Eip, Exception->ExceptionCode);
  
    auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
