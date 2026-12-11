@@ -699,6 +699,7 @@ public class InputControlsView extends View {
                         }
                     }
                     long now = mouseMoveClock.getAsLong();
+                    boolean stop = false;
                     synchronized (mouseMoveStateLock) {
                         ControlsProfile currentProfile = profile;
                         if (currentProfile == null) return;
@@ -710,29 +711,24 @@ public class InputControlsView extends View {
                         if (mouseMoveOffset.y == 0f) mouseMoveRemainder.y = 0f;
                         if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) {
                             if (++idleTicks < MOUSE_MOVE_IDLE_TICKS) return;
+                            stop = true;
                         }
-                        else idleTicks = 0;
-                    }
-                    if (idleTicks >= MOUSE_MOVE_IDLE_TICKS) {
-                        stopIfStillIdle();
-                        return;
-                    }
-                    synchronized (mouseMoveStateLock) {
-                        ControlsProfile currentProfile = profile;
-                        if (currentProfile == null) return;
-                        if (mouseMoveOffset.x == 0f && mouseMoveOffset.y == 0f) return;
-
-                        float step = 10 * currentProfile.getCursorSpeed()
-                                * (float) ((double) elapsedNanos / MOUSE_MOVE_REFERENCE_NANOS);
-                        float scaledX = mouseMoveOffset.x * step + mouseMoveRemainder.x;
-                        float scaledY = mouseMoveOffset.y * step + mouseMoveRemainder.y;
-                        int deltaX = (int)scaledX;
-                        int deltaY = (int)scaledY;
-                        mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY);
-                        if (deltaX != 0 || deltaY != 0) {
-                            xServer.injectPointerMoveDelta(deltaX, deltaY);
+                        else {
+                            idleTicks = 0;
+                            float step = 10 * currentProfile.getCursorSpeed()
+                                    * (float) ((double) elapsedNanos / MOUSE_MOVE_REFERENCE_NANOS);
+                            float scaledX = mouseMoveOffset.x * step + mouseMoveRemainder.x;
+                            float scaledY = mouseMoveOffset.y * step + mouseMoveRemainder.y;
+                            int deltaX = (int)scaledX;
+                            int deltaY = (int)scaledY;
+                            mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY);
+                            if (deltaX != 0 || deltaY != 0) {
+                                xServer.injectPointerMoveDelta(deltaX, deltaY);
+                            }
                         }
                     }
+                    // Outside mouseMoveStateLock: stopIfStillIdle takes the view lock first.
+                    if (stop) stopIfStillIdle();
                 }
             }, 0, MOUSE_MOVE_PERIOD_MS);
         }
