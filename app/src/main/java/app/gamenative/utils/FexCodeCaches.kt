@@ -1,6 +1,7 @@
 package app.gamenative.utils
 
 import android.content.Context
+import android.os.StatFs
 import android.os.SystemClock
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
@@ -63,9 +64,12 @@ object FexCodeCaches {
     private const val WINE_EXIT_WAIT_MS = 15_000L
     private const val POLL_MS = 250L
 
-    // One large game's exe is about 240 MB of cache; this keeps it plus its own DLLs and the Steam
-    // client's. Every cache can be rebuilt from the maps, so eviction only costs compile time.
-    private const val STORAGE_CAP_BYTES = 512L * 1024 * 1024
+    // One large game's exe is about 240 MB of cache; the base cap keeps it plus its own DLLs and the Steam
+    // client's. The cap grows to a quarter of the storage the caches could use (their own size plus the
+    // free space), up to the max, so a full container keeps more when the device has room. Every cache
+    // can be rebuilt from the maps, so eviction only costs compile time.
+    private const val BASE_CAP_BYTES = 512L * 1024 * 1024
+    private const val MAX_CAP_BYTES = 4096L * 1024 * 1024
 
     // A cache is rebuilt once its image recorded this many percent more blocks than it was built from.
     private const val REBUILD_GROWTH_PERCENT = 10
@@ -833,11 +837,22 @@ object FexCodeCaches {
         return Selection(selected.sortedByDescending { it.second.optInt("blocks") }, waiting)
     }
 
-    /** Deletes caches until the container's total is under [STORAGE_CAP_BYTES]; returns the total left. */
+    /** The container's cache cap: [BASE_CAP_BYTES], raised with the device's free storage up to [MAX_CAP_BYTES]. */
+    private fun storageCap(dir: File, total: Long): Long {
+        val free = runCatching { StatFs(dir.path).availableBytes }
+            .onFailure { Timber.tag(TAG).w(it, "Could not read free storage for ${dir.path}") }
+            .getOrDefault(0L)
+        return ((total + free) / 4).coerceIn(BASE_CAP_BYTES, MAX_CAP_BYTES)
+    }
+
+    /** Deletes caches until the container's total is under its [storageCap]; returns the total left. */
     private fun enforceCap(container: Container, state: JSONObject): Long {
-        val files = cacheDir(container).listFiles { f -> f.isFile }.orEmpty()
+        val dir = cacheDir(container)
+        val files = dir.listFiles { f -> f.isFile }.orEmpty()
         var total = files.sumOf { it.length() }
-        if (total <= STORAGE_CAP_BYTES) return total
+        val cap = storageCap(dir, total)
+        if (total > BASE_CAP_BYTES) Timber.tag(TAG).i("Caches ${mb(total)}; cap ${mb(cap)} from free storage")
+        if (total <= cap) return total
         val entries = imagesOf(state)
         val byCache = entries.keys().asSequence().map { entries.getJSONObject(it) }.associateBy { it.optString("cacheName") }
         // Least valuable first: files this does not track, then images not loaded for longest, then fewest blocks.
@@ -849,7 +864,7 @@ object FexCodeCaches {
             ),
         )
         for (file in order) {
-            if (total <= STORAGE_CAP_BYTES) break
+            if (total <= cap) break
             val size = file.length()
             if (!file.delete()) continue
             total -= size
@@ -859,7 +874,7 @@ object FexCodeCaches {
                 entry.remove("cacheName")
                 entry.remove("cacheSize")
             }
-            Timber.tag(TAG).i("Evicted ${file.name} ($size B): caches over the ${mb(STORAGE_CAP_BYTES)} cap")
+            Timber.tag(TAG).i("Evicted ${file.name} ($size B): caches over the ${mb(cap)} cap")
         }
         return total
     }

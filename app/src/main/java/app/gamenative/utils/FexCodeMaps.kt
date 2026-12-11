@@ -33,7 +33,7 @@ object FexCodeMaps {
 
     /**
      * A FEXCore pack that can write usable maps and load caches ships its offline compiler next to the
-     * DLLs (GameNative series gn-6 and later). Checking for that file is the capability test; no
+     * DLLs (GameNative series gn-6 and later, and builds from build-fex.yml). Checking for that file is the capability test; no
      * version string is parsed.
      */
     @JvmStatic
