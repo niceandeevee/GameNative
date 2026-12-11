@@ -88,8 +88,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private volatile ArrayList<RenderableWindow> renderableWindows = new ArrayList<>();
     private static final java.util.concurrent.atomic.AtomicLong ID_GEN =
         new java.util.concurrent.atomic.AtomicLong(1);
-    private final java.util.WeakHashMap<Drawable, Long> drawableIds =
-        new java.util.WeakHashMap<>();
     private final java.util.concurrent.atomic.AtomicBoolean scenePending =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private android.view.SurfaceControl scanoutGameSC;
@@ -167,8 +165,15 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     private static volatile boolean gpuImageChecked = false;
 
-    private long did(Drawable d) {
-        return drawableIds.computeIfAbsent(d, k -> ID_GEN.getAndIncrement());
+    // The id lives on the drawable: did() runs per frame on the X thread and the event thread,
+    // and the WeakHashMap it used was not safe to share between them.
+    private static long did(Drawable d) {
+        long id = d.rendererId;
+        if (id != 0) return id;
+        synchronized (d.renderIdLock) {
+            if (d.rendererId == 0) d.rendererId = ID_GEN.getAndIncrement();
+            return d.rendererId;
+        }
     }
 
     public void queueSceneUpdate() {

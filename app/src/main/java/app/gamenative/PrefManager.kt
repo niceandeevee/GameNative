@@ -70,8 +70,46 @@ object PrefManager {
 
     private lateinit var dataStore: DataStore<Preferences>
 
+    // Reads used to runBlocking on the datastore every time (hundreds per launch). They now come
+    // from an in-memory snapshot. All writes go through editPrefs(): while one is in flight, or
+    // until the snapshot is re-read after it, reads take the old blocking path, so a read after a
+    // write never sees older data than before.
+    @Volatile private var snapshot: Preferences? = null
+    private val pendingWrites = java.util.concurrent.atomic.AtomicInteger(0)
+    private val writeGeneration = java.util.concurrent.atomic.AtomicLong(0)
+    private val snapshotLock = Any()
+
+    private suspend fun editPrefs(transform: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit): Preferences {
+        synchronized(snapshotLock) {
+            pendingWrites.incrementAndGet()
+            writeGeneration.incrementAndGet()
+            snapshot = null
+        }
+        try {
+            return dataStore.edit(transform)
+        } finally {
+            val idle = synchronized(snapshotLock) { pendingWrites.decrementAndGet() == 0 }
+            if (idle) refreshSnapshot()
+        }
+    }
+
+    private suspend fun refreshSnapshot() {
+        val generation = writeGeneration.get()
+        val current = try {
+            dataStore.data.first()
+        } catch (e: IOException) {
+            Timber.w(e, "Failed to read preferences snapshot")
+            return
+        }
+        synchronized(snapshotLock) {
+            // A write started meanwhile: its own refresh will set the snapshot.
+            if (pendingWrites.get() == 0 && writeGeneration.get() == generation) snapshot = current
+        }
+    }
+
     fun init(context: Context) {
         dataStore = context.datastore
+        scope.launch { refreshSnapshot() }
 
         // Note: Should remove after a few release versions. we've moved to encrypted values.
         val oldPassword = stringPreferencesKey("password")
@@ -97,7 +135,7 @@ object PrefManager {
 
     fun clearPreferences() {
         scope.launch {
-            dataStore.edit { it.clear() }
+            editPrefs { it.clear() }
         }
     }
 
@@ -109,7 +147,7 @@ object PrefManager {
      */
     fun clearSteamSessionPreferences() {
         scope.launch {
-            dataStore.edit { pref ->
+            editPrefs { pref ->
                 pref.remove(USER_NAME)
                 pref.remove(ACCESS_TOKEN_ENC)
                 pref.remove(REFRESH_TOKEN_ENC)
@@ -142,7 +180,12 @@ object PrefManager {
         setPref(floatPreferencesKey(key), value)
 
     @Suppress("SameParameterValue")
-    private fun <T> getPref(key: Preferences.Key<T>, defaultValue: T): T = runBlocking {
+    private fun <T> getPref(key: Preferences.Key<T>, defaultValue: T): T {
+        snapshot?.let { return it[key] ?: defaultValue }
+        return getPrefFresh(key, defaultValue)
+    }
+
+    private fun <T> getPrefFresh(key: Preferences.Key<T>, defaultValue: T): T = runBlocking {
         try {
             dataStore.data.first()[key] ?: defaultValue
         } catch (e: IOException) {
@@ -154,13 +197,13 @@ object PrefManager {
     @Suppress("SameParameterValue")
     private fun <T> setPref(key: Preferences.Key<T>, value: T) {
         scope.launch {
-            dataStore.edit { pref -> pref[key] = value }
+            editPrefs { pref -> pref[key] = value }
         }
     }
 
     private fun <T> removePref(key: Preferences.Key<T>) {
         scope.launch {
-            dataStore.edit { pref -> pref.remove(key) }
+            editPrefs { pref -> pref.remove(key) }
         }
     }
 
@@ -947,7 +990,7 @@ object PrefManager {
     // Special: Because null value.
     private val CLIENT_ID = longPreferencesKey("client_id")
     var clientId: Long?
-        get() = runBlocking {
+        get() = snapshot?.let { it[CLIENT_ID] } ?: runBlocking {
             try {
                 dataStore.data.first()[CLIENT_ID]
             } catch (e: IOException) {
@@ -957,7 +1000,7 @@ object PrefManager {
         }
         set(value) {
             scope.launch {
-                dataStore.edit { pref -> pref[CLIENT_ID] = value!! }
+                editPrefs { pref -> pref[CLIENT_ID] = value!! }
             }
         }
 
@@ -1347,7 +1390,7 @@ object PrefManager {
             }
             scope.launch {
                 val serialized = Json.encodeToString(value)
-                dataStore.edit { pref ->
+                editPrefs { pref ->
                     val isLatest = synchronized(favoritePersistenceLock) {
                         version == favoritePersistenceVersion
                     }
@@ -1380,7 +1423,7 @@ object PrefManager {
     fun markSteamEulasAccepted(eulas: List<EulaInfo>) {
         if (eulas.isEmpty()) return
         runBlocking {
-            dataStore.edit { pref ->
+            editPrefs { pref ->
                 val current = try {
                     Json.decodeFromString<Set<String>>(pref[ACCEPTED_STEAM_EULAS] ?: "[]")
                 } catch (e: Exception) {
@@ -1462,12 +1505,12 @@ object PrefManager {
      * exists to prevent, so callers must not race it.
      */
     suspend fun setSteamDownloadMode(appId: Int, mode: String) {
-        dataStore.edit { pref -> pref[stringPreferencesKey("steam_dl_mode_$appId")] = mode }
+        editPrefs { pref -> pref[stringPreferencesKey("steam_dl_mode_$appId")] = mode }
     }
 
     /** Clears the recorded mode, suspending until it is applied (see above). */
     suspend fun clearSteamDownloadMode(appId: Int) {
-        dataStore.edit { pref -> pref.remove(stringPreferencesKey("steam_dl_mode_$appId")) }
+        editPrefs { pref -> pref.remove(stringPreferencesKey("steam_dl_mode_$appId")) }
     }
 
     private val POWER_CONTROL_DEFAULT_ENABLED = booleanPreferencesKey("power_control_default_enabled")

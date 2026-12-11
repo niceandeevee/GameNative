@@ -31,7 +31,8 @@ object PicsAppInfo {
     private const val FALLBACK_APPINFO_HOST = "clientconfig.akamai.steamstatic.com"
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        // Share Net.http's connection pool and cached DNS instead of opening fresh connections.
+        app.gamenative.utils.Net.http.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

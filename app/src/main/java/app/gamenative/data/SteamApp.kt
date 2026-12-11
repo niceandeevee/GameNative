@@ -2,6 +2,7 @@ package app.gamenative.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.gamenative.enums.AppType
 import app.gamenative.enums.ControllerSupport
@@ -12,7 +13,9 @@ import app.gamenative.service.SteamService
 import `in`.dragonbra.javasteam.enums.ELicenseFlags
 import java.util.EnumSet
 
-@Entity("steam_app")
+// dlc_for_app_id is indexed: the library query checks, per app, whether any DLC row points at it,
+// which was a full table scan per row.
+@Entity(tableName = "steam_app", indices = [Index(value = ["dlc_for_app_id"])])
 data class SteamApp(
     @PrimaryKey val id: Int,
     @ColumnInfo("package_id")

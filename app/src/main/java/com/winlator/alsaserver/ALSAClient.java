@@ -74,7 +74,9 @@ public class ALSAClient {
 
     public static class Options {
         public short latencyMillis = 40;
-        public byte performanceMode = 0;
+        // AudioTrack.PERFORMANCE_MODE_LOW_LATENCY: the fast mixer path, lower and steadier latency.
+        // increaseBufferSizeIfUnderrunOccurs still grows the buffer if a device can't keep up.
+        public byte performanceMode = 1;
         public float volume = 1.0f;
 
         public static Options fromKeyValueSet(KeyValueSet config) {

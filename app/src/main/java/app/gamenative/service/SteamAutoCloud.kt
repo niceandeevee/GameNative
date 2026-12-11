@@ -332,28 +332,28 @@ object SteamAutoCloud {
         }
 
         val getFilesDiff: (List<UserFileInfo>, List<UserFileInfo>) -> Pair<Boolean, FileChanges> = { currentFiles, oldFiles ->
-            val overlappingFiles = currentFiles.filter { currentFile ->
-                oldFiles.any { currentFile.prefixPath == it.prefixPath }
+            // Hash lookups instead of nested scans: prefixPath builds a path and substitutes
+            // placeholders on every call, and the old filters called it O(n*m) times.
+            val oldByPath = HashMap<String, UserFileInfo>(oldFiles.size * 2)
+            for (oldFile in oldFiles) oldByPath.putIfAbsent(oldFile.prefixPath, oldFile) // first match wins, like first {}
+            val currentPaths = HashSet<String>(currentFiles.size * 2)
+            val overlappingFiles = ArrayList<Pair<UserFileInfo, UserFileInfo>>()
+            val newFiles = ArrayList<UserFileInfo>()
+            for (currentFile in currentFiles) {
+                val path = currentFile.prefixPath
+                currentPaths.add(path)
+                val oldFile = oldByPath[path]
+                if (oldFile != null) overlappingFiles.add(currentFile to oldFile) else newFiles.add(currentFile)
             }
 
-            val newFiles = currentFiles.filter { currentFile ->
-                !oldFiles.any { currentFile.prefixPath == it.prefixPath }
-            }
+            val deletedFiles = oldFiles.filter { oldFile -> oldFile.prefixPath !in currentPaths }
 
-            val deletedFiles = oldFiles.filter { oldFile ->
-                !currentFiles.any { oldFile.prefixPath == it.prefixPath }
-            }
+            val modifiedFiles = overlappingFiles.filter { (file, old) ->
+                Timber.i("Comparing SHA of ${old.prefixPath} and ${file.prefixPath}")
+                Timber.i("[${old.sha.joinToString(", ")}]\n[${file.sha.joinToString(", ")}]")
 
-            val modifiedFiles = overlappingFiles.filter { file ->
-                oldFiles.first {
-                    it.prefixPath == file.prefixPath
-                }.let {
-                    Timber.i("Comparing SHA of ${it.prefixPath} and ${file.prefixPath}")
-                    Timber.i("[${it.sha.joinToString(", ")}]\n[${file.sha.joinToString(", ")}]")
-
-                    !it.sha.contentEquals(file.sha)
-                }
-            }
+                !old.sha.contentEquals(file.sha)
+            }.map { it.first }
 
             val changesExist = newFiles.isNotEmpty() || deletedFiles.isNotEmpty() || modifiedFiles.isNotEmpty()
 

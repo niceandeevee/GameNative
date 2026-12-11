@@ -85,6 +85,36 @@ public class WineRegistryEditor implements Closeable {
     private void commit(File tempFile) {
         tempFile.renameTo(cloneFile);
         cloned = true;
+        content = null;
+    }
+
+    // The working copy's text, read once and dropped on every commit. Each lookup used to open
+    // the multi-MB hive and decode it from the start (several opens per value), which was most of
+    // the registry time on a launch. Offsets are char offsets either way, as with FileReader.
+    private String content;
+
+    private String content() throws IOException {
+        if (content == null) {
+            StringBuilder sb = new StringBuilder((int)Math.min(Integer.MAX_VALUE, source().length()));
+            try (FileReader reader = new FileReader(source())) {
+                char[] buffer = new char[65536];
+                int length;
+                while ((length = reader.read(buffer)) != -1) sb.append(buffer, 0, length);
+            }
+            content = sb.toString();
+        }
+        return content;
+    }
+
+    private BufferedReader contentReader() throws IOException {
+        return new BufferedReader(new java.io.StringReader(content()), StreamUtils.BUFFER_SIZE);
+    }
+
+    /** The text at [start, start+length) of the working copy, or null if it runs past the end. */
+    private String contentRegion(int start, int length) throws IOException {
+        String text = content();
+        if (start < 0 || length < 0 || start + length > text.length()) return null;
+        return text.substring(start, start + length);
     }
 
     private static String escape(String str) {
@@ -255,25 +285,20 @@ public class WineRegistryEditor implements Closeable {
 
         Location valueLocation = getValueLocation(keyLocation, name);
         if (valueLocation == null) return null;
-        boolean success = false;
-        char[] buffer = new char[valueLocation.length()];
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE)) {
-            reader.skip(valueLocation.start);
-            success = reader.read(buffer) == buffer.length;
+        try {
+            String raw = contentRegion(valueLocation.start, valueLocation.length());
+            return raw != null ? unescape(raw) : null;
         }
         catch (IOException e) {
             Log.e("WineRegistryEditor", "Failed to get raw value: " + e);
+            return null;
         }
-        return success ? unescape(new String(buffer)) : null;
     }
 
     /** The raw (still escaped) text of [location] in the working copy, or null if it can't be read. */
     private String readRegion(Location location) {
-        char[] buffer = new char[location.length()];
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE)) {
-            reader.skip(location.start);
-            return reader.read(buffer) == buffer.length ? new String(buffer) : null;
+        try {
+            return contentRegion(location.start, location.length());
         }
         catch (IOException e) {
             return null;
@@ -512,7 +537,14 @@ public class WineRegistryEditor implements Closeable {
     }
 
     private Location getKeyLocation(String key, boolean keyAsPrefix) {
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE)) {
+        try {
+            // A key whose header text appears nowhere can't match any line: skip the line scan.
+            if (content().indexOf("["+escape(key)+(!keyAsPrefix ? "]" : "")) == -1) return null;
+        }
+        catch (IOException e) {
+            return null;
+        }
+        try (BufferedReader reader = contentReader()) {
             int lastIndex = key.lastIndexOf("\\");
             String parentKey = lastParentKeyPosition == 0 && lastIndex != -1 ? "["+escape(key.substring(0, lastIndex)) : null;
 
@@ -571,7 +603,7 @@ public class WineRegistryEditor implements Closeable {
 
     private Location getValueLocation(Location keyLocation, String name) {
         if (keyLocation.start == keyLocation.end) return null;
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE)) {
+        try (BufferedReader reader = contentReader()) {
             reader.skip(keyLocation.start);
             name = name != null ? "\""+escape(name)+"\"=" : "@=";
             int totalLength = 0;

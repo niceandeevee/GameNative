@@ -12,9 +12,17 @@ import java.util.concurrent.TimeUnit
 
 object Net {
 
+    // Short timeouts: when dns.google is slow or blocked, fall back to system DNS in seconds
+    // instead of waiting out the 10 s defaults on every new host.
     private val bootstrapClient = OkHttpClient.Builder()
         .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
         .build()
+
+    // OkHttp does not cache DNS, so every new connection paid a DoH round trip (A and AAAA).
+    private const val DNS_CACHE_TTL_MS = 10 * 60_000L
+    private val dnsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
 
     private val doh: DnsOverHttps = DnsOverHttps.Builder()
         .client(bootstrapClient)
@@ -27,12 +35,18 @@ object Net {
 
     val fallbackDns: Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            return try {
+            val now = System.nanoTime() / 1_000_000L
+            dnsCache[hostname]?.let { (at, addresses) ->
+                if (now - at < DNS_CACHE_TTL_MS) return addresses
+            }
+            val addresses = try {
                 doh.lookup(hostname)
             } catch (e: Exception) {
                 Timber.w(e, "DoH lookup failed for $hostname, falling back to system DNS")
                 Dns.SYSTEM.lookup(hostname)
             }
+            if (addresses.isNotEmpty()) dnsCache[hostname] = now to addresses
+            return addresses
         }
     }
 

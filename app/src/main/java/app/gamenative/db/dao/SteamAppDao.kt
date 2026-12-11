@@ -181,6 +181,10 @@ interface SteamAppDao {
     @Query("SELECT id FROM steam_app")
     suspend fun getAllAppIds(): List<Int>
 
+    /** Apps that still need a PICS fetch: never received one, or parsed by an older UFS parser. */
+    @Query("SELECT id FROM steam_app WHERE received_pics = 0 OR ufs_parse_version < :parseVersion")
+    suspend fun getAppIdsNeedingPics(parseVersion: Int): List<Int>
+
     @Query("UPDATE steam_app SET workshop_mods = :workshopMods, enabled_workshop_item_ids = :enabledIds WHERE id = :appId")
     suspend fun updateWorkshopState(appId: Int, workshopMods: Boolean, enabledIds: String)
 

@@ -441,6 +441,10 @@ public abstract class WineUtils {
             "StiSvc:3",
             "TermService:3",
             "winebus:3",
+            // No Bluetooth stack under Android's Wine: the driver fails to load on every boot
+            // (ZwLoadDriver c00000e5, "Auto-start service winebth failed: 1359") and wineboot
+            // waits for that before start.exe runs. Disabled in every startup mode.
+            "winebth:4",
             "winehid:3",
             "Winmgmt:3",
             "wuauserv:3",

@@ -405,6 +405,12 @@ object RedistInstallerExtractor {
                 Timber.d("Skipping missing installer ${installer.absolutePath}")
                 continue
             }
+            // The DirectX web setup never carries a VC runtime; unpacking its cabinets to find that
+            // out took about 4.6 s across the vcrun families on a first launch.
+            if (installer.name.equals("DXSETUP.exe", ignoreCase = true)) {
+                Timber.d("Skipping ${installer.name} for $family, it is the DirectX setup")
+                continue
+            }
             if (installer.length() > MAX_INSTALLER_BYTES) {
                 Timber.i("Skipping ${installer.name}, larger than $MAX_INSTALLER_BYTES bytes")
                 continue

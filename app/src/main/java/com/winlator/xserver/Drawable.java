@@ -51,6 +51,10 @@ public class Drawable extends XResource {
         System.loadLibrary("winlator_11");
     }
 
+    // Assigned once by VulkanRenderer.did(); 0 means not assigned yet.
+    public volatile long rendererId = 0;
+    public final Object renderIdLock = new Object();
+
     public Drawable(int id, int width, int height, Visual visual) {
         super(id);
         this.texture = new Texture();
