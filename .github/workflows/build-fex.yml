@@ -121,6 +121,9 @@ jobs:
             DESTDIR="$PWD/install" cmake --build $ecdir -t install
           fi
           echo "EC_LTO=$ec_lto" >> "$GITHUB_ENV"
+          # The 64-bit offline compiler for the code caches: the LTO build leaves it out (lto-full.cmake), so it
+          # comes from the non-LTO build. It only generates the cached code, which its own optimization doesn't change.
+          install -D -m 755 build_arm64ec_nolto/Bin/FEXOfflineCompiler64.exe install/usr/bin/FEXOfflineCompiler64.exe
           # Evidence in the log: the CPU flags reached every compile, and the LTO DLL differs from the fallback.
           for d in build_wow64 build_arm64ec_nolto build_arm64ec; do
             [ -f $d/build.ninja ] && echo "$d: $(grep -c -- "-march=" $d/build.ninja) build lines with -march"
@@ -134,10 +137,11 @@ jobs:
           code="${{ inputs.version_code }}"
           pkg="$RUNNER_TEMP/pkg"
           mkdir -p "$pkg/system32"
-          # Only the two DLLs. GameNative takes FEXOfflineCompiler64.exe in a pack as the sign of its own gn series
-          # (code-map capture and on-device caches), which upstream FEX doesn't implement, so leaving the
-          # compilers out keeps code caching off with this build.
+          # The two DLLs and the offline compilers. Upstream FEX writes code maps and loads code caches (EnableCodeCachingWIP,
+          # Windows ImageTracker) in the format GameNative's FexCodeMaps/FexCodeCaches use, and GameNative turns that
+          # on for a pack that ships FEXOfflineCompiler64.exe; FEXOfflineCompiler32.exe builds the 32-bit caches.
           cp fex/install/usr/lib/wine/aarch64-windows/libwow64fex.dll fex/install/usr/lib/wine/aarch64-windows/libarm64ecfex.dll "$pkg/system32/"
+          cp fex/install/usr/bin/FEXOfflineCompiler32.exe fex/install/usr/bin/FEXOfflineCompiler64.exe "$pkg/system32/"
           files=""
           for f in "$pkg"/system32/*; do
             b=$(basename "$f")
@@ -148,7 +152,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "$name",
             "versionCode": $code,
-            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative patches; LTO wow64 full, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
+            "description": "FEXCore ${{ inputs.fex_ref }} ${FEX_SHA} + ${PATCH_COUNT} GameNative patches; code caches; LTO wow64 full, arm64ec ${EC_LTO}; ${{ inputs.cpu_flags }}",
             "files": [${files%,}]
           }
           EOF

@@ -27,7 +27,7 @@ set(GN_FEX_LTO_DIR ${CMAKE_CURRENT_LIST_DIR})
 set(GN_FEX_EC_KEEP "" CACHE FILEPATH "ARM64EC LTO keep object (.S) from tools/fex/ec-lto-keep.sh")
 function(gn_fex_lto_keep_symbols)
     if(MINGW_TRIPLE MATCHES "^arm64ec")
-        # FEXOfflineCompiler64.exe isn't packaged either (see build-fex.yml), and its LTO link hits the same bug.
+        # FEXOfflineCompiler64.exe's LTO link hits the same bug; the workflow packages the one from the non-LTO build.
         foreach(unused FEXCore_shared FEXOfflineCompiler)
             if(TARGET ${unused})
                 set_target_properties(${unused} PROPERTIES EXCLUDE_FROM_ALL TRUE)
