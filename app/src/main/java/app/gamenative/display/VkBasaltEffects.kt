@@ -221,19 +221,37 @@ object VkBasaltEffects {
      */
     private fun quote(path: String) = "\"" + path + "\""
 
-    /** Copy [src] into [dst], skipping files whose size and time already match (re-read every launch). */
-    private fun mirror(src: File, dst: File) {
-        if (!src.isDirectory) return
+    /**
+     * Copy [src] into [dst], skipping files whose size and time already match (re-read every launch).
+     * Each file is copied on its own; failures are noted in [report] and don't stop the rest.
+     */
+    private fun mirror(src: File, dst: File, report: StringBuilder) {
+        if (!src.isDirectory) {
+            report.append("missing: ").append(src.path).append('\n')
+            return
+        }
+        var copied = 0
+        var kept = 0
         src.walkTopDown().maxDepth(4).forEach { file ->
             val target = File(dst, file.relativeTo(src).path)
-            if (file.isDirectory) {
-                target.mkdirs()
-            } else if (!target.isFile || target.length() != file.length() || target.lastModified() != file.lastModified()) {
-                target.parentFile?.mkdirs()
-                file.copyTo(target, overwrite = true)
-                target.setLastModified(file.lastModified())
+            try {
+                if (file.isDirectory) {
+                    if (target.isFile) target.delete()
+                    target.mkdirs()
+                } else if (!target.isFile || target.length() != file.length() || target.lastModified() != file.lastModified()) {
+                    if (target.isDirectory) target.deleteRecursively()
+                    target.parentFile?.mkdirs()
+                    file.copyTo(target, overwrite = true)
+                    target.setLastModified(file.lastModified())
+                    copied++
+                } else {
+                    kept++
+                }
+            } catch (e: Exception) {
+                report.append("copy failed: ").append(file.path).append(": ").append(e.toString()).append('\n')
             }
         }
+        report.append(src.name).append(": ").append(copied).append(" copied, ").append(kept).append(" unchanged\n")
     }
 
     /**
@@ -258,18 +276,36 @@ object VkBasaltEffects {
         }
         val user = userDir()
         reportMissing(selected, effects, user)
+        var userShaders = userStage
         if (effects.any { it.user && it.id in selected }) {
-            // A private copy, so the layer never depends on shared-storage access from the game process.
+            // A private copy, so the layer doesn't depend on shared-storage access from the game process.
+            // Copied file by file (one bad file can't stop the rest); if a picked shader still isn't in
+            // the copy, the layer reads the user's folder directly (All files access lets it).
+            val report = StringBuilder()
+            mirror(File(user, "Shaders"), File(userStage, "Shaders"), report)
+            mirror(File(user, "Textures"), File(userStage, "Textures"), report)
+            val notStaged = effects.filter { it.user && it.id in selected }
+                .map { it.id.removePrefix(USER_PREFIX).substringBefore('#') }
+                .filter { rel ->
+                    val staged = File(File(userStage, "Shaders"), rel)
+                    !staged.isFile || staged.length() != File(File(user, "Shaders"), rel).length()
+                }
+            if (notStaged.isNotEmpty()) {
+                userShaders = user
+                report.append("not in the private copy, read from ").append(user.path).append(": ")
+                    .append(notStaged.joinToString()).append('\n')
+            }
+            report.append("shaders read from ").append(File(userShaders, "Shaders").path).append('\n')
+            Timber.i("vkBasalt staging: %s", report)
             try {
-                mirror(File(user, "Shaders"), File(userStage, "Shaders"))
-                mirror(File(user, "Textures"), File(userStage, "Textures"))
+                if (user.isDirectory) File(user, "stage.log").writeText(report.toString())
             } catch (e: Exception) {
-                Timber.w(e, "User shaders not copied; the earlier copy (if any) is used")
+                Timber.w(e, "stage.log not written")
             }
         }
         val extra = extraSettings(user, containerId)
         val text = buildConfig(
-            effects, selected, Dirs(File(reshadeRoot, "Shaders"), userStage),
+            effects, selected, Dirs(File(reshadeRoot, "Shaders"), userShaders),
             sharpnessEffect, sharpnessLevel, sharpnessDenoise, extra,
         ) ?: return null
         return try {
