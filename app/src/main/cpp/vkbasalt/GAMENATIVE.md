@@ -14,6 +14,10 @@ Changes from upstream:
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.
 - A ReShade effect that fails to build is skipped (the image passes through) instead of aborting.
+- Uniforms without a `source` annotation no longer dereference end() (crashed on e.g. Compare.fx).
+- Texture mip counts are clamped to what the size allows, and formats that cannot be blitted get no
+  mip chain instead of invalid blits. ReShade 5 macros BUFFER_COLOR_BIT_DEPTH and BUFFER_COLOR_SPACE
+  are defined. `VKBASALT_DUMP_SPIRV=<dir>` writes each effect's SPIR-V for checking.
 - Config: `<effect>Technique` picks a technique by name; `reshadeIncludePath` and `reshadeTexturePath`
   take several ':'-separated folders; `reshadePreprocessorDefinitions` (NAME=VALUE, comma separated);
   only the first '=' of a line separates key and value.

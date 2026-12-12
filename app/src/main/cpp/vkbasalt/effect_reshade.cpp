@@ -1,6 +1,8 @@
 #include "effect_reshade.hpp"
 
 #include <stdexcept>
+#include <fstream>
+#include <cstdlib>
 
 #include <cstring>
 #include <climits>
@@ -1183,6 +1185,9 @@ namespace vkBasalt
         preprocessor.add_macro_definition("BUFFER_RCP_WIDTH", "(1.0 / BUFFER_WIDTH)");
         preprocessor.add_macro_definition("BUFFER_RCP_HEIGHT", "(1.0 / BUFFER_HEIGHT)");
         preprocessor.add_macro_definition("BUFFER_COLOR_DEPTH", (inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32) ? "10" : "8");
+        // ReShade 5 names (BUFFER_COLOR_SPACE 1 = sRGB), used by newer shaders such as Glamarye and qUINT deband
+        preprocessor.add_macro_definition("BUFFER_COLOR_BIT_DEPTH", (inputOutputFormatUNORM == VK_FORMAT_A2R10G10B10_UNORM_PACK32) ? "10" : "8");
+        preprocessor.add_macro_definition("BUFFER_COLOR_SPACE", "1");
         // GameNative: several include folders separated by ':', and ReShade-style preprocessor definitions
         // (reshadePreprocessorDefinitions = NAME=VALUE,NAME2=VALUE2), applied to every effect.
         for (const auto& dir : splitPathList(pConfig->getOption<std::string>("reshadeIncludePath")))
@@ -1230,6 +1235,37 @@ namespace vkBasalt
             throw std::runtime_error("failed to compile " + effectName);
         }
         codegen->write_result(module);
+        // A texture may ask for more mip levels than its size has (RadiantGI does at small sizes); Vulkan forbids that.
+        for (auto& texture : module.textures)
+        {
+            uint32_t largest = std::max<uint32_t>(1, std::max<uint32_t>(texture.width, texture.height));
+            uint32_t maxLevels = 1;
+            while (largest > 1)
+            {
+                largest >>= 1;
+                maxLevels++;
+            }
+            texture.levels = std::clamp<uint32_t>(texture.levels, 1, maxLevels);
+            if (texture.levels > 1)
+            {
+                // mip maps are made with linear blits; without blit support the texture keeps one level
+                VkFormatProperties props = {};
+                pLogicalDevice->vki.GetPhysicalDeviceFormatProperties(pLogicalDevice->physicalDevice, convertReshadeFormat(texture.format), &props);
+                const VkFormatFeatureFlags needed =
+                    VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+                if ((props.optimalTilingFeatures & needed) != needed)
+                {
+                    Logger::info(effectName + ": " + texture.unique_name + " without mip maps (format cannot be blitted)");
+                    texture.levels = 1;
+                }
+            }
+        }
+        // VKBASALT_DUMP_SPIRV=<dir>: write each effect's SPIR-V there (for checking a shader with spirv-val)
+        if (const char* dumpDir = std::getenv("VKBASALT_DUMP_SPIRV"))
+        {
+            std::ofstream dump(std::string(dumpDir) + "/" + effectName + ".spv", std::ios::binary);
+            dump.write(reinterpret_cast<const char*>(module.spirv.data()), module.spirv.size() * sizeof(uint32_t));
+        }
 
         // GameNative: run the technique named by "<effect>Technique", else the first one.
         if (module.techniques.empty())

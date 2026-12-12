@@ -11,13 +11,18 @@
 
 namespace vkBasalt
 {
+    // The "source" annotation, or "" for a uniform without one (upstream dereferenced end() there).
+    static std::string uniformSource(const reshadefx::uniform_info& uniform)
+    {
+        auto it = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) { return a.name == "source"; });
+        return it == uniform.annotations.end() ? std::string() : it->value.string_data;
+    }
+
     void enumerateReshadeUniforms(reshadefx::module module)
     {
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            std::string source = uniformSource(uniform);
             Logger::debug(source);
             Logger::debug("size: " + std::to_string(uniform.size));
             Logger::debug("offset: " + std::to_string(uniform.offset));
@@ -29,9 +34,7 @@ namespace vkBasalt
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
         for (auto& uniform : module.uniforms)
         {
-            auto source = std::find_if(uniform.annotations.begin(), uniform.annotations.end(), [](const auto& a) {
-                              return a.name == "source";
-                          })->value.string_data;
+            std::string source = uniformSource(uniform);
             if (source == "frametime")
             {
                 uniforms.push_back(std::shared_ptr<ReshadeUniform>(new FrameTimeUniform(uniform)));
