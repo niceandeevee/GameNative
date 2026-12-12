@@ -269,7 +269,10 @@ object VkBasaltEffects {
         val selected = parse(selectedCsv)
         if (selected.isEmpty()) return null
         val reshadeRoot = File(context.filesDir, "reshade")
-        val userStage = File(reshadeRoot, "user")
+        // Outside reshadeRoot: the launcher's gamescope staging deletes and rebuilds that whole folder
+        // after this runs, which wiped a copy kept at reshade/user before the game could open it.
+        val userStage = File(File(context.filesDir, "vkbasalt"), "user")
+        File(reshadeRoot, "user").takeIf { it.isDirectory }?.deleteRecursively()
         val effects = available(context)
         if (effects.any { it.reshade && !it.user && it.id in selected }) {
             BionicProgramLauncherComponent.stageReshadeShaders(context, reshadeRoot)
