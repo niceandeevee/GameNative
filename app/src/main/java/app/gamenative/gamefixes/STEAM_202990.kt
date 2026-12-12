@@ -30,6 +30,8 @@ import com.winlator.container.Container
  *
  * Unlike Black Ops the game has controller support, so the virtual gamepad and the controller
  * profile are left at their defaults.
+ *
+ * Post-processing: the shared Black Ops preset (COD_REALISTIC_EFFECTS in STEAM_42700.kt), set once.
  */
 val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -49,6 +51,7 @@ val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
         ),
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
+        ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),

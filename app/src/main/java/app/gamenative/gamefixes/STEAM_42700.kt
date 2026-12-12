@@ -74,6 +74,8 @@ import com.winlator.container.Container
  *   GameNative's X server, so the X11 fix above doesn't apply there. Gamescope otherwise switches between absolute
  *   and relative pointer modes as the game hides and shows its cursor, and absolute positions race the game's
  *   per-frame recentring the same way. Kept relative, stick motion reaches Wine as relative steps only.
+ *
+ * Post-processing: the shared Black Ops preset (COD_REALISTIC_EFFECTS in STEAM_42700.kt), set once.
  */
 val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -99,6 +101,7 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.gamescopeForceGrabCursor(true),
         ContainerSettingDefaultFix.audioDriver("alsa"),
+        ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),
@@ -128,3 +131,16 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
         ControlProfileDefaultFix("Call of Duty (Console Layout)"),
     ),
 )
+
+/**
+ * A lighter realistic stack for the Black Ops games (Black Ops, Black Ops II and their MP/Zombies
+ * builds), set once per container like PAYDAY's: SMAA, qUINT MXAO ambient occlusion (depth), then
+ * prod80 contrast/saturation and sharpening. The engines already do their own bloom and film
+ * tonemapping, so prod80 Bloom and Filmic are left out. Values live in
+ * GameNative/reshade/settings/STEAM_<appid>.conf; effects whose files aren't there are skipped.
+ */
+const val COD_REALISTIC_EFFECTS =
+    "smaa," +
+        "user/1_qUINT/qUINT_mxao.fx," +
+        "user/2_prod80/PD80_04_Contrast_Brightness_Saturation.fx," +
+        "user/2_prod80/PD80_05_Sharpening.fx"

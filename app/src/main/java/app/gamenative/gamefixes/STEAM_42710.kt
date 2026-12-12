@@ -72,6 +72,8 @@ import com.winlator.container.Container
  *   GameNative's X server, so the X11 fix above doesn't apply there. Gamescope otherwise switches between absolute
  *   and relative pointer modes as the game hides and shows its cursor, and absolute positions race the game's
  *   per-frame recentring the same way. Kept relative, stick motion reaches Wine as relative steps only.
+ *
+ * Post-processing: the shared Black Ops preset (COD_REALISTIC_EFFECTS in STEAM_42700.kt), set once.
  */
 val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -97,6 +99,7 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.gamescopeForceGrabCursor(true),
         ContainerSettingDefaultFix.audioDriver("alsa"),
+        ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),
