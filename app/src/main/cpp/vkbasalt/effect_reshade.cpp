@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cerrno>
 #include "effect_reshade.hpp"
 
 #include <stdexcept>
@@ -1218,8 +1220,18 @@ namespace vkBasalt
         }
         if (!preprocessor.append_file(pConfig->getOption<std::string>(effectName)))
         {
-            throw std::runtime_error("failed to load shader file: " + pConfig->getOption<std::string>(effectName) + "\n"
-                                     + preprocessor.errors());
+            // GameNative: say why the file itself couldn't be read (no preprocessor errors means fopen failed)
+            std::string why = preprocessor.errors();
+            if (why.empty())
+            {
+                const std::string path = pConfig->getOption<std::string>(effectName);
+                errno = 0;
+                if (FILE* f = fopen(path.c_str(), "rb"))
+                    fclose(f), why = "file opens now but could not be read";
+                else
+                    why = std::string("cannot open: ") + strerror(errno);
+            }
+            throw std::runtime_error("failed to load shader file: " + pConfig->getOption<std::string>(effectName) + "\n" + why);
         }
 
         reshadefx::parser parser;

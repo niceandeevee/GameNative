@@ -30,5 +30,6 @@ Changes from upstream:
   `ALL_COMMANDS` instead of `BOTTOM_OF_PIPE`; `generateMipMaps` waits for the writing pass/blit
   and makes new levels visible to fragment shaders.
 - Parser: non-square matrix type names (`float2x3`, `int4x2`, ...) are accepted (Glamarye Fast Effects uses them).
+- A shader file that can't be opened is reported with the OS reason (`cannot open: <strerror>`).
 
 Rebuild the shipped binary with `build-android.sh`.
