@@ -795,6 +795,9 @@
     <string name="wrapper_quality">Quality</string>
     <string name="wrapper_quality_low">Low (softer images, uses less RAM)</string>
     <string name="wrapper_quality_high">High (sharper images, uses more RAM)</string>
+    <string name="vkbasalt_effects">Post-processing effects</string>
+    <string name="vkbasalt_effects_description">vkBasalt runs these in the game\'s own Vulkan output, stacked in the order listed, with or without gamescope. Colour, anti-aliasing and film effects work; effects that need depth (ambient occlusion, depth of field) can\'t see DXVK\'s depth buffer. Each effect costs some fps.</string>
+    <string name="vkbasalt_effects_none">None</string>
     <string name="sharpness_effect">Sharpness Boost</string>
     <string name="sharpness_level">Sharpness Level</string>
     <string name="sharpness_denoise">Sharpness Denoise</string>

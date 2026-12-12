@@ -106,6 +106,7 @@ import app.gamenative.display.GamescopePanelMode
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.display.GamescopeServerComponent
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.display.VkBasaltEffects
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
 import app.gamenative.ui.enums.Orientation
@@ -2519,6 +2520,20 @@ fun XServerScreen(
 
                             Timber.i("Doing things once")
                             val envVars = EnvVars()
+                            // Stacked post-processing effects go through a vkBasalt config file, which also
+                            // carries the Sharpness effect; with none selected the inline config stays as is.
+                            VkBasaltEffects.writeConfigFile(
+                                context,
+                                container.id,
+                                container.getExtra(VkBasaltEffects.EXTRA, ""),
+                                container.getExtra("sharpnessEffect", "None"),
+                                container.getExtra("sharpnessLevel", "100").toIntOrNull() ?: 100,
+                                container.getExtra("sharpnessDenoise", "100").toIntOrNull() ?: 100,
+                            )?.let { file ->
+                                envVars.put("ENABLE_VKBASALT", "1")
+                                envVars.put("VKBASALT_CONFIG_FILE", file.absolutePath)
+                                vkbasaltConfig = ""
+                            }
                             RedistInstallerExtractor.clearCache()
                             // Game fixes first, on this session's container: launch prep applied them to a
                             // copy loaded earlier, and merging into or saving this older copy would drop

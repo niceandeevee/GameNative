@@ -6,6 +6,7 @@ import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.display.VkBasaltEffects
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.enums.Marker
 import app.gamenative.inputcontrols.ControlProfileService
@@ -431,6 +432,7 @@ object ContainerUtils {
             sharpnessEffect = container.getExtra("sharpnessEffect", "None"),
             sharpnessLevel = container.getExtra("sharpnessLevel", "100").toIntOrNull() ?: 100,
             sharpnessDenoise = container.getExtra("sharpnessDenoise", "100").toIntOrNull() ?: 100,
+            vkbasaltEffects = container.getExtra(VkBasaltEffects.EXTRA, ""),
             vibrationIntensity = (container.getExtra("vibrationIntensity", "100").toIntOrNull() ?: 100).coerceIn(0, 100),
             // LSFG Vulkan frame generation
             lsfgEnabled = container.getExtra(LsfgVkManager.EXTRA_ARMED, "false").toBoolean(),
@@ -491,6 +493,8 @@ object ContainerUtils {
                 "fexcoreMultiBlock" -> value?.let { updatedData.copy(fexcoreMultiBlock = it as? String ?: updatedData.fexcoreMultiBlock) }
                     ?: updatedData
                 "fexcorePreset" -> value?.let { updatedData.copy(fexcorePreset = it as? String ?: updatedData.fexcorePreset) }
+                    ?: updatedData
+                "vkbasaltEffects" -> value?.let { updatedData.copy(vkbasaltEffects = it as? String ?: updatedData.vkbasaltEffects) }
                     ?: updatedData
                 "fexcoreX87Precision" -> value?.let { updatedData.copy(fexcoreX87Precision = it as? String ?: updatedData.fexcoreX87Precision) }
                     ?: updatedData
@@ -641,6 +645,7 @@ object ContainerUtils {
         container.putExtra(NeuralscaleSettings.EXTRA_ULTRAPERF, if (containerData.neuralscaleUltraPerf) "1" else "0")
         container.putExtra("sharpnessLevel", containerData.sharpnessLevel.toString())
         container.putExtra("sharpnessDenoise", containerData.sharpnessDenoise.toString())
+        container.putExtra(VkBasaltEffects.EXTRA, containerData.vkbasaltEffects)
         container.putExtra("vibrationIntensity", containerData.vibrationIntensity.coerceIn(0, 100).toString())
         // LSFG Vulkan frame generation
         container.putExtra(LsfgVkManager.EXTRA_ARMED, containerData.lsfgEnabled.toString())
