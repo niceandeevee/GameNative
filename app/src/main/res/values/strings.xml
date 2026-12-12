@@ -796,6 +796,8 @@
     <string name="wrapper_quality_low">Low (softer images, uses less RAM)</string>
     <string name="wrapper_quality_high">High (sharper images, uses more RAM)</string>
     <string name="vkbasalt_effects">Post-processing effects</string>
+    <string name="vkbasalt_files_access">Allow access to your shaders</string>
+    <string name="vkbasalt_files_access_description">Shaders in Download/GameNative/reshade only show up with All files access. Tap to turn it on.</string>
     <string name="vkbasalt_effects_description">vkBasalt runs these in the game\'s own Vulkan output, stacked in the order listed, with or without gamescope. Your own ReShade shaders go in Download/GameNative/reshade/Shaders (textures in Download/GameNative/reshade/Textures; GameNative/reshade at the storage root also works) and show up here; depth effects such as ambient occlusion and depth of field can read the game\'s depth buffer (turn in-game MSAA off). Each effect costs some fps.</string>
     <string name="vkbasalt_effects_none">None</string>
     <string name="sharpness_effect">Sharpness Boost</string>

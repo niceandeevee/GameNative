@@ -1,5 +1,12 @@
 package app.gamenative.ui.component.dialog
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
@@ -27,6 +34,7 @@ import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import app.gamenative.utils.LsfgVkManager
 import com.alorma.compose.settings.ui.SettingsGroup
+import com.alorma.compose.settings.ui.SettingsMenuLink
 import com.alorma.compose.settings.ui.SettingsSwitch
 import com.winlator.contents.ContentProfile
 import com.winlator.container.Container
@@ -312,7 +320,26 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
             )
             // Stacked post-processing effects (vkBasalt, ReShade FX)
             val vkContext = LocalContext.current
-            val vkEffects = remember { VkBasaltEffects.available(vkContext) }
+            // Shaders copied in with a file manager are only visible with All files access;
+            // re-scan when the user comes back from that settings page.
+            var vkRescan by remember { mutableStateOf(0) }
+            val vkAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vkRescan++ }
+            val vkEffects = remember(vkRescan) { VkBasaltEffects.available(vkContext) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                SettingsMenuLink(
+                    colors = settingsTileColors(),
+                    title = { Text(text = stringResource(R.string.vkbasalt_files_access)) },
+                    subtitle = { Text(text = stringResource(R.string.vkbasalt_files_access_description)) },
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${vkContext.packageName}"))
+                        try {
+                            vkAccessLauncher.launch(intent)
+                        } catch (e: Exception) {
+                            vkAccessLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    },
+                )
+            }
             val vkSelected = VkBasaltEffects.parse(config.vkbasaltEffects)
             SettingsMultiListDropdown(
                 colors = settingsTileColors(),
