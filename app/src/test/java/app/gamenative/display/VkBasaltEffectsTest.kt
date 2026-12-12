@@ -13,7 +13,7 @@ import org.junit.Test
 
 class VkBasaltEffectsTest {
     private val shaders = File("/data/user/0/app.gamenative/files/reshade/Shaders")
-    private val userStage = File("/data/user/0/app.gamenative/files/reshade/user")
+    private val userStage = File("/data/user/0/app.gamenative/files/vkbasalt/user")
     private val dirs = VkBasaltEffects.Dirs(shaders, userStage)
 
     private val effects = listOf(
