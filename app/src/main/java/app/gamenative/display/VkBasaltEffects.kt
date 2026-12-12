@@ -56,8 +56,20 @@ object VkBasaltEffects {
      */
     private const val DEFAULT_DEFINITIONS = "RESHADE_DEPTH_INPUT_IS_REVERSED=0"
 
-    /** `GameNative/reshade` on shared storage: `Shaders/`, `Textures/` and an optional `settings.conf`. */
-    fun userDir(): File = File(Environment.getExternalStorageDirectory(), "GameNative/reshade")
+    /**
+     * `GameNative/reshade` on shared storage: `Shaders/`, `Textures/` and an optional `settings.conf`.
+     * Download/GameNative (where the app keeps logs and exports) is checked first, then the
+     * storage root; with neither present the Download location is reported.
+     */
+    fun userDir(): File = userDir(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        Environment.getExternalStorageDirectory(),
+    )
+
+    internal fun userDir(downloads: File, storageRoot: File): File {
+        val candidates = listOf(File(downloads, "GameNative/reshade"), File(storageRoot, "GameNative/reshade"))
+        return candidates.firstOrNull { it.isDirectory } ?: candidates.first()
+    }
 
     /** Every effect a container can pick: built-ins, bundled ReShade effects, then the user's own. */
     fun available(context: Context): List<Effect> {
