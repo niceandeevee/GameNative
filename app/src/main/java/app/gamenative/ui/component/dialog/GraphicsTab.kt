@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.display.GamescopeSettings
+import app.gamenative.display.VkBasaltEffects
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.component.settings.SettingsListDropdownSearchable
@@ -307,6 +308,27 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                     val cfg = KeyValueSet(config.graphicsDriverConfig)
                     cfg.put("bcnEmulationType", state.bcnEmulationTypeEntries[i])
                     state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
+                },
+            )
+            // Stacked post-processing effects (vkBasalt, ReShade FX)
+            val vkContext = LocalContext.current
+            val vkEffects = remember { VkBasaltEffects.available(vkContext) }
+            val vkSelected = VkBasaltEffects.parse(config.vkbasaltEffects)
+            SettingsMultiListDropdown(
+                colors = settingsTileColors(),
+                title = { Text(text = stringResource(R.string.vkbasalt_effects)) },
+                subtitle = { Text(text = stringResource(R.string.vkbasalt_effects_description)) },
+                values = vkEffects.indices.filter { vkEffects[it].id in vkSelected },
+                items = vkEffects.map { it.label },
+                fallbackDisplay = stringResource(R.string.vkbasalt_effects_none),
+                onItemSelected = { idx ->
+                    val current = state.config.value
+                    val chosen = VkBasaltEffects.parse(current.vkbasaltEffects)
+                    val id = vkEffects[idx].id
+                    val next = if (id in chosen) chosen - id else chosen + id
+                    // Stored in run order, so the summary reads the way the effects apply.
+                    val ordered = vkEffects.map { it.id }.filter { it in next }
+                    state.config.value = current.copy(vkbasaltEffects = VkBasaltEffects.toCsv(ordered))
                 },
             )
             // Sharpness (vkBasalt)

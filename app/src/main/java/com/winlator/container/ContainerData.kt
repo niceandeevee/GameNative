@@ -119,6 +119,8 @@ data class ContainerData(
     val sharpnessEffect: String = "None",
     val sharpnessLevel: Int = 100,
     val sharpnessDenoise: Int = 100,
+    /** Stacked vkBasalt effects, comma-separated ids (see app.gamenative.display.VkBasaltEffects) */
+    val vkbasaltEffects: String = "",
     val vibrationIntensity: Int = 100,
     // LSFG Vulkan frame generation
     /** Whether LSFG frame generation is enabled for this container */
@@ -205,6 +207,7 @@ data class ContainerData(
                     "sharpnessEffect" to state.sharpnessEffect,
                     "sharpnessLevel" to state.sharpnessLevel,
                     "sharpnessDenoise" to state.sharpnessDenoise,
+                    "vkbasaltEffects" to state.vkbasaltEffects,
                     "vibrationIntensity" to state.vibrationIntensity,
                     "lsfgEnabled" to state.lsfgEnabled,
                 )
@@ -295,6 +298,7 @@ data class ContainerData(
                     sharpnessEffect = (savedMap["sharpnessEffect"] as? String) ?: "None",
                     sharpnessLevel = (savedMap["sharpnessLevel"] as? Int) ?: 100,
                     sharpnessDenoise = (savedMap["sharpnessDenoise"] as? Int) ?: 100,
+                    vkbasaltEffects = (savedMap["vkbasaltEffects"] as? String) ?: "",
                     vibrationIntensity = (savedMap["vibrationIntensity"] as? Int) ?: 100,
                     lsfgEnabled = (savedMap["lsfgEnabled"] as? Boolean) ?: false,
                 )

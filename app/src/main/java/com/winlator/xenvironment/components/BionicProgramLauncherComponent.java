@@ -693,7 +693,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
      * the root, the layout gamescope resolves an effect path against. The staged copy is rebuilt every
      * launch so it cannot drift from the APK.
      */
-    private static void stageReshadeShaders(Context context, File root) {
+    public static void stageReshadeShaders(Context context, File root) {
         // The staged copy can only drift from the APK when the APK changes, so key it on the install
         // time instead of deleting and re-copying every shader pack on every gamescope launch.
         File stamp = new File(root, ".staged");
