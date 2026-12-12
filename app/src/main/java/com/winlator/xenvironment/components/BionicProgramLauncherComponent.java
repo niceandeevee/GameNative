@@ -429,6 +429,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             }
         }
 
+        // Post-processing effects: GameNative's vkBasalt (with depth capture) in place of the shipped one.
+        app.gamenative.display.VkBasaltEffects.applyLaunchEnv(context.getFilesDir(), context.getApplicationInfo().nativeLibraryDir, envVars);
+
         // Returns at once when upscaling is off (the default).
         NeuralscaleSettings.apply(container, context.getFilesDir(), envVars, context.getApplicationInfo().nativeLibraryDir, context);
 

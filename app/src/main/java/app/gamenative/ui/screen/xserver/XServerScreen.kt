@@ -2532,6 +2532,8 @@ fun XServerScreen(
                             )?.let { file ->
                                 envVars.put("ENABLE_VKBASALT", "1")
                                 envVars.put("VKBASALT_CONFIG_FILE", file.absolutePath)
+                                // the bionic launcher swaps in GameNative's vkBasalt (depth capture) for this
+                                envVars.put(VkBasaltEffects.ENV_MARKER, "1")
                                 vkbasaltConfig = ""
                             }
                             RedistInstallerExtractor.clearCache()
