@@ -166,6 +166,50 @@ class VkBasaltEffectsTest {
     }
 
     @Test
+    fun perGameSettingsFollowTheGlobalFile() {
+        val dir = Files.createTempDirectory("reshade").toFile()
+        try {
+            assertNull(VkBasaltEffects.extraSettings(dir, "STEAM_24240"))
+            File(dir, "settings.conf").writeText("MXAO_SSAO_AMOUNT = 1.0\n")
+            File(dir, "settings").mkdirs()
+            File(dir, "settings/STEAM_24240.conf").writeText("MXAO_SSAO_AMOUNT = 1.3\n")
+            File(dir, "settings/STEAM_202970.conf").writeText("MXAO_SSAO_AMOUNT = 3.0\n")
+            val pdth = VkBasaltEffects.extraSettings(dir, "STEAM_24240")!!
+            val opts = vkBasaltParse(VkBasaltEffects.buildConfig(effects, listOf("user/qUINT_mxao.fx"), dirs, "None", 100, 100, pdth)!!)
+            assertEquals("1.3", opts["MXAO_SSAO_AMOUNT"])
+            assertEquals("MXAO_SSAO_AMOUNT = 1.0", VkBasaltEffects.extraSettings(dir, "STEAM_400"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pdthPresetIdsMatchTheShippedFolderLayout() {
+        val dir = Files.createTempDirectory("shaders").toFile()
+        try {
+            File(dir, "1_qUINT").mkdirs()
+            File(dir, "2_prod80").mkdirs()
+            File(dir, "1_qUINT/qUINT_mxao.fx").writeText("technique MXAO { pass { } }")
+            for (name in listOf("PD80_02_Bloom", "PD80_03_Filmic_Adaptation", "PD80_04_Contrast_Brightness_Saturation", "PD80_05_Sharpening")) {
+                File(dir, "2_prod80/$name.fx").writeText("technique T_$name { pass { } }")
+            }
+            val all = listOf(VkBasaltEffects.Effect("smaa", "SMAA", false)) + VkBasaltEffects.userEffects(dir)
+            val preset = VkBasaltEffects.parse(app.gamenative.gamefixes.PDTH_REALISTIC_EFFECTS)
+            // every preset id is offered, and the stored order is the run order
+            assertEquals(preset, all.map { it.id }.filter { it in preset })
+            val opts = vkBasaltParse(VkBasaltEffects.buildConfig(all, preset, dirs, "None", 100, 100)!!)
+            assertEquals(
+                "smaa:rs_user_1_quint_quint_mxao:rs_user_2_prod80_pd80_02_bloom:rs_user_2_prod80_pd80_03_filmic_adaptation:" +
+                    "rs_user_2_prod80_pd80_04_contrast_brightness_saturation:rs_user_2_prod80_pd80_05_sharpening",
+                opts["effects"],
+            )
+            assertEquals("on", opts["depthCapture"])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun clashingKeysStayUnique() {
         val list = listOf(
             VkBasaltEffects.Effect("user/a-b.fx", "a-b.fx", true),

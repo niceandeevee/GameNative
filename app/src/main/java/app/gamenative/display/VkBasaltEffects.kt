@@ -22,7 +22,8 @@ import java.io.File
  *  - a vkBasalt built-in name (`smaa`, `fxaa`, `deband`);
  *  - a bundled ReShade effect as listed in `assets/reshade/all_shaders.json` (`gamenative/Vivid.fx`);
  *  - a user effect from `GameNative/reshade/Shaders` on shared storage: `user/<path>.fx`, or
- *    `user/<path>.fx#<Technique>` for one technique of a file that has several.
+ *    `user/<path>.fx#<Technique>` for one technique of a file that has several. User effects run in
+ *    path order, so folders such as `1_qUINT/` and `2_prod80/` set the order.
  */
 object VkBasaltEffects {
     const val EXTRA = "vkbasaltEffects"
@@ -126,7 +127,8 @@ object VkBasaltEffects {
      *
      * Effects run in [available] order whatever order they were picked in; ids no longer offered
      * are dropped. Depth capture is turned on when a user effect is picked (the bundled ones never
-     * read depth). [extraSettings] (the user's `settings.conf`) is appended last so it wins.
+     * read depth). [extraSettings] (from [extraSettings]: `settings.conf` and the game's own file) is
+     * appended last so it wins.
      */
     fun buildConfig(
         available: List<Effect>,
@@ -194,7 +196,7 @@ object VkBasaltEffects {
         out.append("enableOnLaunch = True\n")
         val extra = extraSettings?.trim().orEmpty()
         if (extra.isNotEmpty()) {
-            out.append("# GameNative/reshade/settings.conf\n").append(extra).append('\n')
+            out.append("# GameNative/reshade/settings.conf and settings/<container>.conf\n").append(extra).append('\n')
         }
         return out.toString()
     }
@@ -250,11 +252,7 @@ object VkBasaltEffects {
                 Timber.w(e, "User shaders not copied; the earlier copy (if any) is used")
             }
         }
-        val extra = try {
-            File(user, "settings.conf").takeIf { it.isFile }?.readText()
-        } catch (e: Exception) {
-            null
-        }
+        val extra = extraSettings(user, containerId)
         val text = buildConfig(
             effects, selected, Dirs(File(reshadeRoot, "Shaders"), userStage),
             sharpnessEffect, sharpnessLevel, sharpnessDenoise, extra,
@@ -270,6 +268,22 @@ object VkBasaltEffects {
             Timber.w(e, "vkBasalt config not written; post-processing effects off this launch")
             null
         }
+    }
+
+    /**
+     * The user's `settings.conf` followed by the game's own `settings/<containerId>.conf` (e.g.
+     * `settings/STEAM_24240.conf`), so per-game values win; null when neither exists.
+     */
+    fun extraSettings(userDir: File, containerId: String): String? {
+        val files = listOf(File(userDir, "settings.conf"), File(File(userDir, "settings"), "$containerId.conf"))
+        val texts = files.mapNotNull { file ->
+            try {
+                file.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                null
+            }
+        }
+        return if (texts.isEmpty()) null else texts.joinToString("\n")
     }
 
     /** The explicit layer manifest for [library], as the Vulkan loader reads it. */

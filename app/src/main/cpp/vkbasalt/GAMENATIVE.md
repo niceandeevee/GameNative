@@ -25,5 +25,9 @@ Changes from upstream:
   (and only when supported) instead of a conflicting pEnabledFeatures.
 - No X11 (keyboard toggle disabled), no meson; SPIR-V for the built-in effects is pre-generated in
   generated/ from shader/ with glslangValidator; Vulkan and SPIR-V headers are vendored.
+- Synchronization (checked with sync validation on a 6-effect stack): ReShade render passes get an
+  outgoing dependency so the next pass can sample or blit-mip the result; entry barriers wait on
+  `ALL_COMMANDS` instead of `BOTTOM_OF_PIPE`; `generateMipMaps` waits for the writing pass/blit
+  and makes new levels visible to fragment shaders.
 
 Rebuild the shipped binary with `build-android.sh`.
