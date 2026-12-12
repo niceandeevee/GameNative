@@ -1,0 +1,54 @@
+#ifndef LOGICAL_DEVICE_HPP_INCLUDED
+#define LOGICAL_DEVICE_HPP_INCLUDED
+#include <vector>
+#include <unordered_map>
+#include <utility>
+#include <fstream>
+#include <string>
+#include <iostream>
+#include <vector>
+
+#include "vulkan_include.hpp"
+#include "vkdispatch.hpp"
+
+namespace vkBasalt
+{
+    struct LogicalDevice
+    {
+        DeviceDispatch           vkd;
+        InstanceDispatch         vki;
+        VkDevice                 device;
+        VkPhysicalDevice         physicalDevice;
+        VkInstance               instance;
+        VkQueue                  queue;
+        uint32_t                 queueFamilyIndex;
+        VkCommandPool            commandPool;
+        bool                     supportsMutableFormat;
+
+        // GameNative depth capture: every single-sample 2D depth image the game creates is a candidate;
+        // the one it renders to most at the swapchain's size (through vkCmdBeginRenderPass* or
+        // vkCmdBeginRendering*) is handed to the effects, in the layout the game rendered it in.
+        struct DepthCandidate
+        {
+            VkFormat      format        = VK_FORMAT_UNDEFINED;
+            VkExtent3D    extent        = {};
+            VkImageLayout layout        = VK_IMAGE_LAYOUT_UNDEFINED;
+            uint32_t      usesThisFrame = 0;
+        };
+        std::unordered_map<VkImage, DepthCandidate>                depthCandidates;
+        std::unordered_map<VkImageView, VkImage>                   depthViewToImage;
+        std::unordered_map<VkFramebuffer, std::vector<VkImageView>> framebufferViews;
+        // render pass -> (depth attachment index, final layout of that attachment)
+        std::unordered_map<VkRenderPass, std::pair<uint32_t, VkImageLayout>> renderPassDepth;
+
+        VkImage       depthImage    = VK_NULL_HANDLE; // the one the effects read now
+        VkImageView   depthView     = VK_NULL_HANDLE; // our view of it
+        VkFormat      depthFormat   = VK_FORMAT_UNDEFINED;
+        VkImageLayout depthLayout   = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkImage       pendingDepth  = VK_NULL_HANDLE; // a better candidate, switched to once it stays best
+        uint32_t      pendingCount  = 0;
+        uint32_t      layoutPending = 0;
+    };
+} // namespace vkBasalt
+
+#endif // LOGICAL_DEVICE_HPP_INCLUDED

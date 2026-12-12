@@ -1,0 +1,25 @@
+# vkBasalt (modified for GameNative)
+
+Upstream: https://github.com/DadSchoorse/vkBasalt at 4f97f09f (zlib license, see LICENSE;
+reshade/ is ReShade's FX compiler, BSD-3-Clause, see reshade/LICENSE.md). This is an altered
+version, built as its own layer (`VK_LAYER_GAMENATIVE_vkbasalt`, `libvkbasalt_gn.so`).
+
+Changes from upstream:
+- Depth capture that works with DXVK: every single-sample depth attachment is a candidate, render
+  pass / dynamic rendering begins say which one the game draws to and in which layout, and the most
+  used one at the swapchain's size is read by the effects (upstream only saw images bound with
+  vkBindImageMemory, which DXVK does not use, and assumed the layout). `vkGetDeviceImageMemoryRequirements`
+  sees the added sampled usage too.
+- Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
+  pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
+  stack array.
+- A ReShade effect that fails to build is skipped (the image passes through) instead of aborting.
+- Config: `<effect>Technique` picks a technique by name; `reshadeIncludePath` and `reshadeTexturePath`
+  take several ':'-separated folders; `reshadePreprocessorDefinitions` (NAME=VALUE, comma separated);
+  only the first '=' of a line separates key and value.
+- Device creation: shaderImageGatherExtended goes into VkPhysicalDeviceFeatures2 when the app uses it
+  (and only when supported) instead of a conflicting pEnabledFeatures.
+- No X11 (keyboard toggle disabled), no meson; SPIR-V for the built-in effects is pre-generated in
+  generated/ from shader/ with glslangValidator; Vulkan and SPIR-V headers are vendored.
+
+Rebuild the shipped binary with `build-android.sh`.
