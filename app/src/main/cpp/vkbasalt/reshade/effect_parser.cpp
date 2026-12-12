@@ -3,6 +3,7 @@
  * License: https://github.com/crosire/reshade#license
  */
 
+#include <cstring>
 #include "effect_lexer.hpp"
 #include "effect_parser.hpp"
 #include "effect_codegen.hpp"
@@ -174,6 +175,30 @@ bool reshadefx::parser::accept_type_class(type &type)
 		}
 
 		restore();
+
+		// GameNative: non-square matrix names (float2x3, int4x2, ...) have no token of their own in
+		// this lexer and arrive as identifiers; the generic matrix<T, R, C> form already works.
+		if (_token_next.id == tokenid::identifier)
+		{
+			const std::string &name = _token_next.literal_as_string;
+			static const std::pair<const char *, type::datatype> bases[] = {
+				{ "bool", type::t_bool }, { "int", type::t_int }, { "uint", type::t_uint }, { "dword", type::t_uint },
+				{ "half", type::t_float }, { "float", type::t_float }, { "double", type::t_float } };
+			for (const auto &base : bases)
+			{
+				const size_t len = std::strlen(base.first);
+				if (name.size() == len + 3 && name.compare(0, len, base.first) == 0 && name[len + 1] == 'x' &&
+					name[len] >= '1' && name[len] <= '4' && name[len + 2] >= '1' && name[len + 2] <= '4')
+				{
+					type.base = base.second;
+					type.rows = static_cast<unsigned int>(name[len] - '0');
+					type.cols = static_cast<unsigned int>(name[len + 2] - '0');
+					type.definition = 0;
+					consume();
+					return true;
+				}
+			}
+		}
 
 		return false;
 	}

@@ -29,5 +29,6 @@ Changes from upstream:
   outgoing dependency so the next pass can sample or blit-mip the result; entry barriers wait on
   `ALL_COMMANDS` instead of `BOTTOM_OF_PIPE`; `generateMipMaps` waits for the writing pass/blit
   and makes new levels visible to fragment shaders.
+- Parser: non-square matrix type names (`float2x3`, `int4x2`, ...) are accepted (Glamarye Fast Effects uses them).
 
 Rebuild the shipped binary with `build-android.sh`.
