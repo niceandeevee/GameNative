@@ -2520,7 +2520,17 @@ fun XServerScreen(
 
                             Timber.i("Doing things once")
                             val envVars = EnvVars()
-                            // Stacked post-processing effects go through a vkBasalt config file, which also
+                            RedistInstallerExtractor.clearCache()
+                            // Game fixes first, on this session's container: launch prep applied them to a
+                            // copy loaded earlier, and merging into or saving this older copy would drop
+                            // what they set (e.g. Black Ops' native "xaudio" component) before it is installed.
+                            try {
+                                GameFixesRegistry.applyFor(context, appId, container)
+                            } catch (e: Exception) {
+                                Timber.tag("GameFixes").w(e, "Game fixes failed before wine setup")
+                            }
+                            // After the game fixes (they can preset the effects). Stacked post-processing effects go
+                            // through a vkBasalt config file, which also
                             // carries the Sharpness effect; with none selected the inline config stays as is.
                             VkBasaltEffects.writeConfigFile(
                                 context,
@@ -2535,15 +2545,6 @@ fun XServerScreen(
                                 // the bionic launcher swaps in GameNative's vkBasalt (depth capture) for this
                                 envVars.put(VkBasaltEffects.ENV_MARKER, "1")
                                 vkbasaltConfig = ""
-                            }
-                            RedistInstallerExtractor.clearCache()
-                            // Game fixes first, on this session's container: launch prep applied them to a
-                            // copy loaded earlier, and merging into or saving this older copy would drop
-                            // what they set (e.g. Black Ops' native "xaudio" component) before it is installed.
-                            try {
-                                GameFixesRegistry.applyFor(context, appId, container)
-                            } catch (e: Exception) {
-                                Timber.tag("GameFixes").w(e, "Game fixes failed before wine setup")
                             }
                             RedistComponents.applyForLaunch(container, appId)
 

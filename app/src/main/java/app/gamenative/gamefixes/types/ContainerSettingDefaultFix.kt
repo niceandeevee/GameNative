@@ -66,6 +66,16 @@ class ContainerSettingDefaultFix(
             { c, v -> c.putExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, v) },
         )
 
+        /**
+         * The post-processing effects list (comma-separated [app.gamenative.display.VkBasaltEffects] ids).
+         * Ids whose shader files are missing are skipped at launch, so this is safe before they are copied.
+         */
+        fun vkbasaltEffects(csv: String) = ContainerSettingDefaultFix(
+            "vkbasaltEffects", csv,
+            { it.getExtra(app.gamenative.display.VkBasaltEffects.EXTRA, "") },
+            { c, v -> c.putExtra(app.gamenative.display.VkBasaltEffects.EXTRA, v) },
+        )
+
         /** One entry of the Windows components list ("1" = native DLLs, "0" = Wine's builtin). */
         fun winComponent(name: String, value: String) = ContainerSettingDefaultFix(
             "winComponent_$name", value,
