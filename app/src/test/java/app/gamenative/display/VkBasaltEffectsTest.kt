@@ -312,4 +312,28 @@ class VkBasaltEffectsTest {
             base.deleteRecursively()
         }
     }
+
+    @Test
+    fun codPresetIdsMatchTheShippedFolderLayout() {
+        val dir = Files.createTempDirectory("shaders").toFile()
+        try {
+            File(dir, "1_qUINT").mkdirs()
+            File(dir, "2_prod80").mkdirs()
+            File(dir, "1_qUINT/qUINT_mxao.fx").writeText("technique MXAO { pass { } }")
+            for (name in listOf("PD80_02_Bloom", "PD80_03_Filmic_Adaptation", "PD80_04_Contrast_Brightness_Saturation", "PD80_05_Sharpening")) {
+                File(dir, "2_prod80/$name.fx").writeText("technique T_$name { pass { } }")
+            }
+            val all = listOf(VkBasaltEffects.Effect("smaa", "SMAA", false)) + VkBasaltEffects.userEffects(dir)
+            val preset = VkBasaltEffects.parse(app.gamenative.gamefixes.COD_REALISTIC_EFFECTS)
+            assertEquals(preset, all.map { it.id }.filter { it in preset })
+            val opts = vkBasaltParse(VkBasaltEffects.buildConfig(all, preset, dirs, "None", 100, 100)!!)
+            assertEquals(
+                "smaa:rs_user_1_quint_quint_mxao:rs_user_2_prod80_pd80_04_contrast_brightness_saturation:rs_user_2_prod80_pd80_05_sharpening",
+                opts["effects"],
+            )
+            assertEquals("on", opts["depthCapture"])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
