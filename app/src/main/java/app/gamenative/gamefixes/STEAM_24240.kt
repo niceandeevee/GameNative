@@ -11,7 +11,7 @@ import app.gamenative.data.GameSource
  * - The Visual C++ 2015-2022 runtime: dinput8.dll and pdthhook.dll are built against MSVCP140/VCRUNTIME140.
  * - A realistic post-processing stack, set once (later changes in the container settings are kept):
  *   SMAA, qUINT MXAO ambient occlusion (depth), then prod80 bloom, filmic tonemap, contrast/saturation
- *   and sharpening. The shader files come from the user's GameNative/reshade/Shaders (1_qUINT/,
+ *   and sharpening. The shader files come from the user's (Download/)GameNative/reshade/Shaders (1_qUINT/,
  *   2_prod80/) with values in GameNative/reshade/settings/STEAM_24240.conf; until they are copied
  *   only SMAA runs.
  */

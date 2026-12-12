@@ -296,4 +296,20 @@ class VkBasaltEffectsTest {
             assertTrue("no ReShade.fxh beside ${fx.path}", File(fx.parentFile, "ReShade.fxh").isFile)
         }
     }
+
+    @Test
+    fun userDirPrefersDownloadsThenStorageRoot() {
+        val base = Files.createTempDirectory("gnroot").toFile()
+        try {
+            val downloads = File(base, "Download")
+            val root = base
+            assertEquals(File(downloads, "GameNative/reshade"), VkBasaltEffects.userDir(downloads, root))
+            File(root, "GameNative/reshade").mkdirs()
+            assertEquals(File(root, "GameNative/reshade"), VkBasaltEffects.userDir(downloads, root))
+            File(downloads, "GameNative/reshade").mkdirs()
+            assertEquals(File(downloads, "GameNative/reshade"), VkBasaltEffects.userDir(downloads, root))
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }
