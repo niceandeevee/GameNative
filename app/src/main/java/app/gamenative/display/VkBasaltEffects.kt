@@ -5,6 +5,8 @@ import android.os.Environment
 import com.winlator.core.envvars.EnvVars
 import com.winlator.xenvironment.components.BionicProgramLauncherComponent
 import org.json.JSONArray
+import android.os.Build
+import app.gamenative.ui.util.SnackbarManager
 import timber.log.Timber
 import java.io.File
 
@@ -255,6 +257,7 @@ object VkBasaltEffects {
             BionicProgramLauncherComponent.stageReshadeShaders(context, reshadeRoot)
         }
         val user = userDir()
+        reportMissing(selected, effects, user)
         if (effects.any { it.user && it.id in selected }) {
             // A private copy, so the layer never depends on shared-storage access from the game process.
             try {
@@ -280,6 +283,25 @@ object VkBasaltEffects {
             Timber.w(e, "vkBasalt config not written; post-processing effects off this launch")
             null
         }
+    }
+
+    /**
+     * Says on screen when picked user shaders can't be found at launch, which otherwise only shows
+     * as the effects silently not running: usually missing All files access (Android hides files a
+     * file manager copied into Download from other apps), else a file in the wrong folder.
+     */
+    private fun reportMissing(selected: List<String>, effects: List<Effect>, user: File) {
+        val offered = effects.mapTo(HashSet()) { it.id }
+        val missing = selected.filter { it.startsWith(USER_PREFIX) && it !in offered }
+        if (missing.isEmpty()) return
+        val noAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+        val message = if (noAccess) {
+            "ReShade shaders hidden: turn on All files access for GameNative (Settings > Apps > GameNative > Files)"
+        } else {
+            "ReShade shader not found: ${File(user, "Shaders").path}/${missing.first().removePrefix(USER_PREFIX).substringBefore('#')}"
+        }
+        Timber.w("vkBasalt: %s (missing %s)", message, missing)
+        SnackbarManager.show(message)
     }
 
     /**
