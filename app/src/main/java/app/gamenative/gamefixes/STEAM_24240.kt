@@ -9,11 +9,13 @@ import app.gamenative.data.GameSource
  * - "Enable mod loaders": without it no dinput8=n,b override is added, Wine loads its builtin
  *   dinput8 and DAHM never starts.
  * - The Visual C++ 2015-2022 runtime: dinput8.dll and pdthhook.dll are built against MSVCP140/VCRUNTIME140.
- * - A realistic post-processing stack, set once (later changes in the container settings are kept):
- *   SMAA, qUINT MXAO ambient occlusion (depth), then prod80 bloom, filmic tonemap, contrast/saturation
- *   and sharpening. The shader files come from the user's (Download/)GameNative/reshade/Shaders (1_qUINT/,
- *   2_prod80/) with values in GameNative/reshade/settings/STEAM_24240.conf; until they are copied
- *   only SMAA runs.
+ * - A realistic post-processing stack, set once (later changes in the container settings are kept;
+ *   a changed preset is applied once more): SMAA, Daodan RemoveTint (auto white balance), Glamarye
+ *   fake GI / bounce light, OtisFX DepthHaze (aerial perspective), qUINT Lightroom (grading), qUINT
+ *   MXAO (ambient occlusion), qUINT DELC sharpen, then prod80 bloom and filmic eye adaptation. No
+ *   camera artifacts (grain, flare, chromatic aberration, vignette). The shader files come from the
+ *   user's (Download/)GameNative/reshade/Shaders (folder prefixes set the run order), with values in
+ *   GameNative/reshade/settings/STEAM_24240.conf; effects whose files are missing are skipped.
  */
 val STEAM_Fix_24240: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -25,11 +27,14 @@ val STEAM_Fix_24240: KeyedGameFix = KeyedCompositeGameFix(
     ),
 )
 
-/** SMAA, then ambient occlusion before the colour work, in the order they run. */
+/** In run order (the folder prefixes sort them this way in the effects list). */
 const val PDTH_REALISTIC_EFFECTS =
     "smaa," +
+        "user/0_Daodan/RemoveTint.fx," +
+        "user/1_Glamarye/Glamayre_Fast_Effects.fx#Glamarye_Fast_Effects_with_Fake_GI," +
+        "user/1_OtisFX/DepthHaze.fx," +
+        "user/1_qUINT/qUINT_lightroom.fx," +
         "user/1_qUINT/qUINT_mxao.fx," +
+        "user/1_qUINT/qUINT_sharp.fx," +
         "user/2_prod80/PD80_02_Bloom.fx," +
-        "user/2_prod80/PD80_03_Filmic_Adaptation.fx," +
-        "user/2_prod80/PD80_04_Contrast_Brightness_Saturation.fx," +
-        "user/2_prod80/PD80_05_Sharpening.fx"
+        "user/2_prod80/PD80_03_Filmic_Adaptation.fx"
