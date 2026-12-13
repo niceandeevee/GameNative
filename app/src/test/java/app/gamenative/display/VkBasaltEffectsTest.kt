@@ -199,7 +199,7 @@ class VkBasaltEffectsTest {
                 "2_prod80/PD80_03_Filmic_Adaptation.fx" to "technique prod80_03_FilmicTonemap { pass { } }",
                 "2_prod80/PD80_04_Contrast_Brightness_Saturation.fx" to "technique T { pass { } }",
             )
-            files.forEach { (path, text) -> File(dir, path).apply { parentFile.mkdirs() }.writeText(text) }
+            files.forEach { (path, text) -> File(dir, path).apply { parentFile!!.mkdirs() }.writeText(text) }
             val all = listOf(VkBasaltEffects.Effect("smaa", "SMAA", false)) + VkBasaltEffects.userEffects(dir)
             val preset = VkBasaltEffects.parse(app.gamenative.gamefixes.PDTH_REALISTIC_EFFECTS)
             // every preset id is offered, and the stored order is the run order
@@ -334,7 +334,7 @@ class VkBasaltEffectsTest {
                 "1_qUINT/qUINT_sharp.fx" to "technique DELC_Sharpen { pass { } }",
                 "2_prod80/PD80_02_Bloom.fx" to "technique prod80_02_Bloom { pass { } }",
             )
-            files.forEach { (path, text) -> File(dir, path).apply { parentFile.mkdirs() }.writeText(text) }
+            files.forEach { (path, text) -> File(dir, path).apply { parentFile!!.mkdirs() }.writeText(text) }
             val all = listOf(VkBasaltEffects.Effect("smaa", "SMAA", false)) + VkBasaltEffects.userEffects(dir)
             val preset = VkBasaltEffects.parse(app.gamenative.gamefixes.COD_REALISTIC_EFFECTS)
             assertEquals(preset, all.map { it.id }.filter { it in preset })
