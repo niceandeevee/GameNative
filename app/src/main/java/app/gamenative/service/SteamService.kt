@@ -74,6 +74,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import app.gamenative.service.download.GameDownloadService
 import app.gamenative.service.download.NativeTreeDelete
 import app.gamenative.service.download.SteamDownloadMode
+import app.gamenative.service.download.depotsToSkipForInstall
 import `in`.dragonbra.javasteam.enums.EAccountType
 import `in`.dragonbra.javasteam.enums.EDepotFileFlag
 import `in`.dragonbra.javasteam.enums.ELicenseFlags
@@ -2127,9 +2128,9 @@ class SteamService : Service(), IChallengeUrlChanged {
             // Remove depots that are already downloaded (INSTALL only: an UPDATE must re-check
             // every depot — the engine skips the ones whose manifest is unchanged — and a VERIFY
             // exists precisely to re-check what is on disk).
-            val appInfo = getInstalledApp(appId)
-            if (appInfo != null && mode == SteamDownloadMode.INSTALL) {
-                mainAppDepots = mainAppDepots.filter { it.key !in appInfo.downloadedDepots }
+            val skipped = depotsToSkipForInstall(mode, getInstalledApp(appId)?.downloadedDepots, isAppInstalled(appId))
+            if (skipped.isNotEmpty()) {
+                mainAppDepots = mainAppDepots.filter { it.key !in skipped }
             }
 
             // A VERIFY re-checks every selected depot: those with a recorded installed manifest against it, the
@@ -2170,7 +2171,10 @@ class SteamService : Service(), IChallengeUrlChanged {
             Timber.i("selectedDepots is empty? " + selectedDepots.isEmpty())
 
             if (selectedDepots.isEmpty()) {
-                Timber.w("downloadApp: no depots selected for $appId (mode $mode) — nothing to do")
+                Timber.w(
+                    "downloadApp: no depots selected for $appId (mode $mode) — nothing to do; main depots %s, skipped as downloaded %s, selected DLC %s",
+                    mainDepots.values.map { "${it.depotId}:dlc=${it.dlcAppId}" }, skipped, userSelectedDlcAppIds,
+                )
                 return refuse(appId, DownloadRefusal.NO_DEPOTS)
             }
 
