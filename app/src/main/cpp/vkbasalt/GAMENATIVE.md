@@ -24,6 +24,12 @@ Changes from upstream:
   made only when every attachment is stored (depth and stencil store ops are kept for this). No split
   while a query is open in the command buffer (a query begun in a pass must end in it); those clears
   show up as "scene clears not copied" in the depth report. Depth candidates get transfer-src usage.
+- Draw counting covers every draw DXVK 2.6/3.x records: vkCmdDrawMulti(Indexed)EXT (its batched
+  draws), indirect, indirect-count and byte-count draws, and draws recorded in secondary command
+  buffers. On tiling GPUs DXVK records a pass's draws into a secondary first and begins the pass
+  afterwards; they are counted per secondary and credited to the pass's depth when the primary
+  executes it. Missing these made every scene pass look empty on Adreno ("draws 0"), so the copy was
+  taken after an empty pass. STORE_OP_NONE (DXVK: attachment not written) is no longer forced to STORE.
 - Never block present on the queue: the layer only waits on fences of its own present-time submits
   (a ring of four), and the copy's first transition is submitted at the front of the next present batch.
   vkQueueWaitIdle inside present deadlocked under gamescope's WSI: the game's newest frame waited on an

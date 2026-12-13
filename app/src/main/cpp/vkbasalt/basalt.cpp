@@ -836,6 +836,35 @@ namespace vkBasalt
     // a pass can't be split while one is active (begun inside a pass, each must end in that pass
     // instance; transform feedback forbids ending the pass at all).
     static thread_local std::unordered_map<VkCommandBuffer, uint32_t> tlsUnsplittable;
+
+    // On tiling GPUs DXVK records a pass's draws into a secondary command buffer first, and only then
+    // begins the pass in the primary and executes the secondary in it (so it can choose load and
+    // store ops at the end). Those draws happen before the pass begin says which depth they go to:
+    // they are counted per secondary, split at depth clears, and added to the pass's depth candidate
+    // when the primary executes the secondary.
+    struct SecondaryDraws
+    {
+        struct Segment
+        {
+            uint64_t verts  = 0;
+            uint32_t draws  = 0;
+            uint64_t weight = 0; // as segVerts counts (an indirect draw counts 1)
+        };
+        std::vector<Segment> segs = std::vector<Segment>(1); // a new one after each depth clear
+    };
+    static thread_local VkCommandBuffer                      tlsSecondary = VK_NULL_HANDLE; // the secondary being recorded here
+    static thread_local SecondaryDraws                       tlsSecondaryDraws;
+    static std::unordered_map<VkCommandBuffer, SecondaryDraws> secondaryDraws; // recorded ones (globalLock)
+    static std::atomic<bool> secondaryDrawsPending{false}; // any render-pass-continue secondary seen yet
+
+    // caller holds globalLock
+    static void finishSecondary()
+    {
+        if (tlsSecondary != VK_NULL_HANDLE)
+            secondaryDraws[tlsSecondary] = std::move(tlsSecondaryDraws);
+        tlsSecondary      = VK_NULL_HANDLE;
+        tlsSecondaryDraws = SecondaryDraws();
+    }
     static thread_local RecordingPass tlsPass;
 
     namespace
@@ -1673,7 +1702,9 @@ namespace vkBasalt
 
         tlsPass.info  = *pRenderingInfo;
         tlsPass.depth = *d;
-        if (tlsPass.depth.storeOp != VK_ATTACHMENT_STORE_OP_STORE)
+        // (STORE_OP_NONE is left alone: DXVK uses it for passes that don't write the attachment,
+        // whose contents then stay as they were)
+        if (tlsPass.depth.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
         {
             if (tlsDepthStats)
                 tlsDepthStats->storeFixed++;
@@ -1683,7 +1714,7 @@ namespace vkBasalt
         if (pRenderingInfo->pStencilAttachment)
         {
             tlsPass.stencil = *pRenderingInfo->pStencilAttachment;
-            if (splittable && tlsPass.stencil.imageView != VK_NULL_HANDLE)
+            if (splittable && tlsPass.stencil.imageView != VK_NULL_HANDLE && tlsPass.stencil.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
                 tlsPass.stencil.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             tlsPass.info.pStencilAttachment = shared ? &tlsPass.depth : &tlsPass.stencil;
         }
@@ -1692,7 +1723,7 @@ namespace vkBasalt
         {
             for (auto& c : tlsPass.colors)
             {
-                if (c.imageView != VK_NULL_HANDLE)
+                if (c.imageView != VK_NULL_HANDLE && c.storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
                     c.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             }
         }
@@ -1938,29 +1969,102 @@ namespace vkBasalt
     // A command buffer being reset (directly or by beginning it again) has no open queries left.
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_BeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo* pBeginInfo)
     {
+        LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
         tlsUnsplittable.erase(commandBuffer);
         if (tlsPass.cmd == commandBuffer)
             tlsPass.open = false;
-        return deviceFor(commandBuffer)->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
+        const bool continues = pBeginInfo && (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
+        if (continues || tlsSecondary == commandBuffer || secondaryDrawsPending.load())
+        {
+            scoped_lock l(globalLock);
+            if (tlsSecondary != VK_NULL_HANDLE && tlsSecondary != commandBuffer)
+                finishSecondary(); // one left open on this thread: keep what it counted
+            secondaryDraws.erase(commandBuffer); // being recorded again
+            tlsSecondary      = continues ? commandBuffer : VK_NULL_HANDLE;
+            tlsSecondaryDraws = SecondaryDraws();
+            if (continues)
+                secondaryDrawsPending = true;
+        }
+        return pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
     }
 
-    static inline void countDraw(uint64_t verts)
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_EndCommandBuffer(VkCommandBuffer commandBuffer)
     {
+        if (commandBuffer == tlsSecondary)
+        {
+            scoped_lock l(globalLock);
+            finishSecondary();
+        }
+        return deviceFor(commandBuffer)->vkd.EndCommandBuffer(commandBuffer);
+    }
+
+    // The primary runs recorded secondaries inside the pass: their draws (and depth clears) count
+    // for the pass's depth candidate now.
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdExecuteCommands(VkCommandBuffer        commandBuffer,
+                                                           uint32_t               commandBufferCount,
+                                                           const VkCommandBuffer* pCommandBuffers)
+    {
+        LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
         if (auto* st = tlsDepthStats.get())
         {
-            st->draws++;
-            st->drawsSinceClear++;
+            scoped_lock l(globalLock);
+            const bool ours = tlsPass.open && tlsPass.cmd == commandBuffer;
+            for (uint32_t i = 0; i < commandBufferCount; i++)
+            {
+                auto it = secondaryDraws.find(pCommandBuffers[i]);
+                if (it == secondaryDraws.end())
+                    continue;
+                const auto& segs = it->second.segs;
+                for (size_t j = 0; j < segs.size(); j++)
+                {
+                    st->draws += segs[j].draws;
+                    st->drawsSinceClear += segs[j].draws;
+                    st->verts += segs[j].verts;
+                    st->segVerts += segs[j].weight;
+                    if (ours)
+                        tlsPass.draws += segs[j].draws;
+                    if (j + 1 < segs.size())
+                    {
+                        // a depth clear inside the secondary: no pass to split there
+                        if (ours && tlsPass.draws > 0 && sceneInOpenPass(pLogicalDevice, commandBuffer, false))
+                            st->missedClears++;
+                        noteClear(st);
+                        if (ours)
+                            tlsPass.draws = 0;
+                    }
+                }
+            }
+        }
+        pLogicalDevice->vkd.CmdExecuteCommands(commandBuffer, commandBufferCount, pCommandBuffers);
+    }
+
+    static inline void countDraw(VkCommandBuffer commandBuffer, uint64_t verts, uint32_t draws = 1)
+    {
+        if (draws == 0)
+            return;
+        if (commandBuffer == tlsSecondary && commandBuffer != VK_NULL_HANDLE)
+        {
+            auto& seg = tlsSecondaryDraws.segs.back();
+            seg.draws += draws;
+            seg.verts += verts;
+            seg.weight += verts ? verts : draws;
+            return;
+        }
+        if (auto* st = tlsDepthStats.get())
+        {
+            st->draws += draws;
+            st->drawsSinceClear += draws;
             st->verts += verts;
-            st->segVerts += verts ? verts : 1; // an indirect draw's count is in GPU memory; it still counts
+            st->segVerts += verts ? verts : draws; // an indirect draw's count is in GPU memory; it still counts
             if (tlsPass.open)
-                tlsPass.draws++;
+                tlsPass.draws += draws;
         }
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDraw(
         VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
     {
-        countDraw(uint64_t(vertexCount) * instanceCount);
+        countDraw(commandBuffer, uint64_t(vertexCount) * instanceCount);
         deviceFor(commandBuffer)->vkd.CmdDraw(commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
     }
 
@@ -1971,22 +2075,74 @@ namespace vkBasalt
                                                        int32_t         vertexOffset,
                                                        uint32_t        firstInstance)
     {
-        countDraw(uint64_t(indexCount) * instanceCount);
+        countDraw(commandBuffer, uint64_t(indexCount) * instanceCount);
         deviceFor(commandBuffer)->vkd.CmdDrawIndexed(commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndirect(
         VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride)
     {
-        countDraw(0); // the vertex count lives in GPU memory
+        countDraw(commandBuffer, 0); // the vertex count lives in GPU memory
         deviceFor(commandBuffer)->vkd.CmdDrawIndirect(commandBuffer, buffer, offset, drawCount, stride);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndexedIndirect(
         VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride)
     {
-        countDraw(0);
+        countDraw(commandBuffer, 0);
         deviceFor(commandBuffer)->vkd.CmdDrawIndexedIndirect(commandBuffer, buffer, offset, drawCount, stride);
+    }
+
+    // DXVK 2.6 batches consecutive draws into these (VK_EXT_multi_draw) when the driver has them,
+    // as Turnip does: most of a D3D9 game's geometry comes through here.
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawMultiEXT(VkCommandBuffer           commandBuffer,
+                                                        uint32_t                  drawCount,
+                                                        const VkMultiDrawInfoEXT* pVertexInfo,
+                                                        uint32_t                  instanceCount,
+                                                        uint32_t                  firstInstance,
+                                                        uint32_t                  stride)
+    {
+        if ((tlsDepthStats || commandBuffer == tlsSecondary) && pVertexInfo)
+        {
+            uint64_t verts = 0;
+            auto*    p     = reinterpret_cast<const uint8_t*>(pVertexInfo);
+            for (uint32_t i = 0; i < drawCount; i++)
+                verts += reinterpret_cast<const VkMultiDrawInfoEXT*>(p + size_t(i) * stride)->vertexCount;
+            countDraw(commandBuffer, verts * instanceCount, drawCount);
+        }
+        deviceFor(commandBuffer)->vkd.CmdDrawMultiEXT(commandBuffer, drawCount, pVertexInfo, instanceCount, firstInstance, stride);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawMultiIndexedEXT(VkCommandBuffer                  commandBuffer,
+                                                               uint32_t                         drawCount,
+                                                               const VkMultiDrawIndexedInfoEXT* pIndexInfo,
+                                                               uint32_t                         instanceCount,
+                                                               uint32_t                         firstInstance,
+                                                               uint32_t                         stride,
+                                                               const int32_t*                   pVertexOffset)
+    {
+        if ((tlsDepthStats || commandBuffer == tlsSecondary) && pIndexInfo)
+        {
+            uint64_t verts = 0;
+            auto*    p     = reinterpret_cast<const uint8_t*>(pIndexInfo);
+            for (uint32_t i = 0; i < drawCount; i++)
+                verts += reinterpret_cast<const VkMultiDrawIndexedInfoEXT*>(p + size_t(i) * stride)->indexCount;
+            countDraw(commandBuffer, verts * instanceCount, drawCount);
+        }
+        deviceFor(commandBuffer)->vkd.CmdDrawMultiIndexedEXT(commandBuffer, drawCount, pIndexInfo, instanceCount, firstInstance, stride, pVertexOffset);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndirectByteCountEXT(VkCommandBuffer commandBuffer,
+                                                                    uint32_t        instanceCount,
+                                                                    uint32_t        firstInstance,
+                                                                    VkBuffer        counterBuffer,
+                                                                    VkDeviceSize    counterBufferOffset,
+                                                                    uint32_t        counterOffset,
+                                                                    uint32_t        vertexStride)
+    {
+        countDraw(commandBuffer, 0);
+        deviceFor(commandBuffer)->vkd.CmdDrawIndirectByteCountEXT(
+            commandBuffer, instanceCount, firstInstance, counterBuffer, counterBufferOffset, counterOffset, vertexStride);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndirectCount(VkCommandBuffer commandBuffer,
@@ -1997,7 +2153,7 @@ namespace vkBasalt
                                                              uint32_t        maxDrawCount,
                                                              uint32_t        stride)
     {
-        countDraw(0);
+        countDraw(commandBuffer, 0);
         deviceFor(commandBuffer)->vkd.CmdDrawIndirectCount(commandBuffer, buffer, offset, countBuffer, countBufferOffset, maxDrawCount, stride);
     }
 
@@ -2009,7 +2165,7 @@ namespace vkBasalt
                                                                     uint32_t        maxDrawCount,
                                                                     uint32_t        stride)
     {
-        countDraw(0);
+        countDraw(commandBuffer, 0);
         deviceFor(commandBuffer)->vkd.CmdDrawIndexedIndirectCount(commandBuffer, buffer, offset, countBuffer, countBufferOffset, maxDrawCount, stride);
     }
 
@@ -2020,7 +2176,18 @@ namespace vkBasalt
                                                             const VkClearRect*       pRects)
     {
         LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
-        if (auto* st = tlsDepthStats.get())
+        if (commandBuffer == tlsSecondary)
+        {
+            for (uint32_t i = 0; i < attachmentCount; i++)
+            {
+                if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+                {
+                    tlsSecondaryDraws.segs.emplace_back();
+                    break;
+                }
+            }
+        }
+        else if (auto* st = tlsDepthStats.get())
         {
             bool depthCleared = false;
             for (uint32_t i = 0; i < attachmentCount; i++)
@@ -2190,12 +2357,17 @@ extern "C"
         GETPROCADDR(CmdBeginQuery); \
         GETPROCADDR(CmdEndQuery); \
         GETPROCADDR(BeginCommandBuffer); \
+        GETPROCADDR(EndCommandBuffer); \
+        GETPROCADDR(CmdExecuteCommands); \
         INTERCEPT_OPTIONAL(CmdEndRenderPass2); \
         INTERCEPT_OPTIONAL(CmdEndRenderPass2KHR); \
         INTERCEPT_OPTIONAL(CmdEndRendering); \
         INTERCEPT_OPTIONAL(CmdEndRenderingKHR); \
         INTERCEPT_OPTIONAL(CmdBeginQueryIndexedEXT); \
         INTERCEPT_OPTIONAL(CmdDrawIndirectCount); \
+        INTERCEPT_OPTIONAL(CmdDrawMultiEXT); \
+        INTERCEPT_OPTIONAL(CmdDrawMultiIndexedEXT); \
+        INTERCEPT_OPTIONAL(CmdDrawIndirectByteCountEXT); \
         INTERCEPT_OPTIONAL(CmdBeginTransformFeedbackEXT); \
         INTERCEPT_OPTIONAL(CmdEndTransformFeedbackEXT); \
         INTERCEPT_OPTIONAL(CmdBeginConditionalRenderingEXT); \
