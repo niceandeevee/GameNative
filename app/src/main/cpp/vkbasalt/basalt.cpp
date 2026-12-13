@@ -690,9 +690,20 @@ namespace vkBasalt
             return pConfig->getOption<std::string>("depthCapture", "off") == "on";
         }
 
-        // caller holds globalLock
-        void noteDepthUse(LogicalDevice* pLogicalDevice, VkImageView view, VkImageLayout layout)
+    } // namespace
+
+    // The depth candidate bound by the render pass this thread is recording, so the draw hooks can
+    // count into it without the global lock (DXVK records each command buffer on one thread, and a
+    // draw is always inside a pass that set this). The device is cached for the same reason.
+    static thread_local std::shared_ptr<LogicalDevice::DepthStats> tlsDepthStats;
+    static thread_local std::shared_ptr<LogicalDevice>             tlsDevice;
+
+    namespace
+    {
+        // caller holds globalLock. Called at every pass begin; `clears` = the pass clears depth on load.
+        void noteDepthUse(LogicalDevice* pLogicalDevice, VkImageView view, VkImageLayout layout, bool clears)
         {
+            tlsDepthStats.reset();
             auto v = pLogicalDevice->depthViewToImage.find(view);
             if (v == pLogicalDevice->depthViewToImage.end())
                 return;
@@ -701,6 +712,22 @@ namespace vkBasalt
                 return;
             c->second.usesThisFrame++;
             c->second.layout = layout;
+            if (clears)
+            {
+                c->second.stats->clears++;
+                c->second.stats->drawsSinceClear = 0;
+            }
+            tlsDepthStats = c->second.stats;
+        }
+
+        // caller holds globalLock
+        LogicalDevice::DepthCandidate* candidateForView(LogicalDevice* pLogicalDevice, VkImageView view)
+        {
+            auto v = pLogicalDevice->depthViewToImage.find(view);
+            if (v == pLogicalDevice->depthViewToImage.end())
+                return nullptr;
+            auto c = pLogicalDevice->depthCandidates.find(v->second);
+            return c == pLogicalDevice->depthCandidates.end() ? nullptr : &c->second;
         }
 
         // caller holds globalLock
@@ -766,9 +793,14 @@ namespace vkBasalt
             if (!depthCaptureEnabled() || extent.width == 0 || extent.height == 0)
                 return;
 
+            // Like ReShade's generic depth add-on: of the screen-shaped depth buffers drawn to this
+            // frame, the scene's is the one with the most geometry drawn into it. Render pass counts
+            // alone can't tell it from a buffer that is only cleared or used for the UI.
             const double wantedAspect = double(extent.width) / double(extent.height);
             VkImage      best         = VK_NULL_HANDLE;
             bool         bestExact    = false;
+            uint64_t     bestVerts    = 0;
+            uint32_t     bestDraws    = 0;
             uint64_t     bestArea     = 0;
             uint32_t     bestUses     = 0;
             for (auto& it : pLogicalDevice->depthCandidates)
@@ -779,17 +811,52 @@ namespace vkBasalt
                 bool     exact  = c.extent.width == extent.width && c.extent.height == extent.height;
                 double   aspect = double(c.extent.width) / double(c.extent.height);
                 uint64_t area   = uint64_t(c.extent.width) * c.extent.height;
+                uint64_t verts  = c.stats->verts.load();
+                uint32_t draws  = c.stats->draws.load();
                 // a scene depth buffer has the screen's shape; shadow maps and the like do not
                 if (!exact && std::abs(aspect - wantedAspect) > 0.05 * wantedAspect)
                     continue;
-                bool better = (exact && !bestExact)
-                              || (exact == bestExact && (area > bestArea || (area == bestArea && c.usesThisFrame > bestUses)));
-                if (better)
+                bool better;
+                if (exact != bestExact)
+                    better = exact;
+                else if (verts != bestVerts)
+                    better = verts > bestVerts;
+                else if (draws != bestDraws)
+                    better = draws > bestDraws;
+                else if (area != bestArea)
+                    better = area > bestArea;
+                else
+                    better = c.usesThisFrame > bestUses;
+                if (better || best == VK_NULL_HANDLE)
                 {
                     best      = it.first;
                     bestExact = exact;
+                    bestVerts = verts;
+                    bestDraws = draws;
                     bestArea  = area;
                     bestUses  = c.usesThisFrame;
+                }
+            }
+
+            // A few reports of what each candidate saw, so a wrong pick can be diagnosed from the log.
+            if (pLogicalDevice->depthLogs < 6 && ++pLogicalDevice->depthLogPresents >= 300)
+            {
+                pLogicalDevice->depthLogPresents = 0;
+                pLogicalDevice->depthLogs++;
+                Logger::info("depth report " + std::to_string(pLogicalDevice->depthLogs) + " (swapchain "
+                             + std::to_string(extent.width) + "x" + std::to_string(extent.height) + ")");
+                for (auto& it : pLogicalDevice->depthCandidates)
+                {
+                    const auto& c = it.second;
+                    if (!c.usesThisFrame)
+                        continue;
+                    Logger::info("  " + std::string(it.first == best ? "* " : "  ") + std::to_string(c.extent.width) + "x"
+                                 + std::to_string(c.extent.height) + " format " + std::to_string(c.format) + " passes "
+                                 + std::to_string(c.usesThisFrame) + " draws " + std::to_string(c.stats->draws.load()) + " verts "
+                                 + std::to_string(c.stats->verts.load()) + " clears " + std::to_string(c.stats->clears.load())
+                                 + " draws after last clear " + std::to_string(c.stats->drawsSinceClear.load())
+                                 + " discards kept " + std::to_string(c.stats->storeFixed.load()) + " layout "
+                                 + std::to_string(c.layout));
                 }
             }
 
@@ -798,6 +865,10 @@ namespace vkBasalt
             for (auto& it : pLogicalDevice->depthCandidates)
             {
                 it.second.usesThisFrame = 0;
+                it.second.stats->verts  = 0;
+                it.second.stats->draws  = 0;
+                it.second.stats->clears = 0;
+                it.second.stats->storeFixed = 0;
             }
 
             if (best == VK_NULL_HANDLE)
@@ -998,7 +1069,18 @@ namespace vkBasalt
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
-        VkResult       result         = pLogicalDevice->vkd.CreateRenderPass(device, pCreateInfo, pAllocator, pRenderPass);
+        // A depth attachment the game discards at the end of the pass is never written back on a tiled
+        // GPU (Adreno), so the effects would read stale or cleared depth: keep it.
+        std::vector<VkAttachmentDescription> attachments(pCreateInfo->pAttachments, pCreateInfo->pAttachments + pCreateInfo->attachmentCount);
+        for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
+        {
+            const VkAttachmentReference* ref = pCreateInfo->pSubpasses[i].pDepthStencilAttachment;
+            if (ref && ref->attachment < attachments.size() && attachments[ref->attachment].storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                attachments[ref->attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        }
+        VkRenderPassCreateInfo info = *pCreateInfo;
+        info.pAttachments           = attachments.data();
+        VkResult result             = pLogicalDevice->vkd.CreateRenderPass(device, &info, pAllocator, pRenderPass);
         if (result == VK_SUCCESS)
         {
             for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
@@ -1007,6 +1089,8 @@ namespace vkBasalt
                 if (ref && ref->attachment != VK_ATTACHMENT_UNUSED && ref->attachment < pCreateInfo->attachmentCount)
                 {
                     pLogicalDevice->renderPassDepth[*pRenderPass] = {ref->attachment, pCreateInfo->pAttachments[ref->attachment].finalLayout};
+                    pLogicalDevice->renderPassDepthClear[*pRenderPass] =
+                        pCreateInfo->pAttachments[ref->attachment].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
                     break;
                 }
             }
@@ -1021,7 +1105,16 @@ namespace vkBasalt
                                       VkRenderPass*                  pRenderPass,
                                       LogicalDevice*                 pLogicalDevice)
     {
-        VkResult result = next(device, pCreateInfo, pAllocator, pRenderPass);
+        std::vector<VkAttachmentDescription2> attachments(pCreateInfo->pAttachments, pCreateInfo->pAttachments + pCreateInfo->attachmentCount);
+        for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
+        {
+            const VkAttachmentReference2* ref = pCreateInfo->pSubpasses[i].pDepthStencilAttachment;
+            if (ref && ref->attachment < attachments.size() && attachments[ref->attachment].storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                attachments[ref->attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE; // see vkBasalt_CreateRenderPass
+        }
+        VkRenderPassCreateInfo2 info = *pCreateInfo;
+        info.pAttachments            = attachments.data();
+        VkResult result              = next(device, &info, pAllocator, pRenderPass);
         if (result == VK_SUCCESS)
         {
             for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
@@ -1030,6 +1123,8 @@ namespace vkBasalt
                 if (ref && ref->attachment != VK_ATTACHMENT_UNUSED && ref->attachment < pCreateInfo->attachmentCount)
                 {
                     pLogicalDevice->renderPassDepth[*pRenderPass] = {ref->attachment, pCreateInfo->pAttachments[ref->attachment].finalLayout};
+                    pLogicalDevice->renderPassDepthClear[*pRenderPass] =
+                        pCreateInfo->pAttachments[ref->attachment].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
                     break;
                 }
             }
@@ -1062,12 +1157,15 @@ namespace vkBasalt
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
         pLogicalDevice->renderPassDepth.erase(renderPass);
+        pLogicalDevice->renderPassDepthClear.erase(renderPass);
         pLogicalDevice->vkd.DestroyRenderPass(device, renderPass, pAllocator);
     }
 
     // caller holds globalLock
     static void noteRenderPassBegin(LogicalDevice* pLogicalDevice, const VkRenderPassBeginInfo* pBegin)
     {
+        tlsDepthStats.reset();
+        tlsDevice = deviceMap[GetKey(pLogicalDevice->device)];
         if (!pBegin)
             return;
         auto rp = pLogicalDevice->renderPassDepth.find(pBegin->renderPass);
@@ -1092,7 +1190,7 @@ namespace vkBasalt
                 view = fb->second[index];
         }
         if (view != VK_NULL_HANDLE)
-            noteDepthUse(pLogicalDevice, view, rp->second.second);
+            noteDepthUse(pLogicalDevice, view, rp->second.second, pLogicalDevice->renderPassDepthClear[pBegin->renderPass]);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRenderPass(VkCommandBuffer              commandBuffer,
@@ -1126,28 +1224,140 @@ namespace vkBasalt
     }
 
     // caller holds globalLock
-    static void noteRenderingBegin(LogicalDevice* pLogicalDevice, const VkRenderingInfo* pRenderingInfo)
+    // Returns the info to pass down: a copy that keeps (stores) a candidate's depth the game would
+    // discard, since a tiled GPU never writes discarded depth back to memory; else the game's own.
+    static const VkRenderingInfo* noteRenderingBegin(LogicalDevice*                pLogicalDevice,
+                                                     const VkRenderingInfo*        pRenderingInfo,
+                                                     VkRenderingInfo&              info,
+                                                     VkRenderingAttachmentInfo&    depth)
     {
-        if (pRenderingInfo && pRenderingInfo->pDepthAttachment && pRenderingInfo->pDepthAttachment->imageView != VK_NULL_HANDLE)
-        {
-            noteDepthUse(pLogicalDevice, pRenderingInfo->pDepthAttachment->imageView, pRenderingInfo->pDepthAttachment->imageLayout);
-        }
+        tlsDepthStats.reset();
+        tlsDevice = deviceMap[GetKey(pLogicalDevice->device)];
+        if (!pRenderingInfo || !pRenderingInfo->pDepthAttachment || pRenderingInfo->pDepthAttachment->imageView == VK_NULL_HANDLE)
+            return pRenderingInfo;
+        const VkRenderingAttachmentInfo* d = pRenderingInfo->pDepthAttachment;
+        noteDepthUse(pLogicalDevice, d->imageView, d->imageLayout, d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
+        if (d->storeOp != VK_ATTACHMENT_STORE_OP_DONT_CARE || !candidateForView(pLogicalDevice, d->imageView))
+            return pRenderingInfo;
+        if (tlsDepthStats)
+            tlsDepthStats->storeFixed++;
+        depth                  = *d;
+        depth.storeOp          = VK_ATTACHMENT_STORE_OP_STORE;
+        info                   = *pRenderingInfo;
+        info.pDepthAttachment  = &depth;
+        return &info;
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRendering(VkCommandBuffer commandBuffer, const VkRenderingInfo* pRenderingInfo)
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
-        noteRenderingBegin(pLogicalDevice, pRenderingInfo);
-        pLogicalDevice->vkd.CmdBeginRendering(commandBuffer, pRenderingInfo);
+        VkRenderingInfo           info;
+        VkRenderingAttachmentInfo depth;
+        pLogicalDevice->vkd.CmdBeginRendering(commandBuffer, noteRenderingBegin(pLogicalDevice, pRenderingInfo, info, depth));
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRenderingKHR(VkCommandBuffer commandBuffer, const VkRenderingInfo* pRenderingInfo)
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
-        noteRenderingBegin(pLogicalDevice, pRenderingInfo);
-        pLogicalDevice->vkd.CmdBeginRenderingKHR(commandBuffer, pRenderingInfo);
+        VkRenderingInfo           info;
+        VkRenderingAttachmentInfo depth;
+        pLogicalDevice->vkd.CmdBeginRenderingKHR(commandBuffer, noteRenderingBegin(pLogicalDevice, pRenderingInfo, info, depth));
+    }
+
+    // Draw and clear hooks (depth capture only): count what is drawn into the bound depth candidate.
+    // The fast path takes no lock; see tlsDepthStats.
+    static LogicalDevice* deviceFor(VkCommandBuffer commandBuffer)
+    {
+        if (tlsDevice && GetKey(tlsDevice->device) == GetKey(commandBuffer))
+            return tlsDevice.get();
+        scoped_lock l(globalLock);
+        return deviceMap[GetKey(commandBuffer)].get();
+    }
+
+    static inline void countDraw(uint64_t verts)
+    {
+        if (auto* st = tlsDepthStats.get())
+        {
+            st->draws++;
+            st->drawsSinceClear++;
+            st->verts += verts;
+        }
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDraw(
+        VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
+    {
+        countDraw(uint64_t(vertexCount) * instanceCount);
+        deviceFor(commandBuffer)->vkd.CmdDraw(commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndexed(VkCommandBuffer commandBuffer,
+                                                       uint32_t        indexCount,
+                                                       uint32_t        instanceCount,
+                                                       uint32_t        firstIndex,
+                                                       int32_t         vertexOffset,
+                                                       uint32_t        firstInstance)
+    {
+        countDraw(uint64_t(indexCount) * instanceCount);
+        deviceFor(commandBuffer)->vkd.CmdDrawIndexed(commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndirect(
+        VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride)
+    {
+        countDraw(0); // the vertex count lives in GPU memory
+        deviceFor(commandBuffer)->vkd.CmdDrawIndirect(commandBuffer, buffer, offset, drawCount, stride);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdDrawIndexedIndirect(
+        VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount, uint32_t stride)
+    {
+        countDraw(0);
+        deviceFor(commandBuffer)->vkd.CmdDrawIndexedIndirect(commandBuffer, buffer, offset, drawCount, stride);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdClearAttachments(VkCommandBuffer          commandBuffer,
+                                                            uint32_t                 attachmentCount,
+                                                            const VkClearAttachment* pAttachments,
+                                                            uint32_t                 rectCount,
+                                                            const VkClearRect*       pRects)
+    {
+        if (auto* st = tlsDepthStats.get())
+        {
+            for (uint32_t i = 0; i < attachmentCount; i++)
+            {
+                if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+                {
+                    st->clears++;
+                    st->drawsSinceClear = 0;
+                    break;
+                }
+            }
+        }
+        deviceFor(commandBuffer)->vkd.CmdClearAttachments(commandBuffer, attachmentCount, pAttachments, rectCount, pRects);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdClearDepthStencilImage(VkCommandBuffer                 commandBuffer,
+                                                                  VkImage                         image,
+                                                                  VkImageLayout                   imageLayout,
+                                                                  const VkClearDepthStencilValue* pDepthStencil,
+                                                                  uint32_t                        rangeCount,
+                                                                  const VkImageSubresourceRange*  pRanges)
+    {
+        LogicalDevice* pLogicalDevice;
+        {
+            scoped_lock l(globalLock);
+            pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
+            auto c         = pLogicalDevice->depthCandidates.find(image);
+            if (c != pLogicalDevice->depthCandidates.end())
+            {
+                c->second.stats->clears++;
+                c->second.stats->drawsSinceClear = 0;
+            }
+        }
+        pLogicalDevice->vkd.CmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount, pRanges);
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////
@@ -1267,6 +1477,12 @@ extern "C"
         GETPROCADDR(CreateRenderPass); \
         GETPROCADDR(DestroyRenderPass); \
         GETPROCADDR(CmdBeginRenderPass); \
+        GETPROCADDR(CmdDraw); \
+        GETPROCADDR(CmdDrawIndexed); \
+        GETPROCADDR(CmdDrawIndirect); \
+        GETPROCADDR(CmdDrawIndexedIndirect); \
+        GETPROCADDR(CmdClearAttachments); \
+        GETPROCADDR(CmdClearDepthStencilImage); \
         INTERCEPT_OPTIONAL(CreateRenderPass2); \
         INTERCEPT_OPTIONAL(CreateRenderPass2KHR); \
         INTERCEPT_OPTIONAL(CmdBeginRenderPass2); \

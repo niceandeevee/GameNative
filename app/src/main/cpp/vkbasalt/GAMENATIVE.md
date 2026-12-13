@@ -6,10 +6,13 @@ version, built as its own layer (`VK_LAYER_GAMENATIVE_vkbasalt`, `libvkbasalt_gn
 
 Changes from upstream:
 - Depth capture that works with DXVK: every single-sample depth attachment is a candidate, render
-  pass / dynamic rendering begins say which one the game draws to and in which layout, and the most
-  used one at the swapchain's size is read by the effects (upstream only saw images bound with
+  pass / dynamic rendering begins say which one the game draws to and in which layout, and draw hooks
+  count the vertices drawn into each; the screen-sized one with the most geometry this frame is read
+  by the effects, as ReShade's generic depth add-on does (upstream only saw images bound with
   vkBindImageMemory, which DXVK does not use, and assumed the layout). `vkGetDeviceImageMemoryRequirements`
-  sees the added sampled usage too.
+  sees the added sampled usage too. Depth attachments the game discards (store op DONT_CARE) are
+  stored instead, because a tiled GPU never writes discarded depth back to memory. Six "depth report"
+  log lines (first present, then every 300) list each candidate's passes, draws, vertices and clears.
 - Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.
