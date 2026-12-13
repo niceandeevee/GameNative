@@ -28,6 +28,14 @@ class ObsoleteFilesCleanupTest {
     }
 
     @Test
+    fun supersededEmulatorArchiveIsObsolete() {
+        val emu = "experimental-drm-20261029.tzst"
+        assertTrue(ObsoleteFilesCleanup.isObsoleteFile("experimental-drm-20260116.tzst", current, emu))
+        assertFalse(ObsoleteFilesCleanup.isObsoleteFile(emu, current, emu))
+        assertFalse(ObsoleteFilesCleanup.isObsoleteFile("experimental-drm-20260116.tzst.part", current, emu))
+    }
+
+    @Test
     fun onlyX86WineDirsAreObsolete() {
         assertTrue(ObsoleteFilesCleanup.isObsoleteWineDir("proton-9.0-x86_64"))
         assertTrue(ObsoleteFilesCleanup.isObsoleteWineDir("proton-10.0-4-x86_64-1-1"))

@@ -174,9 +174,10 @@ class ContainerFilesDownloaderTest {
             .decodeFromString<ContainerFilesDownloader.ContainerFilesManifest>(manifestJson)
 
         val protonPatterns = listOf(
-            "proton-9.0-x86_64_container_pattern",
             "proton-9.0-arm64ec_container_pattern"
         )
+        // x86_64 Proton needed Box64, which is gone; its pattern must not be preloaded any more.
+        assertTrue(manifest.components.none { it.id == "proton-9.0-x86_64_container_pattern" })
 
         protonPatterns.forEach { componentId ->
             val component = manifest.components.find { it.id == componentId }

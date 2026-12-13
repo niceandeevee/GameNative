@@ -18,11 +18,6 @@
       "url": "https://downloads.gamenative.app/container_files/container_pattern_gamenative.tzst"
     },
     {
-      "id": "proton-9.0-x86_64_container_pattern",
-      "name": "proton-9.0-x86_64_container_pattern.tzst",
-      "url": "https://downloads.gamenative.app/container_files/proton-9.0-x86_64_container_pattern.tzst"
-    },
-    {
       "id": "proton-9.0-arm64ec_container_pattern",
       "name": "proton-9.0-arm64ec_container_pattern.tzst",
       "url": "https://downloads.gamenative.app/container_files/proton-9.0-arm64ec_container_pattern.tzst"

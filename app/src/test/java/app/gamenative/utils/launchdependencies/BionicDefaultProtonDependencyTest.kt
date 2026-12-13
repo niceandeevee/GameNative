@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.gamenative.data.GameSource
 import app.gamenative.service.SteamService
+import app.gamenative.utils.LOADING_PROGRESS_UNKNOWN
 import com.winlator.container.Container
 import com.winlator.core.TarCompressorUtils
 import com.winlator.xenvironment.ImageFs
@@ -125,8 +126,9 @@ class BionicDefaultProtonDependencyTest {
         every { container.wineVersion } returns "proton-9.0-arm64ec"
         mockkObject(SteamService.Companion)
 
-        val binDir = File(ImageFs.getSharedProtonDir(context), "proton-9.0-arm64ec/bin")
-        binDir.mkdirs()
+        File(ImageFs.getSharedProtonDir(context), "proton-9.0-arm64ec").deleteRecursively()
+        mockkStatic(TarCompressorUtils::class)
+        every { TarCompressorUtils.extract(any<TarCompressorUtils.Type>(), any<File>(), any<File>()) } returns true
 
         every { SteamService.isFileInstallable(context, "proton-9.0-arm64ec.txz") } returns false
 
@@ -164,6 +166,32 @@ class BionicDefaultProtonDependencyTest {
                 fileName = "proton-9.0-arm64ec.txz",
             )
         }
-        assertEquals(listOf(0.42f), progressValues)
+        assertEquals(0.42f, progressValues.last())
+        assertTrue(progressValues.contains(LOADING_PROGRESS_UNKNOWN))
+    }
+
+    @Test
+    fun install_skipsDownload_whenProtonAlreadyExtracted() = runBlocking {
+        every { container.wineVersion } returns "proton-9.0-arm64ec"
+        mockkObject(SteamService.Companion)
+        mockkStatic(TarCompressorUtils::class)
+        File(ImageFs.getSharedProtonDir(context), "proton-9.0-arm64ec/bin").mkdirs()
+
+        BionicDefaultProtonDependency.install(
+            context = context,
+            container = container,
+            callbacks = LaunchDependencyCallbacks({}, {}),
+            gameSource = GameSource.STEAM,
+            gameId = 10,
+        )
+
+        verify(exactly = 0) {
+            SteamService.downloadFile(
+                onDownloadProgress = any(),
+                parentScope = any(),
+                context = any(),
+                fileName = any(),
+            )
+        }
     }
 }
