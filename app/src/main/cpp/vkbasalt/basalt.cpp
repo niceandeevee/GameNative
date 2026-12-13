@@ -8,6 +8,7 @@
 #include <string>
 #include <memory>
 #include <cstring>
+#include <algorithm>
 
 #include "util.hpp"
 #include "keyboard_input.hpp"
@@ -16,6 +17,7 @@
 #include "logical_swapchain.hpp"
 
 #include "image_view.hpp"
+#include "image.hpp"
 #include "sampler.hpp"
 #include "framebuffer.hpp"
 #include "descriptor_set.hpp"
@@ -324,6 +326,13 @@ namespace vkBasalt
         {
             pLogicalDevice->vkd.DestroyImageView(device, pLogicalDevice->depthView, pAllocator);
         }
+        for (auto& it : pLogicalDevice->depthBackups)
+        {
+            pLogicalDevice->vkd.DestroyImageView(device, it.second.view, nullptr);
+            pLogicalDevice->vkd.DestroyImage(device, it.second.image, nullptr);
+            pLogicalDevice->vkd.FreeMemory(device, it.second.memory, nullptr);
+        }
+        pLogicalDevice->depthBackups.clear();
         if (pLogicalDevice->commandPool != VK_NULL_HANDLE)
         {
             Logger::debug("DestroyCommandPool");
@@ -576,7 +585,7 @@ namespace vkBasalt
 
     namespace
     {
-        void updateDepthSelection(LogicalDevice* pLogicalDevice, VkExtent2D extent);
+        bool updateDepthSelection(LogicalDevice* pLogicalDevice, VkExtent2D extent);
     }
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
@@ -609,12 +618,14 @@ namespace vkBasalt
         // effects may start with a transfer or compute; wait on the game's semaphores before anything
         std::vector<VkPipelineStageFlags> waitStages(pPresentInfo->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 
+        bool copyDepth = false;
         if (pPresentInfo->swapchainCount)
         {
             LogicalSwapchain* pFirst = swapchainMap[pPresentInfo->pSwapchains[0]].get();
             if (pFirst && !pFirst->commandBuffersEffect.empty())
             {
-                updateDepthSelection(pLogicalDevice, pFirst->imageExtent);
+                copyDepth = updateDepthSelection(pLogicalDevice, pFirst->imageExtent) && presentEffect
+                            && pLogicalDevice->depthPresentCopy != VK_NULL_HANDLE;
             }
         }
 
@@ -635,9 +646,12 @@ namespace vkBasalt
             submitInfo.waitSemaphoreCount = i == 0 ? pPresentInfo->waitSemaphoreCount : 0;
             submitInfo.pWaitSemaphores    = i == 0 ? pPresentInfo->pWaitSemaphores : nullptr;
             submitInfo.pWaitDstStageMask  = i == 0 ? waitStages.data() : nullptr;
-            submitInfo.commandBufferCount = 1;
-            submitInfo.pCommandBuffers =
-                presentEffect ? &(pLogicalSwapchain->commandBuffersEffect[index]) : &(pLogicalSwapchain->commandBuffersNoEffect[index]);
+            VkCommandBuffer commandBuffers[2] = {
+                pLogicalDevice->depthPresentCopy,
+                presentEffect ? pLogicalSwapchain->commandBuffersEffect[index] : pLogicalSwapchain->commandBuffersNoEffect[index]};
+            bool withCopy                 = copyDepth && i == 0;
+            submitInfo.commandBufferCount = withCopy ? 2 : 1;
+            submitInfo.pCommandBuffers    = withCopy ? commandBuffers : commandBuffers + 1;
             submitInfo.signalSemaphoreCount = 1;
             submitInfo.pSignalSemaphores    = &(pLogicalSwapchain->semaphores[index]);
 
@@ -698,8 +712,63 @@ namespace vkBasalt
     static thread_local std::shared_ptr<LogicalDevice::DepthStats> tlsDepthStats;
     static thread_local std::shared_ptr<LogicalDevice>             tlsDevice;
 
+    // The dynamic rendering pass this thread is recording, kept so a clear of the scene depth in the
+    // middle of it can be preceded by a copy: the pass is ended, the depth copied, and the pass
+    // begun again loading what it had drawn.
+    struct RecordingPass
+    {
+        bool                                   open       = false; // a splittable pass on the selected depth
+        bool                                   legacy     = false; // a VkRenderPass instance, not dynamic rendering
+        bool                                   khr        = false; // begun with vkCmdBeginRenderingKHR
+        VkImage                                depthImage = VK_NULL_HANDLE;
+        VkRenderingInfo                        info       = {};
+        std::vector<VkRenderingAttachmentInfo> colors;
+        VkRenderingAttachmentInfo              depth   = {};
+        VkRenderingAttachmentInfo              stencil = {};
+        // legacy pass: restarted as its load-everything twin on the same framebuffer
+        VkRenderPass                           twin        = VK_NULL_HANDLE;
+        VkFramebuffer                          framebuffer = VK_NULL_HANDLE;
+        VkRect2D                               renderArea  = {};
+        bool                                   imageless   = false;
+        std::vector<VkImageView>               views;
+        VkImageLayout                          depthFinal  = VK_IMAGE_LAYOUT_UNDEFINED; // depth layout after the pass ends
+    };
+    static thread_local RecordingPass tlsPass;
+
     namespace
     {
+        VkImageAspectFlags depthStencilAspects(VkFormat format)
+        {
+            return isStencilFormat(format) ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
+        }
+
+        // A clear of a candidate is about to happen (or has been accounted): close the current
+        // segment of draws.
+        void noteClear(LogicalDevice::DepthStats* st)
+        {
+            uint64_t seg = st->segVerts.exchange(0);
+            uint64_t max = st->maxSegThis.load();
+            while (seg > max && !st->maxSegThis.compare_exchange_weak(max, seg))
+            {
+            }
+            st->clears++;
+            st->drawsSinceClear = 0;
+        }
+
+        // Is the segment drawn since the last clear the scene? As ReShade picks the clear to copy
+        // before: the one ending the segment with the most geometry (last frame's best, with slack
+        // for the frame-to-frame variation).
+        // At present, a buffer nothing was counted drawing into (filled by clears or copies only) is
+        // taken as it stands, as before this copy existed.
+        bool sceneSegment(const LogicalDevice::DepthStats* st, bool atPresent = false)
+        {
+            uint64_t seg  = st->segVerts.load();
+            uint64_t best = std::max(st->maxSegLast.load(), st->maxSegThis.load());
+            if (atPresent && seg == 0 && best == 0)
+                return true;
+            return seg > 0 && seg * 2 >= best;
+        }
+
         // caller holds globalLock. Called at every pass begin; `clears` = the pass clears depth on load.
         void noteDepthUse(LogicalDevice* pLogicalDevice, VkImageView view, VkImageLayout layout, bool clears)
         {
@@ -713,10 +782,7 @@ namespace vkBasalt
             c->second.usesThisFrame++;
             c->second.layout = layout;
             if (clears)
-            {
-                c->second.stats->clears++;
-                c->second.stats->drawsSinceClear = 0;
-            }
+                noteClear(c->second.stats.get());
             tlsDepthStats = c->second.stats;
         }
 
@@ -728,6 +794,125 @@ namespace vkBasalt
                 return nullptr;
             auto c = pLogicalDevice->depthCandidates.find(v->second);
             return c == pLogicalDevice->depthCandidates.end() ? nullptr : &c->second;
+        }
+
+        // caller holds globalLock. The private copy of `image`, made on first use (cleared to far).
+        LogicalDevice::DepthBackup* backupFor(LogicalDevice* pLogicalDevice, VkImage image)
+        {
+            auto b = pLogicalDevice->depthBackups.find(image);
+            if (b != pLogicalDevice->depthBackups.end())
+                return &b->second;
+            auto c = pLogicalDevice->depthCandidates.find(image);
+            if (c == pLogicalDevice->depthCandidates.end())
+                return nullptr;
+            const VkFormat   format = c->second.format;
+            const VkExtent3D extent = c->second.extent;
+
+            LogicalDevice::DepthBackup backup;
+            backup.image = createImages(pLogicalDevice,
+                                        1,
+                                        extent,
+                                        format,
+                                        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                        backup.memory,
+                                        1)[0];
+            backup.view  = createImageViews(pLogicalDevice, format, {backup.image}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT)[0];
+
+            VkCommandBuffer          cmd   = allocateCommandBuffer(pLogicalDevice, 1)[0];
+            VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            begin.flags                    = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            pLogicalDevice->vkd.BeginCommandBuffer(cmd, &begin);
+            VkImageMemoryBarrier barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            barrier.srcAccessMask        = 0;
+            barrier.dstAccessMask        = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.oldLayout            = VK_IMAGE_LAYOUT_UNDEFINED;
+            barrier.newLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image                = backup.image;
+            barrier.subresourceRange     = {depthStencilAspects(format), 0, 1, 0, 1};
+            pLogicalDevice->vkd.CmdPipelineBarrier(
+                cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+            VkClearDepthStencilValue far   = {1.0f, 0};
+            VkImageSubresourceRange  range = {depthStencilAspects(format), 0, 1, 0, 1};
+            pLogicalDevice->vkd.CmdClearDepthStencilImage(cmd, backup.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far, 1, &range);
+            pLogicalDevice->vkd.EndCommandBuffer(cmd);
+            VkSubmitInfo submit       = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            submit.commandBufferCount = 1;
+            submit.pCommandBuffers    = &cmd;
+            pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submit, VK_NULL_HANDLE);
+            pLogicalDevice->vkd.QueueWaitIdle(pLogicalDevice->queue);
+            pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &cmd);
+
+            Logger::info("depth: keeping a copy of the scene depth (" + std::to_string(extent.width) + "x"
+                         + std::to_string(extent.height) + ") from before the game clears it");
+            return &(pLogicalDevice->depthBackups[image] = backup);
+        }
+
+        void destroyBackup(LogicalDevice* pLogicalDevice, LogicalDevice::DepthBackup& backup)
+        {
+            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, backup.view, nullptr);
+            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, backup.image, nullptr);
+            pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, backup.memory, nullptr);
+        }
+
+        // Record a copy of the depth of `image` (in `layout`, outside any render pass) into its
+        // backup, leaving `image` in `layout`. Everything else the game wrote before is made
+        // available too, so a render pass split around this stays ordered.
+        void recordBackupCopy(LogicalDevice* pLogicalDevice, VkCommandBuffer cmd, VkImage image, VkImageLayout layout)
+        {
+            auto c = pLogicalDevice->depthCandidates.find(image);
+            auto b = pLogicalDevice->depthBackups.find(image);
+            if (c == pLogicalDevice->depthCandidates.end() || b == pLogicalDevice->depthBackups.end())
+                return;
+            const VkImageAspectFlags aspects = depthStencilAspects(c->second.format);
+
+            VkMemoryBarrier memory = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            memory.srcAccessMask   = VK_ACCESS_MEMORY_WRITE_BIT;
+            memory.dstAccessMask   = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+
+            VkImageMemoryBarrier barriers[2] = {{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}, {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}};
+            barriers[0].srcAccessMask        = VK_ACCESS_MEMORY_WRITE_BIT;
+            barriers[0].dstAccessMask        = VK_ACCESS_TRANSFER_READ_BIT;
+            barriers[0].oldLayout            = layout;
+            barriers[0].newLayout            = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barriers[0].srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barriers[0].dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barriers[0].image                = image;
+            barriers[0].subresourceRange     = {aspects, 0, 1, 0, 1};
+            barriers[1]                      = barriers[0];
+            barriers[1].srcAccessMask        = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT; // effects, last copy
+            barriers[1].dstAccessMask        = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barriers[1].oldLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barriers[1].newLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barriers[1].image                = b->second.image;
+            pLogicalDevice->vkd.CmdPipelineBarrier(cmd,
+                                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                   0,
+                                                   1,
+                                                   &memory,
+                                                   0,
+                                                   nullptr,
+                                                   2,
+                                                   barriers);
+
+            VkImageCopy region    = {};
+            region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+            region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+            region.extent         = c->second.extent;
+            pLogicalDevice->vkd.CmdCopyImage(
+                cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b->second.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+            barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            barriers[0].dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            barriers[0].oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barriers[0].newLayout     = layout;
+            barriers[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barriers[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            pLogicalDevice->vkd.CmdPipelineBarrier(
+                cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
         }
 
         // caller holds globalLock
@@ -743,6 +928,18 @@ namespace vkBasalt
                                                        pLogicalSwapchain->commandBuffersEffect.size(),
                                                        pLogicalSwapchain->commandBuffersEffect.data());
                 pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
+                auto backup = pLogicalDevice->depthBackups.find(pLogicalDevice->depthImage);
+                if (backup != pLogicalDevice->depthBackups.end())
+                {
+                    writeCommandBuffers(pLogicalDevice,
+                                        pLogicalSwapchain->effects,
+                                        backup->second.image,
+                                        backup->second.view,
+                                        pLogicalDevice->depthFormat,
+                                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                        pLogicalSwapchain->commandBuffersEffect);
+                    continue;
+                }
                 writeCommandBuffers(pLogicalDevice,
                                     pLogicalSwapchain->effects,
                                     pLogicalDevice->depthImage,
@@ -764,6 +961,11 @@ namespace vkBasalt
             }
             pLogicalDevice->depthView   = VK_NULL_HANDLE;
             pLogicalDevice->depthImage  = VK_NULL_HANDLE;
+            if (pLogicalDevice->depthPresentCopy != VK_NULL_HANDLE)
+            {
+                pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &pLogicalDevice->depthPresentCopy);
+                pLogicalDevice->depthPresentCopy = VK_NULL_HANDLE;
+            }
             pLogicalDevice->depthFormat = VK_FORMAT_UNDEFINED;
             pLogicalDevice->depthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             auto c                      = pLogicalDevice->depthCandidates.find(image);
@@ -776,6 +978,16 @@ namespace vkBasalt
                     createImageViews(pLogicalDevice, c->second.format, {image}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT)[0];
                 Logger::info("depth: using " + std::to_string(c->second.extent.width) + "x" + std::to_string(c->second.extent.height)
                              + " format " + std::to_string(c->second.format) + " layout " + std::to_string(c->second.layout));
+                if (backupFor(pLogicalDevice, image))
+                {
+                    // the copy made at present when nothing cleared the scene depth after it was drawn
+                    pLogicalDevice->depthPresentCopy = allocateCommandBuffer(pLogicalDevice, 1)[0];
+                    VkCommandBufferBeginInfo begin   = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+                    begin.flags                      = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
+                    pLogicalDevice->vkd.BeginCommandBuffer(pLogicalDevice->depthPresentCopy, &begin);
+                    recordBackupCopy(pLogicalDevice, pLogicalDevice->depthPresentCopy, image, c->second.layout);
+                    pLogicalDevice->vkd.EndCommandBuffer(pLogicalDevice->depthPresentCopy);
+                }
             }
             else
             {
@@ -787,11 +999,19 @@ namespace vkBasalt
             rebuildEffectCommandBuffers(pLogicalDevice);
         }
 
-        // caller holds globalLock; once per present
-        void updateDepthSelection(LogicalDevice* pLogicalDevice, VkExtent2D extent)
+        // caller holds globalLock; once per present. Returns whether the scene depth is still in the
+        // selected image (nothing cleared it since), so it must be copied before the effects run.
+        bool updateDepthSelection(LogicalDevice* pLogicalDevice, VkExtent2D extent)
         {
             if (!depthCaptureEnabled() || extent.width == 0 || extent.height == 0)
-                return;
+                return false;
+
+            bool copyNow = false;
+            {
+                auto sel = pLogicalDevice->depthCandidates.find(pLogicalDevice->depthImage);
+                if (sel != pLogicalDevice->depthCandidates.end())
+                    copyNow = sceneSegment(sel->second.stats.get(), true);
+            }
 
             // Like ReShade's generic depth add-on: of the screen-shaped depth buffers drawn to this
             // frame, the scene's is the one with the most geometry drawn into it. Render pass counts
@@ -855,7 +1075,10 @@ namespace vkBasalt
                                  + std::to_string(c.usesThisFrame) + " draws " + std::to_string(c.stats->draws.load()) + " verts "
                                  + std::to_string(c.stats->verts.load()) + " clears " + std::to_string(c.stats->clears.load())
                                  + " draws after last clear " + std::to_string(c.stats->drawsSinceClear.load())
-                                 + " discards kept " + std::to_string(c.stats->storeFixed.load()) + " layout "
+                                 + " discards kept " + std::to_string(c.stats->storeFixed.load()) + " copies before clears "
+                                 + std::to_string(c.stats->backups.load()) + " clears not copied "
+                                 + std::to_string(c.stats->missedClears.load()) + " biggest segment "
+                                 + std::to_string(std::max(c.stats->maxSegThis.load(), c.stats->segVerts.load())) + " layout "
                                  + std::to_string(c.layout));
                 }
             }
@@ -869,10 +1092,15 @@ namespace vkBasalt
                 it.second.stats->draws  = 0;
                 it.second.stats->clears = 0;
                 it.second.stats->storeFixed = 0;
+                it.second.stats->backups    = 0;
+                it.second.stats->missedClears = 0;
+                // close the frame's last segment; the next frame's clears are measured against this
+                uint64_t seg = it.second.stats->segVerts.exchange(0);
+                it.second.stats->maxSegLast = std::max(it.second.stats->maxSegThis.exchange(0), seg);
             }
 
             if (best == VK_NULL_HANDLE)
-                return; // keep what we have: a frame without 3D (menus, loading) says nothing
+                return copyNow; // keep what we have: a frame without 3D (menus, loading) says nothing
 
             if (best != pLogicalDevice->depthImage)
             {
@@ -889,8 +1117,9 @@ namespace vkBasalt
                 if (pLogicalDevice->depthImage == VK_NULL_HANDLE || pLogicalDevice->pendingCount >= 30)
                 {
                     setDepthImage(pLogicalDevice, best);
+                    return false; // a fresh pick; the old image's state says nothing about it
                 }
-                return;
+                return copyNow;
             }
 
             pLogicalDevice->pendingDepth = VK_NULL_HANDLE;
@@ -900,12 +1129,14 @@ namespace vkBasalt
                 if (++pLogicalDevice->layoutPending >= 30)
                 {
                     setDepthImage(pLogicalDevice, best);
+                    return false;
                 }
             }
             else
             {
                 pLogicalDevice->layoutPending = 0;
             }
+            return copyNow;
         }
     } // namespace
 
@@ -932,7 +1163,7 @@ namespace vkBasalt
         if (pInfo && isDepthCandidate(pLogicalDevice, pInfo->pCreateInfo))
         {
             VkImageCreateInfo modified = *pInfo->pCreateInfo;
-            modified.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+            modified.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             VkDeviceImageMemoryRequirements info = *pInfo;
             info.pCreateInfo                     = &modified;
             next(device, &info, pMemoryRequirements);
@@ -973,7 +1204,7 @@ namespace vkBasalt
         }
 
         VkImageCreateInfo modifiedCreateInfo = *pCreateInfo;
-        modifiedCreateInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        modifiedCreateInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // read by the effects, copied before clears
         VkResult result = pLogicalDevice->vkd.CreateImage(device, &modifiedCreateInfo, pAllocator, pImage);
         if (result == VK_SUCCESS)
         {
@@ -1009,6 +1240,14 @@ namespace vkBasalt
             if (pLogicalDevice->depthImage == image)
             {
                 setDepthImage(pLogicalDevice, VK_NULL_HANDLE); // stop reading it before it goes away
+            }
+            auto backup = pLogicalDevice->depthBackups.find(image);
+            if (backup != pLogicalDevice->depthBackups.end())
+            {
+                // the game's command buffers that copy into it go with the image; ours were drained above
+                // when it was the selected one, and are never recorded against a backup otherwise
+                destroyBackup(pLogicalDevice, backup->second);
+                pLogicalDevice->depthBackups.erase(backup);
             }
         }
 
@@ -1081,6 +1320,24 @@ namespace vkBasalt
         VkRenderPassCreateInfo info = *pCreateInfo;
         info.pAttachments           = attachments.data();
         VkResult result             = pLogicalDevice->vkd.CreateRenderPass(device, &info, pAllocator, pRenderPass);
+        // the load-everything twin a clear of the scene depth inside this pass is split with
+        if (result == VK_SUCCESS && pCreateInfo->pNext == nullptr && pCreateInfo->subpassCount == 1
+            && pCreateInfo->pSubpasses[0].pDepthStencilAttachment
+            && pCreateInfo->pSubpasses[0].pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED)
+        {
+            std::vector<VkAttachmentDescription> loads = attachments;
+            for (auto& a : loads)
+            {
+                a.loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD;
+                a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+                a.initialLayout = a.finalLayout;
+            }
+            VkRenderPassCreateInfo twinInfo = info;
+            twinInfo.pAttachments           = loads.data();
+            VkRenderPass twin;
+            if (pLogicalDevice->vkd.CreateRenderPass(device, &twinInfo, nullptr, &twin) == VK_SUCCESS)
+                pLogicalDevice->renderPassLoadTwin[*pRenderPass] = twin;
+        }
         if (result == VK_SUCCESS)
         {
             for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
@@ -1091,6 +1348,7 @@ namespace vkBasalt
                     pLogicalDevice->renderPassDepth[*pRenderPass] = {ref->attachment, pCreateInfo->pAttachments[ref->attachment].finalLayout};
                     pLogicalDevice->renderPassDepthClear[*pRenderPass] =
                         pCreateInfo->pAttachments[ref->attachment].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
+                    pLogicalDevice->renderPassDepthInitial[*pRenderPass] = pCreateInfo->pAttachments[ref->attachment].initialLayout;
                     break;
                 }
             }
@@ -1115,6 +1373,28 @@ namespace vkBasalt
         VkRenderPassCreateInfo2 info = *pCreateInfo;
         info.pAttachments            = attachments.data();
         VkResult result              = next(device, &info, pAllocator, pRenderPass);
+        // the load-everything twin a clear of the scene depth inside this pass is split with
+        if (result == VK_SUCCESS && pCreateInfo->pNext == nullptr && pCreateInfo->subpassCount == 1
+            && pCreateInfo->pSubpasses[0].pNext == nullptr && pCreateInfo->pSubpasses[0].pDepthStencilAttachment
+            && pCreateInfo->pSubpasses[0].pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED)
+        {
+            std::vector<VkAttachmentDescription2> loads = attachments;
+            // a separate stencil layout (VkAttachmentDescriptionStencilLayout) would need the same
+            // change; such passes are left without a twin
+            bool plain = true;
+            for (auto& a : loads)
+            {
+                a.loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD;
+                a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+                a.initialLayout = a.finalLayout;
+                plain           = plain && a.pNext == nullptr;
+            }
+            VkRenderPassCreateInfo2 twinInfo = info;
+            twinInfo.pAttachments            = loads.data();
+            VkRenderPass twin;
+            if (plain && next(device, &twinInfo, nullptr, &twin) == VK_SUCCESS)
+                pLogicalDevice->renderPassLoadTwin[*pRenderPass] = twin;
+        }
         if (result == VK_SUCCESS)
         {
             for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++)
@@ -1125,6 +1405,7 @@ namespace vkBasalt
                     pLogicalDevice->renderPassDepth[*pRenderPass] = {ref->attachment, pCreateInfo->pAttachments[ref->attachment].finalLayout};
                     pLogicalDevice->renderPassDepthClear[*pRenderPass] =
                         pCreateInfo->pAttachments[ref->attachment].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
+                    pLogicalDevice->renderPassDepthInitial[*pRenderPass] = pCreateInfo->pAttachments[ref->attachment].initialLayout;
                     break;
                 }
             }
@@ -1158,12 +1439,23 @@ namespace vkBasalt
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
         pLogicalDevice->renderPassDepth.erase(renderPass);
         pLogicalDevice->renderPassDepthClear.erase(renderPass);
+        pLogicalDevice->renderPassDepthInitial.erase(renderPass);
+        auto twin = pLogicalDevice->renderPassLoadTwin.find(renderPass);
+        if (twin != pLogicalDevice->renderPassLoadTwin.end())
+        {
+            pLogicalDevice->vkd.DestroyRenderPass(device, twin->second, nullptr);
+            pLogicalDevice->renderPassLoadTwin.erase(twin);
+        }
         pLogicalDevice->vkd.DestroyRenderPass(device, renderPass, pAllocator);
     }
 
     // caller holds globalLock
-    static void noteRenderPassBegin(LogicalDevice* pLogicalDevice, const VkRenderPassBeginInfo* pBegin)
+    static void noteRenderPassBegin(LogicalDevice*               pLogicalDevice,
+                                    VkCommandBuffer              commandBuffer,
+                                    const VkRenderPassBeginInfo* pBegin,
+                                    VkSubpassContents            contents)
     {
+        tlsPass.open = false;
         tlsDepthStats.reset();
         tlsDevice = deviceMap[GetKey(pLogicalDevice->device)];
         if (!pBegin)
@@ -1174,13 +1466,19 @@ namespace vkBasalt
         uint32_t    index = rp->second.first;
         VkImageView view  = VK_NULL_HANDLE;
         // imageless framebuffers name their views at begin time
+        const VkRenderPassAttachmentBeginInfo* imageless   = nullptr;
+        bool                                   otherChains = false;
         for (auto* next = reinterpret_cast<const VkBaseInStructure*>(pBegin->pNext); next; next = next->pNext)
         {
             if (next->sType == VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO)
             {
-                auto* info = reinterpret_cast<const VkRenderPassAttachmentBeginInfo*>(next);
-                if (index < info->attachmentCount)
-                    view = info->pAttachments[index];
+                imageless = reinterpret_cast<const VkRenderPassAttachmentBeginInfo*>(next);
+                if (index < imageless->attachmentCount)
+                    view = imageless->pAttachments[index];
+            }
+            else
+            {
+                otherChains = true;
             }
         }
         if (view == VK_NULL_HANDLE)
@@ -1189,8 +1487,53 @@ namespace vkBasalt
             if (fb != pLogicalDevice->framebufferViews.end() && index < fb->second.size())
                 view = fb->second[index];
         }
-        if (view != VK_NULL_HANDLE)
-            noteDepthUse(pLogicalDevice, view, rp->second.second, pLogicalDevice->renderPassDepthClear[pBegin->renderPass]);
+        if (view == VK_NULL_HANDLE)
+            return;
+        bool clears = pLogicalDevice->renderPassDepthClear[pBegin->renderPass];
+        auto v      = pLogicalDevice->depthViewToImage.find(view);
+        if (clears && v != pLogicalDevice->depthViewToImage.end() && v->second == pLogicalDevice->depthImage)
+        {
+            auto& cand    = pLogicalDevice->depthCandidates[v->second];
+            auto& st      = *cand.stats;
+            auto  initial = pLogicalDevice->renderPassDepthInitial.find(pBegin->renderPass);
+            if (sceneSegment(&st))
+            {
+                // the layout the image is in now: the pass's initial layout, or when that is UNDEFINED
+                // (contents discarded on entry) the layout the previous pass on it left it in
+                VkImageLayout now = initial != pLogicalDevice->renderPassDepthInitial.end() ? initial->second : VK_IMAGE_LAYOUT_UNDEFINED;
+                if (now == VK_IMAGE_LAYOUT_UNDEFINED)
+                    now = cand.layout;
+                if (now != VK_IMAGE_LAYOUT_UNDEFINED && pLogicalDevice->depthBackups.count(v->second))
+                {
+                    recordBackupCopy(pLogicalDevice, commandBuffer, v->second, now);
+                    st.backups++;
+                }
+                else
+                {
+                    st.missedClears++;
+                }
+            }
+        }
+        noteDepthUse(pLogicalDevice, view, rp->second.second, clears);
+
+        // Remember the pass so a clear inside it can be split around a copy (single-subpass passes
+        // with a twin, recorded inline, without extension structs we can't replay).
+        auto twin = pLogicalDevice->renderPassLoadTwin.find(pBegin->renderPass);
+        if (v != pLogicalDevice->depthViewToImage.end() && v->second == pLogicalDevice->depthImage
+            && pLogicalDevice->depthBackups.count(v->second) && twin != pLogicalDevice->renderPassLoadTwin.end()
+            && contents == VK_SUBPASS_CONTENTS_INLINE && !otherChains)
+        {
+            tlsPass.open        = true;
+            tlsPass.legacy      = true;
+            tlsPass.depthImage  = v->second;
+            tlsPass.twin        = twin->second;
+            tlsPass.framebuffer = pBegin->framebuffer;
+            tlsPass.renderArea  = pBegin->renderArea;
+            tlsPass.imageless   = imageless != nullptr;
+            if (imageless)
+                tlsPass.views.assign(imageless->pAttachments, imageless->pAttachments + imageless->attachmentCount);
+            tlsPass.depthFinal = rp->second.second;
+        }
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRenderPass(VkCommandBuffer              commandBuffer,
@@ -1199,7 +1542,7 @@ namespace vkBasalt
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
-        noteRenderPassBegin(pLogicalDevice, pRenderPassBegin);
+        noteRenderPassBegin(pLogicalDevice, commandBuffer, pRenderPassBegin, contents);
         pLogicalDevice->vkd.CmdBeginRenderPass(commandBuffer, pRenderPassBegin, contents);
     }
 
@@ -1209,7 +1552,7 @@ namespace vkBasalt
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
-        noteRenderPassBegin(pLogicalDevice, pRenderPassBegin);
+        noteRenderPassBegin(pLogicalDevice, commandBuffer, pRenderPassBegin, pSubpassBeginInfo ? pSubpassBeginInfo->contents : VK_SUBPASS_CONTENTS_INLINE);
         pLogicalDevice->vkd.CmdBeginRenderPass2(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
     }
 
@@ -1219,7 +1562,7 @@ namespace vkBasalt
     {
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
-        noteRenderPassBegin(pLogicalDevice, pRenderPassBegin);
+        noteRenderPassBegin(pLogicalDevice, commandBuffer, pRenderPassBegin, pSubpassBeginInfo ? pSubpassBeginInfo->contents : VK_SUBPASS_CONTENTS_INLINE);
         pLogicalDevice->vkd.CmdBeginRenderPass2KHR(commandBuffer, pRenderPassBegin, pSubpassBeginInfo);
     }
 
@@ -1227,25 +1570,112 @@ namespace vkBasalt
     // Returns the info to pass down: a copy that keeps (stores) a candidate's depth the game would
     // discard, since a tiled GPU never writes discarded depth back to memory; else the game's own.
     static const VkRenderingInfo* noteRenderingBegin(LogicalDevice*                pLogicalDevice,
+                                                     VkCommandBuffer               commandBuffer,
+                                                     bool                          khr,
                                                      const VkRenderingInfo*        pRenderingInfo,
                                                      VkRenderingInfo&              info,
                                                      VkRenderingAttachmentInfo&    depth)
     {
+        tlsPass.open = false;
         tlsDepthStats.reset();
         tlsDevice = deviceMap[GetKey(pLogicalDevice->device)];
         if (!pRenderingInfo || !pRenderingInfo->pDepthAttachment || pRenderingInfo->pDepthAttachment->imageView == VK_NULL_HANDLE)
             return pRenderingInfo;
-        const VkRenderingAttachmentInfo* d = pRenderingInfo->pDepthAttachment;
-        noteDepthUse(pLogicalDevice, d->imageView, d->imageLayout, d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
-        if (d->storeOp != VK_ATTACHMENT_STORE_OP_DONT_CARE || !candidateForView(pLogicalDevice, d->imageView))
-            return pRenderingInfo;
-        if (tlsDepthStats)
-            tlsDepthStats->storeFixed++;
-        depth                  = *d;
-        depth.storeOp          = VK_ATTACHMENT_STORE_OP_STORE;
-        info                   = *pRenderingInfo;
-        info.pDepthAttachment  = &depth;
-        return &info;
+        const VkRenderingAttachmentInfo* d      = pRenderingInfo->pDepthAttachment;
+        const bool                       clears = d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
+        auto                             v      = pLogicalDevice->depthViewToImage.find(d->imageView);
+        const bool selected = v != pLogicalDevice->depthViewToImage.end() && v->second == pLogicalDevice->depthImage
+                              && pLogicalDevice->depthBackups.count(v->second);
+
+        // The pass is about to clear the scene depth: copy it first (it is in the pass's layout now).
+        if (clears && selected)
+        {
+            auto& st = *pLogicalDevice->depthCandidates[v->second].stats;
+            if (sceneSegment(&st))
+            {
+                recordBackupCopy(pLogicalDevice, commandBuffer, v->second, d->imageLayout);
+                st.backups++;
+            }
+        }
+        noteDepthUse(pLogicalDevice, d->imageView, d->imageLayout, clears);
+
+        const VkRenderingInfo* result = pRenderingInfo;
+        if (d->storeOp == VK_ATTACHMENT_STORE_OP_DONT_CARE && candidateForView(pLogicalDevice, d->imageView))
+        {
+            if (tlsDepthStats)
+                tlsDepthStats->storeFixed++;
+            depth                 = *d;
+            depth.storeOp         = VK_ATTACHMENT_STORE_OP_STORE;
+            info                  = *pRenderingInfo;
+            info.pDepthAttachment = &depth;
+            if (pRenderingInfo->pStencilAttachment == d)
+                info.pStencilAttachment = &depth;
+            result = &info;
+        }
+
+        // Remember the pass so a clear inside it can be split around a copy. Only plain passes: no
+        // extension structs, suspend/resume, secondary contents or resolves we would replay early.
+        if (selected && result->pNext == nullptr && result->flags == 0)
+        {
+            bool resolves = result->pDepthAttachment->resolveMode != VK_RESOLVE_MODE_NONE
+                            || (result->pStencilAttachment && result->pStencilAttachment->resolveMode != VK_RESOLVE_MODE_NONE);
+            for (uint32_t i = 0; i < result->colorAttachmentCount; i++)
+                resolves = resolves || result->pColorAttachments[i].resolveMode != VK_RESOLVE_MODE_NONE;
+            if (!resolves)
+            {
+                tlsPass.open       = true;
+                tlsPass.legacy     = false;
+                tlsPass.khr        = khr;
+                tlsPass.depthImage = v->second;
+                tlsPass.info       = *result;
+                tlsPass.colors.assign(result->pColorAttachments, result->pColorAttachments + result->colorAttachmentCount);
+                tlsPass.depth = *result->pDepthAttachment;
+                if (result->pStencilAttachment)
+                    tlsPass.stencil = *result->pStencilAttachment;
+            }
+        }
+        return result;
+    }
+
+    // caller holds globalLock. Inside the remembered pass, before a clear of the scene depth: end the
+    // pass, copy the depth, begin it again loading everything drawn so far.
+    static bool splitPassForCopy(LogicalDevice* pLogicalDevice, VkCommandBuffer commandBuffer)
+    {
+        if (!tlsPass.open || tlsPass.depthImage != pLogicalDevice->depthImage || !pLogicalDevice->depthBackups.count(tlsPass.depthImage))
+            return false;
+        if (tlsPass.legacy)
+        {
+            pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
+            recordBackupCopy(pLogicalDevice, commandBuffer, tlsPass.depthImage, tlsPass.depthFinal);
+            VkRenderPassAttachmentBeginInfo attachments = {VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO};
+            attachments.attachmentCount                 = (uint32_t) tlsPass.views.size();
+            attachments.pAttachments                    = tlsPass.views.data();
+            VkRenderPassBeginInfo begin                 = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            begin.pNext                                 = tlsPass.imageless ? &attachments : nullptr;
+            begin.renderPass                            = tlsPass.twin;
+            begin.framebuffer                           = tlsPass.framebuffer;
+            begin.renderArea                            = tlsPass.renderArea;
+            pLogicalDevice->vkd.CmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
+            return true;
+        }
+        auto end = tlsPass.khr ? pLogicalDevice->vkd.CmdEndRenderingKHR : pLogicalDevice->vkd.CmdEndRendering;
+        auto beg = tlsPass.khr ? pLogicalDevice->vkd.CmdBeginRenderingKHR : pLogicalDevice->vkd.CmdBeginRendering;
+        if (!end || !beg)
+            return false;
+        end(commandBuffer);
+        recordBackupCopy(pLogicalDevice, commandBuffer, tlsPass.depthImage, tlsPass.depth.imageLayout);
+
+        const bool sharedDepthStencil = tlsPass.info.pStencilAttachment && tlsPass.info.pStencilAttachment == tlsPass.info.pDepthAttachment;
+        for (auto& c : tlsPass.colors)
+            c.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        tlsPass.depth.loadOp   = VK_ATTACHMENT_LOAD_OP_LOAD;
+        tlsPass.stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        tlsPass.info.pColorAttachments  = tlsPass.colors.data();
+        tlsPass.info.pDepthAttachment   = &tlsPass.depth;
+        if (tlsPass.info.pStencilAttachment)
+            tlsPass.info.pStencilAttachment = sharedDepthStencil ? &tlsPass.depth : &tlsPass.stencil;
+        beg(commandBuffer, &tlsPass.info);
+        return true;
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRendering(VkCommandBuffer commandBuffer, const VkRenderingInfo* pRenderingInfo)
@@ -1254,7 +1684,7 @@ namespace vkBasalt
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
         VkRenderingInfo           info;
         VkRenderingAttachmentInfo depth;
-        pLogicalDevice->vkd.CmdBeginRendering(commandBuffer, noteRenderingBegin(pLogicalDevice, pRenderingInfo, info, depth));
+        pLogicalDevice->vkd.CmdBeginRendering(commandBuffer, noteRenderingBegin(pLogicalDevice, commandBuffer, false, pRenderingInfo, info, depth));
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginRenderingKHR(VkCommandBuffer commandBuffer, const VkRenderingInfo* pRenderingInfo)
@@ -1263,7 +1693,7 @@ namespace vkBasalt
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
         VkRenderingInfo           info;
         VkRenderingAttachmentInfo depth;
-        pLogicalDevice->vkd.CmdBeginRenderingKHR(commandBuffer, noteRenderingBegin(pLogicalDevice, pRenderingInfo, info, depth));
+        pLogicalDevice->vkd.CmdBeginRenderingKHR(commandBuffer, noteRenderingBegin(pLogicalDevice, commandBuffer, true, pRenderingInfo, info, depth));
     }
 
     // Draw and clear hooks (depth capture only): count what is drawn into the bound depth candidate.
@@ -1283,6 +1713,7 @@ namespace vkBasalt
             st->draws++;
             st->drawsSinceClear++;
             st->verts += verts;
+            st->segVerts += verts ? verts : 1; // an indirect draw's count is in GPU memory; it still counts
         }
     }
 
@@ -1324,19 +1755,30 @@ namespace vkBasalt
                                                             uint32_t                 rectCount,
                                                             const VkClearRect*       pRects)
     {
+        LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
         if (auto* st = tlsDepthStats.get())
         {
+            bool depthCleared = false;
             for (uint32_t i = 0; i < attachmentCount; i++)
+                depthCleared = depthCleared || (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT);
+            if (depthCleared)
             {
-                if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+                if (sceneSegment(st))
                 {
-                    st->clears++;
-                    st->drawsSinceClear = 0;
-                    break;
+                    scoped_lock l(globalLock);
+                    auto        sel = pLogicalDevice->depthCandidates.find(pLogicalDevice->depthImage);
+                    if (sel != pLogicalDevice->depthCandidates.end() && sel->second.stats.get() == st)
+                    {
+                        if (splitPassForCopy(pLogicalDevice, commandBuffer))
+                            st->backups++;
+                        else
+                            st->missedClears++;
+                    }
                 }
+                noteClear(st);
             }
         }
-        deviceFor(commandBuffer)->vkd.CmdClearAttachments(commandBuffer, attachmentCount, pAttachments, rectCount, pRects);
+        pLogicalDevice->vkd.CmdClearAttachments(commandBuffer, attachmentCount, pAttachments, rectCount, pRects);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdClearDepthStencilImage(VkCommandBuffer                 commandBuffer,
@@ -1353,8 +1795,12 @@ namespace vkBasalt
             auto c         = pLogicalDevice->depthCandidates.find(image);
             if (c != pLogicalDevice->depthCandidates.end())
             {
-                c->second.stats->clears++;
-                c->second.stats->drawsSinceClear = 0;
+                if (image == pLogicalDevice->depthImage && sceneSegment(c->second.stats.get()) && pLogicalDevice->depthBackups.count(image))
+                {
+                    recordBackupCopy(pLogicalDevice, commandBuffer, image, imageLayout);
+                    c->second.stats->backups++;
+                }
+                noteClear(c->second.stats.get());
             }
         }
         pLogicalDevice->vkd.CmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount, pRanges);

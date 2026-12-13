@@ -13,6 +13,15 @@ Changes from upstream:
   sees the added sampled usage too. Depth attachments the game discards (store op DONT_CARE) are
   stored instead, because a tiled GPU never writes discarded depth back to memory. Six "depth report"
   log lines (first present, then every 300) list each candidate's passes, draws, vertices and clears.
+- Copy before clear (ReShade's generic depth "preserve depth buffers"): games often clear depth after
+  the scene (for the HUD or the view model), leaving a cleared buffer at present. The effects read a
+  private copy instead, refreshed right before a clear that ends the segment with the most geometry
+  (vertices drawn since the previous clear, against last frame's biggest), or at present when the
+  scene is still there. Clears on a pass's load op are copied before the pass begins; clears inside a
+  pass (vkCmdClearAttachments) end the pass, copy, and begin it again loading everything (dynamic
+  rendering: the same info with load ops; render passes: a load-everything twin created alongside each
+  single-subpass pass); vkCmdClearDepthStencilImage is copied before. Depth candidates get transfer-src
+  usage for this. Tested with a scene/clear/HUD app in every combination on lavapipe with sync validation.
 - Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.

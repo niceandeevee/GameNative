@@ -63,7 +63,8 @@ namespace vkBasalt
             memoryBarrier.image               = depthImage;
             memoryBarrier.oldLayout           = depthLayout;
             memoryBarrier.newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            memoryBarrier.srcAccessMask       = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            // (or, for the private copy kept by depth capture, the transfer that filled it)
+            memoryBarrier.srcAccessMask       = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
             memoryBarrier.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
             memoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             memoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -98,7 +99,8 @@ namespace vkBasalt
             memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             memoryBarrier.newLayout     = depthLayout;
             memoryBarrier.srcAccessMask = 0;
-            memoryBarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            memoryBarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                                          | VK_ACCESS_TRANSFER_WRITE_BIT;
             if (depthImageView)
             {
                 pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffers[i],
