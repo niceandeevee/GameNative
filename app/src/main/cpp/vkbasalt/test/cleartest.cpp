@@ -9,6 +9,9 @@
 //       img  = vkCmdClearDepthStencilImage between two passes
 //       none = no clear after the scene (copy at present)
 #define VK_USE_PLATFORM_XLIB_KHR
+#include <thread>
+#include <unistd.h>
+#include <functional>
 #include <vulkan/vulkan.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -76,7 +79,9 @@ int main(int argc, char** argv) {
     float prio = 1;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}; qci.queueCount = 1; qci.pQueuePriorities = &prio;
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES}; f13.dynamicRendering = VK_TRUE;
+    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES}; f12.timelineSemaphore = VK_TRUE; f13.pNext = &f12;
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; f2.pNext = &f13;
+    const bool lazy = getenv("GN_LAZY"), mt = getenv("GN_MT"), query = getenv("GN_QUERY");
     const char* dext[] = {"VK_KHR_swapchain"};
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dext;
@@ -205,10 +210,17 @@ int main(int argc, char** argv) {
     };
     const VkRect2D left{{0, 0}, {W / 2, H}}, right{{(int32_t) W / 2, 0}, {W / 2, H}}, hud{{4, 4}, {16, 8}};
 
+    VkSemaphoreTypeCreateInfo stci{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO}; stci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    VkSemaphoreCreateInfo tsci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; tsci.pNext = &stci;
+    VkSemaphore timeline; CK(vkCreateSemaphore(dev, &tsci, nullptr, &timeline));
+    VkQueryPoolCreateInfo qpci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO}; qpci.queryType = VK_QUERY_TYPE_OCCLUSION; qpci.queryCount = 1;
+    VkQueryPool qpool; CK(vkCreateQueryPool(dev, &qpci, nullptr, &qpool));
     for (int f = 0; f < frames; f++) {
         uint32_t idx; CK(vkAcquireNextImageKHR(dev, sc, UINT64_MAX, acq, VK_NULL_HANDLE, &idx));
+        std::function<void()> record = [&]() {
         vkResetCommandBuffer(cmd, 0);
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; vkBeginCommandBuffer(cmd, &bi);
+        if (query) vkCmdResetQueryPool(cmd, qpool, 0, 1);
         // shadow-map decoy: lots of passes, a few draws, wrong shape
         if (!rp) {
             barrier(shadow.img, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
@@ -235,6 +247,7 @@ int main(int argc, char** argv) {
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO}; ri.renderArea = {{0, 0}, {W, H}}; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &cat; ri.pDepthAttachment = &dat;
         if (stencil) ri.pStencilAttachment = &dat;
         if (!rp) pBeginRendering(cmd, &ri);
+        if (query) vkCmdBeginQuery(cmd, qpool, 0, 0); // inside the pass, as DXVK does
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         drawAt(0.25f, left, 500);   // the scene: lots of geometry
         drawAt(0.75f, right, 500);
@@ -244,6 +257,7 @@ int main(int argc, char** argv) {
             VkClearRect all{{{0, 0}, {W, H}}, 0, 1};
             vkCmdClearAttachments(cmd, 1, &ca, 1, &all);
             drawAt(0.5f, hud, 1);
+            if (query) vkCmdEndQuery(cmd, qpool, 0);
             if (rp2) { VkSubpassEndInfo sei{VK_STRUCTURE_TYPE_SUBPASS_END_INFO}; vkCmdEndRenderPass2(cmd, &sei); }
             else vkCmdEndRenderPass(cmd);
         } else if (mode == "mid") {
@@ -251,16 +265,20 @@ int main(int argc, char** argv) {
             VkClearRect all{{{0, 0}, {W, H}}, 0, 1};
             vkCmdClearAttachments(cmd, 1, &ca, 1, &all);
             drawAt(0.5f, hud, 1);
+            if (query) vkCmdEndQuery(cmd, qpool, 0);
             pEndRendering(cmd);
         } else if (mode == "none") {
+            if (query) vkCmdEndQuery(cmd, qpool, 0);
             pEndRendering(cmd);
         } else if (mode == "rp" || mode == "rpundef") {
+            if (query) vkCmdEndQuery(cmd, qpool, 0);
             vkCmdEndRenderPass(cmd);
             VkRenderPassBeginInfo rbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO}; rbi.renderPass = hudRP; rbi.framebuffer = fbs[idx]; rbi.renderArea = {{0, 0}, {W, H}}; rbi.clearValueCount = 2; rbi.pClearValues = cvs;
             vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
             drawAt(0.5f, hud, 1);
             vkCmdEndRenderPass(cmd);
         } else {
+            if (query) vkCmdEndQuery(cmd, qpool, 0);
             pEndRendering(cmd);
             if (mode == "img") {
                 barrier(depth.img, daspect, dlayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -279,12 +297,23 @@ int main(int argc, char** argv) {
         }
         if (!rp) barrier(scImgs[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         vkEndCommandBuffer(cmd);
-        VkPipelineStageFlags ws = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO}; si.waitSemaphoreCount = 1; si.pWaitSemaphores = &acq; si.pWaitDstStageMask = &ws;
+        };
+        if (mt) { std::thread t(record); t.join(); } else record();
+        VkPipelineStageFlags ws2[2] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT};
+        VkSemaphore waits[2] = {acq, timeline};
+        uint64_t waitValues[2] = {0, (uint64_t) f + 1};
+        VkTimelineSemaphoreSubmitInfo tssi{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO}; tssi.waitSemaphoreValueCount = 2; tssi.pWaitSemaphoreValues = waitValues;
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO}; si.waitSemaphoreCount = lazy ? 2 : 1; si.pWaitSemaphores = waits; si.pWaitDstStageMask = ws2;
+        if (lazy) si.pNext = &tssi;
         si.commandBufferCount = 1; si.pCommandBuffers = &cmd; si.signalSemaphoreCount = 1; si.pSignalSemaphores = &done;
         CK(vkQueueSubmit(q, 1, &si, fence));
         VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR}; pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &done; pi.swapchainCount = 1; pi.pSwapchains = &sc; pi.pImageIndices = &idx;
+        std::thread compositor;
+        if (lazy) compositor = std::thread([&, f]() {
+            usleep(f == 0 ? 3000000 : 50000); // the first present is where the layer first picks depth
+            VkSemaphoreSignalInfo ssi{VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO}; ssi.semaphore = timeline; ssi.value = f + 1; vkSignalSemaphore(dev, &ssi); });
         CK(vkQueuePresentKHR(q, &pi));
+        if (lazy) compositor.join();
         vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); vkResetFences(dev, 1, &fence);
         vkQueueWaitIdle(q);
     }

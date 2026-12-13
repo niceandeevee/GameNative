@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <utility>
 #include <atomic>
+#include <mutex>
 #include <memory>
 #include <fstream>
 #include <string>
@@ -43,18 +44,30 @@ namespace vkBasalt
             std::atomic<uint64_t> maxSegLast{0};      // the same for the previous frame
             std::atomic<uint32_t> backups{0};         // copies made before a clear, this frame
             std::atomic<uint32_t> missedClears{0};    // clears we could not copy before, this frame
+            std::atomic<uint64_t> copiedAt{0};        // segVerts when the segment was last copied (0: not yet)
         };
-        // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed right
-        // before the game clears it after drawing the scene (or at present when nothing did), which
-        // is what the effects read. Kept in TRANSFER_DST_OPTIMAL between uses.
+        // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed after the
+        // passes that draw the scene (and before a clear inside such a pass), which is what the
+        // effects read. Kept in TRANSFER_DST_OPTIMAL between uses.
         struct DepthBackup
         {
             VkImage        image  = VK_NULL_HANDLE;
             VkDeviceMemory memory = VK_NULL_HANDLE;
             VkImageView    view   = VK_NULL_HANDLE;
+            VkCommandBuffer init  = VK_NULL_HANDLE; // its first transition, submitted with the next present
         };
         std::unordered_map<VkImage, DepthBackup> depthBackups; // by the game image they copy
-        VkCommandBuffer depthPresentCopy = VK_NULL_HANDLE;   // copies the selected image at present
+        std::vector<VkCommandBuffer> pendingInits;          // backup inits for the next present's submit
+        // Fences on our own present-time submits. Our command buffers and descriptor sets are only
+        // rewritten once the last of these has signaled; the queue itself is never waited on, since
+        // the game's newest work can be waiting on an image the compositor gives back only after
+        // the present we would be blocking.
+        VkFence  presentFences[4]    = {};
+        bool     presentFenceUsed[4] = {};
+        uint32_t presentFenceNext    = 0;
+        int      lastPresentFence    = -1;
+        bool     unfencedSubmit      = false; // a present submit went out without a fence (none could be made)
+        std::mutex queueLock; // our submit + the driver's present, which runs without globalLock
         struct DepthCandidate
         {
             VkFormat      format        = VK_FORMAT_UNDEFINED;
@@ -77,13 +90,14 @@ namespace vkBasalt
         uint32_t depthLogPresents = 299; // presents since the last candidate report (the first present reports)
         uint32_t depthLogs        = 0; // candidate reports written so far
 
-        VkImage       depthImage    = VK_NULL_HANDLE; // the one the effects read now
-        VkImageView   depthView     = VK_NULL_HANDLE; // our view of it
-        VkFormat      depthFormat   = VK_FORMAT_UNDEFINED;
-        VkImageLayout depthLayout   = VK_IMAGE_LAYOUT_UNDEFINED;
-        VkImage       pendingDepth  = VK_NULL_HANDLE; // a better candidate, switched to once it stays best
-        uint32_t      pendingCount  = 0;
-        uint32_t      layoutPending = 0;
+        VkImage       depthImage     = VK_NULL_HANDLE; // the game's scene depth, copied into its backup
+        VkImage       depthReadImage = VK_NULL_HANDLE; // what the effects read: that backup
+        VkImageView   depthView      = VK_NULL_HANDLE; // the backup's view (owned by the backup)
+        VkFormat      depthFormat    = VK_FORMAT_UNDEFINED;
+        VkImageLayout depthLayout    = VK_IMAGE_LAYOUT_UNDEFINED; // the backup's layout between uses
+        VkImage       pendingDepth   = VK_NULL_HANDLE; // a better candidate, switched to once it stays best
+        uint32_t      pendingCount   = 0;
+        bool          switchDeferredLogged = false;
     };
 } // namespace vkBasalt
 

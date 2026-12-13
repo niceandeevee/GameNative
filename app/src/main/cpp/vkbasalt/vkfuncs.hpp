@@ -35,7 +35,23 @@
     FORVKFUNC(CmdDrawIndexed) \
     FORVKFUNC(CmdDrawIndexedIndirect) \
     FORVKFUNC(CmdDrawIndirect) \
+    FORVKFUNC(CmdDrawIndirectCount) \
+    FORVKFUNC(CmdDrawIndexedIndirectCount) \
     FORVKFUNC(CmdEndRenderPass) \
+    FORVKFUNC(CmdEndRenderPass2) \
+    FORVKFUNC(CmdEndRenderPass2KHR) \
+    FORVKFUNC(CmdBeginQuery) \
+    FORVKFUNC(CmdEndQuery) \
+    FORVKFUNC(CmdBeginQueryIndexedEXT) \
+    FORVKFUNC(CmdEndQueryIndexedEXT) \
+    FORVKFUNC(CmdBeginTransformFeedbackEXT) \
+    FORVKFUNC(CmdEndTransformFeedbackEXT) \
+    FORVKFUNC(CmdBeginConditionalRenderingEXT) \
+    FORVKFUNC(CmdEndConditionalRenderingEXT) \
+    FORVKFUNC(CreateFence) \
+    FORVKFUNC(DestroyFence) \
+    FORVKFUNC(WaitForFences) \
+    FORVKFUNC(ResetFences) \
     FORVKFUNC(CmdEndRendering) \
     FORVKFUNC(CmdEndRenderingKHR) \
     FORVKFUNC(CmdPipelineBarrier) \
