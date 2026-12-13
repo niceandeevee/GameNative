@@ -2,6 +2,7 @@ package app.gamenative.utils
 
 import android.content.Context
 import app.gamenative.ui.REAL_STEAM_CLIENT_ARCHIVE
+import app.gamenative.ui.STEAM_EMULATOR_ARCHIVE
 import java.io.File
 import timber.log.Timber
 
@@ -35,9 +36,15 @@ object ObsoleteFilesCleanup {
     )
 
     /** True when [name] in the files directory belongs to a removed feature. */
-    internal fun isObsoleteFile(name: String, currentSteamhost: String = REAL_STEAM_CLIENT_ARCHIVE): Boolean {
+    internal fun isObsoleteFile(
+        name: String,
+        currentSteamhost: String = REAL_STEAM_CLIENT_ARCHIVE,
+        currentEmulator: String = STEAM_EMULATOR_ARCHIVE,
+    ): Boolean {
         if (name in obsoleteFileNames) return true
         if (obsoleteFilePrefixes.any { name.startsWith(it) && name.endsWith(".tzst") }) return true
+        // Superseded Steam emulator archives (the name carries a date); the current one is kept.
+        if (name.startsWith("experimental-drm-") && name.endsWith(".tzst") && name != currentEmulator) return true
         // Superseded headless-Steam client archives; the current one is kept.
         return name.startsWith("steamhost-") && name.endsWith(".tzst") && name != currentSteamhost
     }
@@ -75,6 +82,10 @@ object ObsoleteFilesCleanup {
             }
 
             filesDir.listFiles()?.forEach { if (it.isFile && isObsoleteFile(it.name)) remove(it) }
+
+            // Cached x86_64 container pattern (x86_64 Proton needed Box64).
+            val x86Pattern = File(filesDir, "assets/container_files/proton-9.0-x86_64_container_pattern.tzst")
+            if (x86Pattern.isFile) remove(x86Pattern)
 
             // Box64 / WoWBox64 content packages (their type no longer exists, so nothing lists them).
             File(filesDir, "contents").listFiles()?.forEach {

@@ -124,6 +124,64 @@ class ContainerStorageManagerUiState internal constructor(
     var movingEntryName by mutableStateOf<String?>(null)
         private set
 
+    /** Everything in the app's own storage, measured on disk (null until measured). */
+    var appFiles by mutableStateOf<app.gamenative.utils.AppFilesInventory.Report?>(null)
+        private set
+
+    var isMeasuringAppFiles by mutableStateOf(false)
+        private set
+
+    var confirmAppFilesCleanup by mutableStateOf(false)
+        private set
+
+    var isCleaningAppFiles by mutableStateOf(false)
+        private set
+
+    private fun measureAppFiles() {
+        if (isMeasuringAppFiles) return
+        scope.launch {
+            isMeasuringAppFiles = true
+            try {
+                appFiles = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.measure(appContext) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to measure app files")
+            } finally {
+                isMeasuringAppFiles = false
+            }
+        }
+    }
+
+    fun requestAppFilesCleanup() {
+        if (!isCleaningAppFiles && (appFiles?.cleanableBytes ?: 0L) > 0L) confirmAppFilesCleanup = true
+    }
+
+    fun dismissAppFilesCleanup() {
+        confirmAppFilesCleanup = false
+    }
+
+    fun confirmAppFilesCleanup() {
+        confirmAppFilesCleanup = false
+        scope.launch {
+            isCleaningAppFiles = true
+            try {
+                val freed = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.cleanUp(appContext) }
+                SnackbarManager.show(
+                    appContext.getString(R.string.app_files_cleaned, StorageUtils.formatBinarySize(freed)),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "App files cleanup failed")
+                SnackbarManager.show(e.message ?: appContext.getString(R.string.container_storage_unknown_error))
+            } finally {
+                isCleaningAppFiles = false
+                refresh()
+            }
+        }
+    }
+
     var moveProgress by mutableFloatStateOf(0f)
         private set
 
@@ -184,6 +242,7 @@ class ContainerStorageManagerUiState internal constructor(
 
             externalJob.join()
             isLoading = false
+            measureAppFiles()
         }
     }
 
@@ -404,6 +463,29 @@ fun ContainerStorageManagerTransientUi(
                 TextButton(onClick = state::dismissRemove) {
                     Text(stringResource(R.string.cancel))
                 }
+            },
+        )
+    }
+
+    if (state.confirmAppFilesCleanup) {
+        AlertDialog(
+            onDismissRequest = state::dismissAppFilesCleanup,
+            title = { Text(stringResource(R.string.app_files_cleanup_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.app_files_cleanup_message,
+                        StorageUtils.formatBinarySize(state.appFiles?.cleanableBytes ?: 0L),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = state::confirmAppFilesCleanup) {
+                    Text(stringResource(R.string.app_files_cleanup_button), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = state::dismissAppFilesCleanup) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -647,6 +729,9 @@ fun ContainerStorageManagerContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
+                    item(key = "app_files") {
+                        AppFilesCard(state)
+                    }
                     items(state.entries, key = { it.containerId }) { entry ->
                         StorageEntryCard(
                             entry = entry,
@@ -876,6 +961,83 @@ private fun StorageEntryCard(
             }
         }
     }
+}
+
+@Composable
+private fun AppFilesCard(state: ContainerStorageManagerUiState) {
+    val report = state.appFiles
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = if (report == null) {
+                    stringResource(R.string.app_files_measuring)
+                } else {
+                    stringResource(R.string.app_files_title, StorageUtils.formatBinarySize(report.totalBytes))
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (report == null) {
+                Text(
+                    text = stringResource(R.string.app_files_measuring_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            report.items.forEach { item ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(appFilesKindLabel(item.kind)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = StorageUtils.formatBinarySize(item.bytes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (report.cleanableBytes > 0L || state.isCleaningAppFiles) {
+                Spacer(modifier = Modifier.height(6.dp))
+                StorageActionButton(
+                    text = if (state.isCleaningAppFiles) {
+                        stringResource(R.string.app_files_cleaning)
+                    } else {
+                        stringResource(R.string.app_files_cleanup_action, StorageUtils.formatBinarySize(report.cleanableBytes))
+                    },
+                    icon = Icons.Default.Delete,
+                    onClick = state::requestAppFilesCleanup,
+                    enabled = !state.isCleaningAppFiles && !state.isMoving && !state.isLoading,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+    }
+}
+
+private fun appFilesKindLabel(kind: app.gamenative.utils.AppFilesInventory.Kind): Int = when (kind) {
+    app.gamenative.utils.AppFilesInventory.Kind.GAMES -> R.string.app_files_kind_games
+    app.gamenative.utils.AppFilesInventory.Kind.CONTAINERS -> R.string.app_files_kind_containers
+    app.gamenative.utils.AppFilesInventory.Kind.SYSTEM_IMAGE -> R.string.app_files_kind_system_image
+    app.gamenative.utils.AppFilesInventory.Kind.PROTON -> R.string.app_files_kind_proton
+    app.gamenative.utils.AppFilesInventory.Kind.COMPONENTS -> R.string.app_files_kind_components
+    app.gamenative.utils.AppFilesInventory.Kind.CONTENTS -> R.string.app_files_kind_contents
+    app.gamenative.utils.AppFilesInventory.Kind.ARCHIVES -> R.string.app_files_kind_archives
+    app.gamenative.utils.AppFilesInventory.Kind.DOWNLOAD_CACHE -> R.string.app_files_kind_download_cache
+    app.gamenative.utils.AppFilesInventory.Kind.ANTICHEAT -> R.string.app_files_kind_anticheat
+    app.gamenative.utils.AppFilesInventory.Kind.MODS -> R.string.app_files_kind_mods
+    app.gamenative.utils.AppFilesInventory.Kind.STEAM_STAGING -> R.string.app_files_kind_steam_staging
+    app.gamenative.utils.AppFilesInventory.Kind.OLD_STORES -> R.string.app_files_kind_old_stores
+    app.gamenative.utils.AppFilesInventory.Kind.APP_CACHE -> R.string.app_files_kind_app_cache
+    app.gamenative.utils.AppFilesInventory.Kind.LOGS -> R.string.app_files_kind_logs
+    app.gamenative.utils.AppFilesInventory.Kind.OTHER -> R.string.app_files_kind_other
 }
 
 @Composable

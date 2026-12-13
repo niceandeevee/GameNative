@@ -52,6 +52,11 @@ object BionicDefaultProtonDependency : LaunchDependency {
             else -> return@coroutineScope
         }
 
+        val outFile = File(ImageFs.getSharedProtonDir(context), protonVersion)
+        val binDir = File(outFile, "bin")
+        val needsExtract = withContext(Dispatchers.IO) { !binDir.exists() || !binDir.isDirectory }
+        if (!needsExtract) return@coroutineScope // already extracted; the archive may have been cleaned up
+
         if (!withContext(Dispatchers.IO) { SteamService.isFileInstallable(context, archiveName) }) {
             callbacks.setLoadingMessage("Downloading $protonVersion")
             withContext(Dispatchers.IO) {
@@ -64,10 +69,7 @@ object BionicDefaultProtonDependency : LaunchDependency {
             }
         }
 
-        val outFile = File(ImageFs.getSharedProtonDir(context), protonVersion)
-        val binDir = File(outFile, "bin")
-        val needsExtract = withContext(Dispatchers.IO) { !binDir.exists() || !binDir.isDirectory }
-        if (needsExtract) {
+        run {
             Timber.i("Extracting $protonVersion to ${outFile.absolutePath}")
             callbacks.setLoadingMessage("Extracting $protonVersion")
             callbacks.setLoadingProgress(LOADING_PROGRESS_UNKNOWN)
