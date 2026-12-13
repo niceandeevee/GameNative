@@ -169,12 +169,62 @@ class ContainerStorageManagerUiState internal constructor(
         }
     }
 
+    /** A Proton build or game folder waiting for the user to confirm its removal (isProton tells which). */
+    var pendingFolderRemoval by mutableStateOf<Pair<Boolean, app.gamenative.utils.AppFilesInventory.Folder>?>(null)
+        private set
+
+    /** Each installed game's install path and name, so the app files card can tell which folder is whose. */
+    private fun installedGameMap(): Map<String, String> =
+        entries.mapNotNull { e -> e.installPath?.let { it to e.displayName } }.toMap()
+
+    fun requestFolderRemoval(isProton: Boolean, folder: app.gamenative.utils.AppFilesInventory.Folder) {
+        if (!isCleaningAppFiles && !isMoving && folder.removable) pendingFolderRemoval = isProton to folder
+    }
+
+    fun dismissFolderRemoval() {
+        pendingFolderRemoval = null
+    }
+
+    fun confirmFolderRemoval() {
+        val (isProton, folder) = pendingFolderRemoval ?: return
+        pendingFolderRemoval = null
+        val installed = installedGameMap()
+        scope.launch {
+            isCleaningAppFiles = true
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    if (isProton) {
+                        app.gamenative.utils.AppFilesInventory.removeProtonBuild(appContext, folder.name)
+                    } else {
+                        app.gamenative.utils.AppFilesInventory.removeGameFolder(appContext, folder.name, installed)
+                    }
+                }
+                SnackbarManager.show(
+                    if (ok) {
+                        appContext.getString(R.string.app_files_cleaned, StorageUtils.formatBinarySize(folder.bytes))
+                    } else {
+                        appContext.getString(R.string.app_files_folder_remove_failed, folder.name)
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Removing %s failed", folder.path)
+                SnackbarManager.show(e.message ?: appContext.getString(R.string.container_storage_unknown_error))
+            } finally {
+                isCleaningAppFiles = false
+                refresh()
+            }
+        }
+    }
+
     private fun measureAppFiles() {
         if (isMeasuringAppFiles) return
         scope.launch {
             isMeasuringAppFiles = true
             try {
-                appFiles = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.measure(appContext) }
+                val installed = installedGameMap()
+                appFiles = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.measure(appContext, installed) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -495,6 +545,29 @@ fun ContainerStorageManagerTransientUi(
                 TextButton(onClick = state::dismissRemove) {
                     Text(stringResource(R.string.cancel))
                 }
+            },
+        )
+    }
+
+    state.pendingFolderRemoval?.let { (isProton, folder) ->
+        AlertDialog(
+            onDismissRequest = state::dismissFolderRemoval,
+            title = { Text(stringResource(R.string.app_files_folder_remove_title, folder.name)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (isProton) R.string.app_files_proton_remove_message else R.string.app_files_game_remove_message,
+                        StorageUtils.formatBinarySize(folder.bytes),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = state::confirmFolderRemoval) {
+                    Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = state::dismissFolderRemoval) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1058,6 +1131,36 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
                     )
                 }
             }
+            if (report.protonBuilds.isNotEmpty()) {
+                FolderSection(
+                    title = stringResource(R.string.app_files_proton_title),
+                    folders = report.protonBuilds,
+                    state = state,
+                    isProton = true,
+                    describe = { f ->
+                        when {
+                            f.usedBy.isNotEmpty() -> stringResource(R.string.app_files_proton_used_by, f.usedBy.joinToString(", "))
+                            f.isDefault -> stringResource(R.string.app_files_proton_default)
+                            else -> stringResource(R.string.app_files_proton_unused)
+                        }
+                    },
+                )
+            }
+            if (report.gameFolders.isNotEmpty()) {
+                FolderSection(
+                    title = stringResource(R.string.app_files_games_title),
+                    folders = report.gameFolders,
+                    state = state,
+                    isProton = false,
+                    describe = { f ->
+                        if (f.usedBy.isNotEmpty()) {
+                            stringResource(R.string.app_files_game_owner, f.usedBy.joinToString(", "))
+                        } else {
+                            stringResource(R.string.app_files_game_unowned)
+                        }
+                    },
+                )
+            }
             if (report.leftoverBytes > 0L && !state.isCleaningAppFiles) {
                 Spacer(modifier = Modifier.height(6.dp))
                 StorageActionButton(
@@ -1088,9 +1191,48 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
     }
 }
 
+@Composable
+private fun FolderSection(
+    title: String,
+    folders: List<app.gamenative.utils.AppFilesInventory.Folder>,
+    state: ContainerStorageManagerUiState,
+    isProton: Boolean,
+    describe: @Composable (app.gamenative.utils.AppFilesInventory.Folder) -> String,
+) {
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    folders.forEach { f ->
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = f.name, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = describe(f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (f.removable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = StorageUtils.formatBinarySize(f.bytes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (f.removable) {
+                IconButton(
+                    onClick = { state.requestFolderRemoval(isProton, f) },
+                    enabled = !state.isCleaningAppFiles && !state.isMoving && !state.isLoading,
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.app_files_folder_remove_title, f.name))
+                }
+            }
+        }
+    }
+}
+
 private fun appFilesKindLabel(kind: app.gamenative.utils.AppFilesInventory.Kind): Int = when (kind) {
     app.gamenative.utils.AppFilesInventory.Kind.GAMES -> R.string.app_files_kind_games
     app.gamenative.utils.AppFilesInventory.Kind.CONTAINERS -> R.string.app_files_kind_containers
+    app.gamenative.utils.AppFilesInventory.Kind.CONTAINER_FEX_CACHE -> R.string.app_files_kind_container_fex
+    app.gamenative.utils.AppFilesInventory.Kind.CONTAINER_SHADER_CACHE -> R.string.app_files_kind_container_shader
     app.gamenative.utils.AppFilesInventory.Kind.SYSTEM_IMAGE -> R.string.app_files_kind_system_image
     app.gamenative.utils.AppFilesInventory.Kind.PROTON -> R.string.app_files_kind_proton
     app.gamenative.utils.AppFilesInventory.Kind.COMPONENTS -> R.string.app_files_kind_components

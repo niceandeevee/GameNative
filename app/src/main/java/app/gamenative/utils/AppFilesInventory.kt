@@ -17,7 +17,7 @@ import timber.log.Timber
 object AppFilesInventory {
 
     enum class Kind {
-        GAMES, CONTAINERS, SYSTEM_IMAGE, PROTON, COMPONENTS, CONTENTS, ARCHIVES, DOWNLOAD_CACHE,
+        GAMES, CONTAINERS, CONTAINER_FEX_CACHE, CONTAINER_SHADER_CACHE, SYSTEM_IMAGE, PROTON, COMPONENTS, CONTENTS, ARCHIVES, DOWNLOAD_CACHE,
         ANTICHEAT, MODS, STEAM_STAGING, REMOVED_FEATURES, APP_CACHE, LOGS, OTHER,
     }
 
@@ -27,7 +27,29 @@ object AppFilesInventory {
      * [totalBytes] is the app's own storage (what Android counts as Data). [leftoverBytes] is everything
      * left by removed features, including their game folders on external storage (not part of the total).
      */
-    data class Report(val items: List<Item>, val totalBytes: Long, val cleanableBytes: Long, val leftoverBytes: Long = 0L)
+    data class Report(
+        val items: List<Item>,
+        val totalBytes: Long,
+        val cleanableBytes: Long,
+        val leftoverBytes: Long = 0L,
+        /** Size of each folder directly in [FOLDER_PARENTS], keyed by its path relative to the data dir. */
+        val folderBytes: Map<String, Long> = emptyMap(),
+        val protonBuilds: List<Folder> = emptyList(),
+        val gameFolders: List<Folder> = emptyList(),
+    )
+
+    /**
+     * A Proton build or a game folder. [usedBy] names the containers using the build, or the installed game
+     * owning the folder; empty means nothing uses it. [isDefault] marks the build new containers get.
+     */
+    data class Folder(val name: String, val path: String, val bytes: Long, val usedBy: List<String>, val isDefault: Boolean = false) {
+        val removable: Boolean get() = usedBy.isEmpty() && !isDefault
+    }
+
+    /** Folders whose children get their own size in [Report.folderBytes]. */
+    internal val FOLDER_PARENTS = listOf("files/imagefs_shared/proton", "Steam/steamapps/common")
+
+    private const val CONTAINER_FEX_DIR = ".wine/drive_c/users/xuser/AppData/Local/fex-emu"
 
     /** One file's identity and allocated size. */
     internal data class Stat(val dev: Long, val ino: Long, val allocated: Long, val isDir: Boolean, val isLink: Boolean, val nlink: Long)
@@ -80,7 +102,8 @@ object AppFilesInventory {
         return when {
             rel.startsWith("Steam/steamapps/common/") || rel == "Steam/steamapps/common" -> Kind.GAMES
             rel.startsWith("Steam/steamapps/staging") -> Kind.STEAM_STAGING
-            rel.startsWith("files/imagefs_shared/home") -> Kind.CONTAINERS
+            rel.startsWith("files/imagefs_shared/home/") -> containerKind(rel)
+            rel == "files/imagefs_shared/home" -> Kind.CONTAINERS
             rel.startsWith("files/imagefs_shared/proton") -> Kind.PROTON
             rel.startsWith("files/imagefs_shared/components") -> Kind.COMPONENTS
             rel.startsWith("files/imagefs/") || rel == "files/imagefs" -> Kind.SYSTEM_IMAGE
@@ -91,6 +114,18 @@ object AppFilesInventory {
             rel.startsWith("files/") && rel.indexOf('/', 6) < 0 && isArchiveName(rel.substring(6)) -> Kind.ARCHIVES
             top == "cache" || top == "code_cache" -> Kind.APP_CACHE
             else -> Kind.OTHER
+        }
+    }
+
+    /** Splits a container's FEX code cache and shader caches (DXVK state, pipeline caches) from the rest. */
+    private fun containerKind(rel: String): Kind {
+        val parts = rel.split('/', limit = 5)
+        if (parts.size < 5) return Kind.CONTAINERS
+        val inner = parts[4]
+        return when {
+            under(inner, CONTAINER_FEX_DIR) -> Kind.CONTAINER_FEX_CACHE
+            under(inner, ".cache") -> Kind.CONTAINER_SHADER_CACHE
+            else -> Kind.CONTAINERS
         }
     }
 
@@ -332,7 +367,98 @@ object AppFilesInventory {
         else -> null
     }
 
-    fun measure(context: Context): Report {
+    private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
+
+    /**
+     * Which containers use each Proton build (canonical path -> container names), and the canonical paths
+     * of the builds new containers get (the default and the one picked in settings).
+     */
+    private fun protonUsage(context: Context): Pair<Map<String, List<String>>, Set<String>> {
+        val cm = com.winlator.contents.ContentsManager(context)
+        cm.syncContents()
+        fun pathOf(version: String?): String? = version?.takeIf { it.isNotBlank() }?.let { v ->
+            runCatching { com.winlator.core.WineInfo.fromIdentifier(context, cm, v).path }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let(::canonical)
+        }
+        val used = HashMap<String, MutableList<String>>()
+        val builds = File(context.filesDir, "imagefs_shared/proton").listFiles().orEmpty().map { canonical(it.path) }
+        com.winlator.container.ContainerManager(context).containers.forEach { c ->
+            val label = c.name.ifBlank { c.id }
+            val paths = linkedSetOf<String>()
+            pathOf(c.wineVersion)?.let { paths.add(it) }
+            // a container layers on the base prefix inside a build's folder; it may still be an older build's
+            c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)?.let { base ->
+                builds.firstOrNull { base == it || base.startsWith("$it/") }?.let { paths.add(it) }
+            }
+            paths.forEach { used.getOrPut(it) { mutableListOf() }.add(label) }
+        }
+        val defaults = listOfNotNull(
+            pathOf(com.winlator.container.Container.DEFAULT_WINE_VERSION),
+            pathOf(runCatching { app.gamenative.PrefManager.wineVersion }.getOrNull()),
+        ).toSet()
+        return used to defaults
+    }
+
+    /** Proton builds in the shared folder, with their size and the containers that use them. */
+    private fun protonBuilds(context: Context, folderBytes: Map<String, Long>): List<Folder> {
+        val dir = File(context.filesDir, "imagefs_shared/proton")
+        val (used, defaults) = runCatching { protonUsage(context) }.getOrElse {
+            Timber.w(it, "Could not work out which containers use which Proton build")
+            return emptyList() // without usage data nothing may be offered for removal
+        }
+        return dir.listFiles().orEmpty().filter { it.isDirectory && !isLink(it) }.map { f ->
+            val c = canonical(f.path)
+            Folder(f.name, f.path, folderBytes["files/imagefs_shared/proton/${f.name}"] ?: 0L, used[c].orEmpty(), c in defaults)
+        }.sortedByDescending { it.bytes }
+    }
+
+    /** Folders in the internal Steam games folder, with the installed game that owns each (by install path). */
+    private fun gameFolders(context: Context, installed: Map<String, String>, folderBytes: Map<String, Long>): List<Folder> {
+        if (installed.isEmpty()) return emptyList() // game list not loaded: never call a folder unowned
+        val owners = installed.mapKeys { canonical(it.key) }
+        return File(context.dataDir, "Steam/steamapps/common").listFiles().orEmpty().filter { it.isDirectory && !isLink(it) }.map { f ->
+            Folder(f.name, f.path, folderBytes["Steam/steamapps/common/${f.name}"] ?: 0L, listOfNotNull(owners[canonical(f.path)]))
+        }.sortedByDescending { it.bytes }
+    }
+
+    /**
+     * Removes a Proton build no container uses (checked again here) and isn't the default for new containers.
+     * A container that later asks for it gets it downloaded again at launch.
+     */
+    fun removeProtonBuild(context: Context, name: String): Boolean {
+        val dir = File(context.filesDir, "imagefs_shared/proton/$name")
+        if (name.contains('/') || !dir.isDirectory || isLink(dir)) return false
+        val (used, defaults) = protonUsage(context)
+        val c = canonical(dir.path)
+        if (used.containsKey(c) || c in defaults) return false
+        val cm = com.winlator.contents.ContentsManager(context)
+        cm.syncContents()
+        val profile = listOf(com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_PROTON, com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_WINE)
+            .flatMap { cm.getProfiles(it).orEmpty() }
+            .firstOrNull { canonical(com.winlator.contents.ContentsManager.getInstallDir(context, it).path) == c }
+        if (profile != null) cm.removeContent(profile) else com.winlator.core.FileUtils.delete(dir)
+        // links to it in the system image's opt folder would now point nowhere
+        File(context.filesDir, "imagefs/opt").listFiles()?.forEach { l ->
+            if (isLink(l) && !l.exists()) runCatching { Files.delete(l.toPath()) }
+        }
+        val ok = !dir.exists()
+        Timber.i("Removed unused Proton build %s: %s", name, ok)
+        return ok
+    }
+
+    /** Removes a game folder no installed game owns, given by name inside the internal Steam games folder. */
+    fun removeGameFolder(context: Context, name: String, installed: Map<String, String>): Boolean {
+        if (installed.isEmpty() || name.contains('/') || name == "." || name == "..") return false
+        val dir = File(context.dataDir, "Steam/steamapps/common/$name")
+        if (!dir.isDirectory || isLink(dir)) return false
+        if (installed.keys.any { canonical(it) == canonical(dir.path) }) return false
+        val ok = com.winlator.core.FileUtils.delete(dir)
+        Timber.i("Removed game folder with no installed game %s: %s", name, ok)
+        return ok
+    }
+
+    /** [installedGames] maps each installed game's install path to its name. */
+    fun measure(context: Context, installedGames: Map<String, String> = emptyMap()): Report {
         val roots = buildList {
             add("" to context.dataDir)
             context.getExternalFilesDir(null)?.parentFile?.let { add("external/" to it) }
@@ -343,10 +469,14 @@ object AppFilesInventory {
         val measured = roots.map { it.second.canonicalPath + "/" }
         val external = externalLeftovers(context).filter { dir -> measured.none { (dir.path + "/").startsWith(it) } }
             .sumOf { dirSize(it) + (defaultStatter.stat(it.path)?.allocated ?: 0L) }
-        if (external == 0L) return report
+        val withFolders = report.copy(
+            protonBuilds = protonBuilds(context, report.folderBytes),
+            gameFolders = gameFolders(context, installedGames, report.folderBytes),
+        )
+        if (external == 0L) return withFolders
         val items = report.items.filter { it.kind != Kind.REMOVED_FEATURES } +
             Item(Kind.REMOVED_FEATURES, (report.items.find { it.kind == Kind.REMOVED_FEATURES }?.bytes ?: 0L) + external, 0L)
-        return report.copy(items = items.sortedByDescending { it.bytes }, leftoverBytes = report.leftoverBytes + external)
+        return withFolders.copy(items = items.sortedByDescending { it.bytes }, leftoverBytes = report.leftoverBytes + external)
     }
 
     /**
@@ -357,6 +487,7 @@ object AppFilesInventory {
         val bytes = LongArray(Kind.values().size)
         val clean = LongArray(Kind.values().size)
         val seenDev = HashMap<Long, HashSet<Long>>()
+        val folderBytes = HashMap<String, Long>()
 
         fun firstTime(st: Stat): Boolean {
             if (st.nlink <= 1 && !st.isDir) return true
@@ -377,6 +508,7 @@ object AppFilesInventory {
                 if (firstTime(st)) {
                     bytes[kind.ordinal] += st.allocated
                     if (isClean) clean[kind.ordinal] += st.allocated
+                    if (prefix.isEmpty()) folderKey(rel)?.let { folderBytes[it] = (folderBytes[it] ?: 0L) + st.allocated }
                 }
                 if (st.isDir && !st.isLink) {
                     file.list()?.forEach { stack.addLast(Triple(File(file, it), "$rel/$it", isClean)) }
@@ -384,7 +516,17 @@ object AppFilesInventory {
             }
         }
         val items = Kind.values().map { Item(it, bytes[it.ordinal], clean[it.ordinal]) }.filter { it.bytes > 0 }
-        return Report(items.sortedByDescending { it.bytes }, bytes.sum(), clean.sum(), bytes[Kind.REMOVED_FEATURES.ordinal])
+        return Report(items.sortedByDescending { it.bytes }, bytes.sum(), clean.sum(), bytes[Kind.REMOVED_FEATURES.ordinal], folderBytes)
+    }
+
+    /** "files/imagefs_shared/proton/<name>" for anything at or under that folder, likewise for game folders. */
+    internal fun folderKey(rel: String): String? {
+        for (parent in FOLDER_PARENTS) {
+            if (!rel.startsWith("$parent/")) continue
+            val name = rel.substring(parent.length + 1).substringBefore('/')
+            return if (name.isEmpty()) null else "$parent/$name"
+        }
+        return null
     }
 
     /** Deletes [cleanableFiles]; returns the bytes freed (allocated, measured before deleting). */
