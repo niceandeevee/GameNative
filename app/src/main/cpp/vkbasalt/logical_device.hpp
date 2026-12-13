@@ -38,7 +38,23 @@ namespace vkBasalt
             std::atomic<uint32_t> clears{0};          // clears of it this frame (load op or clear command)
             std::atomic<uint32_t> drawsSinceClear{0}; // draws after its most recent clear
             std::atomic<uint32_t> storeFixed{0};      // passes whose discarded depth we made it keep
+            std::atomic<uint64_t> segVerts{0};        // vertices drawn since its most recent clear
+            std::atomic<uint64_t> maxSegThis{0};      // most vertices between two clears, this frame
+            std::atomic<uint64_t> maxSegLast{0};      // the same for the previous frame
+            std::atomic<uint32_t> backups{0};         // copies made before a clear, this frame
+            std::atomic<uint32_t> missedClears{0};    // clears we could not copy before, this frame
         };
+        // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed right
+        // before the game clears it after drawing the scene (or at present when nothing did), which
+        // is what the effects read. Kept in TRANSFER_DST_OPTIMAL between uses.
+        struct DepthBackup
+        {
+            VkImage        image  = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            VkImageView    view   = VK_NULL_HANDLE;
+        };
+        std::unordered_map<VkImage, DepthBackup> depthBackups; // by the game image they copy
+        VkCommandBuffer depthPresentCopy = VK_NULL_HANDLE;   // copies the selected image at present
         struct DepthCandidate
         {
             VkFormat      format        = VK_FORMAT_UNDEFINED;
@@ -54,6 +70,10 @@ namespace vkBasalt
         std::unordered_map<VkRenderPass, std::pair<uint32_t, VkImageLayout>> renderPassDepth;
         // render passes whose depth attachment is cleared on load
         std::unordered_map<VkRenderPass, bool> renderPassDepthClear;
+        // render pass -> layout its depth attachment is in when the pass begins
+        std::unordered_map<VkRenderPass, VkImageLayout> renderPassDepthInitial;
+        // render pass -> a compatible twin that loads every attachment, for splitting it around a copy
+        std::unordered_map<VkRenderPass, VkRenderPass> renderPassLoadTwin;
         uint32_t depthLogPresents = 299; // presents since the last candidate report (the first present reports)
         uint32_t depthLogs        = 0; // candidate reports written so far
 

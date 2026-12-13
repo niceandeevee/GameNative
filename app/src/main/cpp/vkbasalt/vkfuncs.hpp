@@ -28,6 +28,7 @@
     FORVKFUNC(CmdBlitImage) \
     FORVKFUNC(CmdCopyBufferToImage) \
     FORVKFUNC(CmdCopyImage) \
+    FORVKFUNC(ResetCommandBuffer) \
     FORVKFUNC(CmdClearAttachments) \
     FORVKFUNC(CmdClearDepthStencilImage) \
     FORVKFUNC(CmdDraw) \
@@ -35,6 +36,8 @@
     FORVKFUNC(CmdDrawIndexedIndirect) \
     FORVKFUNC(CmdDrawIndirect) \
     FORVKFUNC(CmdEndRenderPass) \
+    FORVKFUNC(CmdEndRendering) \
+    FORVKFUNC(CmdEndRenderingKHR) \
     FORVKFUNC(CmdPipelineBarrier) \
     FORVKFUNC(CreateBuffer) \
     FORVKFUNC(CreateCommandPool) \
