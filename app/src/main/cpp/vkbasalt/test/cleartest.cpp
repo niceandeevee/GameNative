@@ -82,9 +82,15 @@ int main(int argc, char** argv) {
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES}; f12.timelineSemaphore = VK_TRUE; f13.pNext = &f12;
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; f2.pNext = &f13;
     const bool lazy = getenv("GN_LAZY"), mt = getenv("GN_MT"), query = getenv("GN_QUERY");
-    const char* dext[] = {"VK_KHR_swapchain"};
+    // GN_MULTI: draw through vkCmdDrawMultiEXT (DXVK 2.6+ batches draws this way).
+    // GN_SEC: DXVK's tiler mode: an empty pass clears depth, then the scene is recorded in a secondary
+    // command buffer and executed inside a pass begun afterwards (dynamic rendering modes only).
+    const bool multi = getenv("GN_MULTI"), sec = getenv("GN_SEC");
+    const char* dext[] = {"VK_KHR_swapchain", "VK_EXT_multi_draw"};
+    VkPhysicalDeviceMultiDrawFeaturesEXT fmd{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT}; fmd.multiDraw = VK_TRUE;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
-    dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dext;
+    dci.enabledExtensionCount = multi ? 2 : 1; dci.ppEnabledExtensionNames = dext;
+    if (multi) f12.pNext = &fmd;
     CK(vkCreateDevice(pd, &dci, nullptr, &dev));
     VkQueue q; vkGetDeviceQueue(dev, 0, 0, &q);
     auto pBeginRendering = (PFN_vkCmdBeginRendering) vkGetDeviceProcAddr(dev, "vkCmdBeginRendering");
@@ -193,6 +199,9 @@ int main(int argc, char** argv) {
     VkCommandPool pool; CK(vkCreateCommandPool(dev, &pci, nullptr, &pool));
     VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO}; cai.commandPool = pool; cai.commandBufferCount = 1;
     VkCommandBuffer cmd; CK(vkAllocateCommandBuffers(dev, &cai, &cmd));
+    VkCommandBufferAllocateInfo sai = cai; sai.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+    VkCommandBuffer scmd; CK(vkAllocateCommandBuffers(dev, &sai, &scmd));
+    auto pDrawMulti = (PFN_vkCmdDrawMultiEXT) vkGetDeviceProcAddr(dev, "vkCmdDrawMultiEXT");
     VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; VkSemaphore acq, done; vkCreateSemaphore(dev, &semi, nullptr, &acq); vkCreateSemaphore(dev, &semi, nullptr, &done);
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence fence; vkCreateFence(dev, &fi, nullptr, &fence);
 
@@ -206,7 +215,8 @@ int main(int argc, char** argv) {
         VkViewport vp{(float) area.offset.x, (float) area.offset.y, (float) area.extent.width, (float) area.extent.height, 0, 1};
         vkCmdSetViewport(cmd, 0, 1, &vp); vkCmdSetScissor(cmd, 0, 1, &area);
         vkCmdPushConstants(cmd, pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4, &z);
-        vkCmdDraw(cmd, 3, instances, 0, 0);
+        if (multi) { VkMultiDrawInfoEXT md[2] = {{0, 3}, {0, 3}}; pDrawMulti(cmd, instances > 1 ? 2 : 1, md, instances > 1 ? instances / 2 : 1, 0, sizeof(VkMultiDrawInfoEXT)); }
+        else vkCmdDraw(cmd, 3, instances, 0, 0);
     };
     const VkRect2D left{{0, 0}, {W / 2, H}}, right{{(int32_t) W / 2, 0}, {W / 2, H}}, hud{{4, 4}, {16, 8}};
 
@@ -246,11 +256,33 @@ int main(int argc, char** argv) {
         VkRenderingAttachmentInfo dat = cat; dat.imageView = depth.view; dat.imageLayout = dlayout; dat.clearValue = cvs[1];
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO}; ri.renderArea = {{0, 0}, {W, H}}; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &cat; ri.pDepthAttachment = &dat;
         if (stencil) ri.pStencilAttachment = &dat;
-        if (!rp) pBeginRendering(cmd, &ri);
+        const bool tiler = sec && !rp;
+        if (tiler) {
+            pBeginRendering(cmd, &ri); pEndRendering(cmd); // the clear, in a pass of its own (no draws)
+            VkCommandBufferInheritanceRenderingInfo iri{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO};
+            iri.colorAttachmentCount = 1; iri.pColorAttachmentFormats = &swci.imageFormat; iri.depthAttachmentFormat = dfmt;
+            iri.stencilAttachmentFormat = stencil ? dfmt : VK_FORMAT_UNDEFINED; iri.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+            VkCommandBufferInheritanceInfo ii{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO}; ii.pNext = &iri;
+            VkCommandBufferBeginInfo sbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; sbi.flags = VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT; sbi.pInheritanceInfo = &ii;
+            VkCommandBuffer prim = cmd; cmd = scmd;
+            vkResetCommandBuffer(scmd, 0); vkBeginCommandBuffer(scmd, &sbi);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            drawAt(0.25f, left, 500); drawAt(0.75f, right, 500);
+            vkEndCommandBuffer(scmd); cmd = prim;
+            cat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; dat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+            pBeginRendering(cmd, &ri);
+            vkCmdExecuteCommands(cmd, 1, &scmd);
+            pEndRendering(cmd);
+            ri.flags = 0;
+            pBeginRendering(cmd, &ri); // the rest of the frame (HUD etc.), as before
+        } else if (!rp) pBeginRendering(cmd, &ri);
         if (query) vkCmdBeginQuery(cmd, qpool, 0, 0); // inside the pass, as DXVK does
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-        drawAt(0.25f, left, 500);   // the scene: lots of geometry
-        drawAt(0.75f, right, 500);
+        if (!tiler) {
+            drawAt(0.25f, left, 500);   // the scene: lots of geometry
+            drawAt(0.75f, right, 500);
+        }
         // ---- clear the depth, then the HUD
         if (mode == "rpmid" || mode == "rp2mid") {
             VkClearAttachment ca{}; ca.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT; ca.clearValue.depthStencil = {1.0f, 0};

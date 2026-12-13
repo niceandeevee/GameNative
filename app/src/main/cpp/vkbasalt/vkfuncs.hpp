@@ -36,6 +36,9 @@
     FORVKFUNC(CmdDrawIndexedIndirect) \
     FORVKFUNC(CmdDrawIndirect) \
     FORVKFUNC(CmdDrawIndirectCount) \
+    FORVKFUNC(CmdDrawMultiEXT) \
+    FORVKFUNC(CmdDrawMultiIndexedEXT) \
+    FORVKFUNC(CmdDrawIndirectByteCountEXT) \
     FORVKFUNC(CmdDrawIndexedIndirectCount) \
     FORVKFUNC(CmdEndRenderPass) \
     FORVKFUNC(CmdEndRenderPass2) \
@@ -87,6 +90,7 @@
     FORVKFUNC(DestroyShaderModule) \
     FORVKFUNC(DestroySwapchainKHR) \
     FORVKFUNC(EndCommandBuffer) \
+    FORVKFUNC(CmdExecuteCommands) \
     FORVKFUNC(FreeCommandBuffers) \
     FORVKFUNC(FreeMemory) \
     FORVKFUNC(GetBufferMemoryRequirements) \

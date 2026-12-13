@@ -26,3 +26,8 @@ Environment switches:
   device.
 - `GN_QUERY=1` keeps an occlusion query open across the scene and the mid-pass clear. The split must
   then be skipped (CLEARED in the mid modes), and validation must stay clean.
+- `GN_MULTI=1` draws through `vkCmdDrawMultiEXT`, which DXVK 2.6 and later use for batched draws.
+- `GN_SEC=1` mimics DXVK's tiler mode (dynamic rendering modes). An empty pass clears the depth, then
+  the scene is recorded into a secondary command buffer and executed inside a pass begun afterwards.
+  A layer that counts draws only between a pass begin and its end sees none, and copies the cleared
+  depth.
