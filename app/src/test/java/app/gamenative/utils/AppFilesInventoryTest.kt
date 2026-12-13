@@ -78,6 +78,11 @@ class AppFilesInventoryTest {
             "Steam/steamapps/common/GTA IV/socialclub_scauth.txt" to AppFilesInventory.Kind.REMOVED_FEATURES,
             "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files/Rockstar Games/Social Club/socialclub.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
             "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files (x86)/Rockstar Games/Social Club/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/users/xuser/AppData/Local/fex-emu/cache/a.bin" to AppFilesInventory.Kind.CONTAINER_FEX_CACHE,
+            "files/imagefs_shared/home/xuser-STEAM_1/.cache/dxvk/game.dxvk-cache" to AppFilesInventory.Kind.CONTAINER_SHADER_CACHE,
+            "files/imagefs_shared/home/xuser-STEAM_1/.cachefile" to AppFilesInventory.Kind.CONTAINERS,
+            "files/imagefs_shared/home/xuser-STEAM_1" to AppFilesInventory.Kind.CONTAINERS,
+            "files/imagefs_shared/home" to AppFilesInventory.Kind.CONTAINERS,
             // still used: must stay out of the leftovers
             "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files/Rockstar Games/GTA IV/x" to AppFilesInventory.Kind.CONTAINERS,
             "files/imagefs_shared/home/xuser-STEAM_1/.gamenative/fex-codecache.json" to AppFilesInventory.Kind.CONTAINERS,
@@ -96,6 +101,15 @@ class AppFilesInventoryTest {
             "databases/app.db" to AppFilesInventory.Kind.OTHER,
         )
         cases.forEach { (rel, kind) -> assertEquals(rel, kind, AppFilesInventory.classify(rel)) }
+    }
+
+    @Test
+    fun folderKeysGroupProtonBuildsAndGameFolders() {
+        assertEquals("files/imagefs_shared/proton/proton-11.0-2", AppFilesInventory.folderKey("files/imagefs_shared/proton/proton-11.0-2/base_prefix/.wine/x"))
+        assertEquals("files/imagefs_shared/proton/proton-11.0-2", AppFilesInventory.folderKey("files/imagefs_shared/proton/proton-11.0-2"))
+        assertEquals("Steam/steamapps/common/PAYDAY The Heist", AppFilesInventory.folderKey("Steam/steamapps/common/PAYDAY The Heist/a/b"))
+        assertEquals(null, AppFilesInventory.folderKey("files/imagefs_shared/proton"))
+        assertEquals(null, AppFilesInventory.folderKey("files/imagefs_shared/home/xuser-1/x"))
     }
 
     @Test
@@ -162,6 +176,9 @@ class AppFilesInventoryTest {
             assertTrue((byKind[AppFilesInventory.Kind.SYSTEM_IMAGE]?.bytes ?: 0) < 10_000)
             assertEquals(8_192L, byKind[AppFilesInventory.Kind.ARCHIVES]?.bytes)
             assertEquals(8_192L, report.cleanableBytes)
+            // the build's folder gets its own size (at least its directory entry), the parent folder none
+            assertTrue((report.folderBytes["files/imagefs_shared/proton/p"] ?: 0L) > 0L)
+            assertEquals(null, report.folderBytes["files/imagefs_shared/proton"])
             outside.parentFile!!.deleteRecursively()
         } finally {
             root.deleteRecursively()
