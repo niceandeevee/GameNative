@@ -137,6 +137,38 @@ class ContainerStorageManagerUiState internal constructor(
     var isCleaningAppFiles by mutableStateOf(false)
         private set
 
+    var confirmRemovedFeatureCleanup by mutableStateOf(false)
+        private set
+
+    fun requestRemovedFeatureCleanup() {
+        if (!isCleaningAppFiles && (appFiles?.leftoverBytes ?: 0L) > 0L) confirmRemovedFeatureCleanup = true
+    }
+
+    fun dismissRemovedFeatureCleanup() {
+        confirmRemovedFeatureCleanup = false
+    }
+
+    fun confirmRemovedFeatureCleanup() {
+        confirmRemovedFeatureCleanup = false
+        scope.launch {
+            isCleaningAppFiles = true
+            try {
+                val freed = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.removeLeftovers(appContext) }
+                SnackbarManager.show(
+                    appContext.getString(R.string.app_files_cleaned, StorageUtils.formatBinarySize(freed)),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Removed-feature cleanup failed")
+                SnackbarManager.show(e.message ?: appContext.getString(R.string.container_storage_unknown_error))
+            } finally {
+                isCleaningAppFiles = false
+                refresh()
+            }
+        }
+    }
+
     private fun measureAppFiles() {
         if (isMeasuringAppFiles) return
         scope.launch {
@@ -463,6 +495,29 @@ fun ContainerStorageManagerTransientUi(
                 TextButton(onClick = state::dismissRemove) {
                     Text(stringResource(R.string.cancel))
                 }
+            },
+        )
+    }
+
+    if (state.confirmRemovedFeatureCleanup) {
+        AlertDialog(
+            onDismissRequest = state::dismissRemovedFeatureCleanup,
+            title = { Text(stringResource(R.string.app_files_leftovers_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.app_files_leftovers_message,
+                        StorageUtils.formatBinarySize(state.appFiles?.leftoverBytes ?: 0L),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = state::confirmRemovedFeatureCleanup) {
+                    Text(stringResource(R.string.app_files_leftovers_button), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = state::dismissRemovedFeatureCleanup) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1003,6 +1058,17 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
                     )
                 }
             }
+            if (report.leftoverBytes > 0L && !state.isCleaningAppFiles) {
+                Spacer(modifier = Modifier.height(6.dp))
+                StorageActionButton(
+                    text = stringResource(R.string.app_files_leftovers_action, StorageUtils.formatBinarySize(report.leftoverBytes)),
+                    icon = Icons.Default.DeleteForever,
+                    onClick = state::requestRemovedFeatureCleanup,
+                    enabled = !state.isMoving && !state.isLoading,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
             if (report.cleanableBytes > 0L || state.isCleaningAppFiles) {
                 Spacer(modifier = Modifier.height(6.dp))
                 StorageActionButton(
@@ -1034,7 +1100,7 @@ private fun appFilesKindLabel(kind: app.gamenative.utils.AppFilesInventory.Kind)
     app.gamenative.utils.AppFilesInventory.Kind.ANTICHEAT -> R.string.app_files_kind_anticheat
     app.gamenative.utils.AppFilesInventory.Kind.MODS -> R.string.app_files_kind_mods
     app.gamenative.utils.AppFilesInventory.Kind.STEAM_STAGING -> R.string.app_files_kind_steam_staging
-    app.gamenative.utils.AppFilesInventory.Kind.OLD_STORES -> R.string.app_files_kind_old_stores
+    app.gamenative.utils.AppFilesInventory.Kind.REMOVED_FEATURES -> R.string.app_files_kind_removed_features
     app.gamenative.utils.AppFilesInventory.Kind.APP_CACHE -> R.string.app_files_kind_app_cache
     app.gamenative.utils.AppFilesInventory.Kind.LOGS -> R.string.app_files_kind_logs
     app.gamenative.utils.AppFilesInventory.Kind.OTHER -> R.string.app_files_kind_other

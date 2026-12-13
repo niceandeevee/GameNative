@@ -18,12 +18,16 @@ object AppFilesInventory {
 
     enum class Kind {
         GAMES, CONTAINERS, SYSTEM_IMAGE, PROTON, COMPONENTS, CONTENTS, ARCHIVES, DOWNLOAD_CACHE,
-        ANTICHEAT, MODS, STEAM_STAGING, OLD_STORES, APP_CACHE, LOGS, OTHER,
+        ANTICHEAT, MODS, STEAM_STAGING, REMOVED_FEATURES, APP_CACHE, LOGS, OTHER,
     }
 
     data class Item(val kind: Kind, val bytes: Long, val cleanableBytes: Long)
 
-    data class Report(val items: List<Item>, val totalBytes: Long, val cleanableBytes: Long)
+    /**
+     * [totalBytes] is the app's own storage (what Android counts as Data). [leftoverBytes] is everything
+     * left by removed features, including their game folders on external storage (not part of the total).
+     */
+    data class Report(val items: List<Item>, val totalBytes: Long, val cleanableBytes: Long, val leftoverBytes: Long = 0L)
 
     /** One file's identity and allocated size. */
     internal data class Stat(val dev: Long, val ino: Long, val allocated: Long, val isDir: Boolean, val isLink: Boolean, val nlink: Long)
@@ -72,6 +76,7 @@ object AppFilesInventory {
     /** Which bucket a path under the app's data dir belongs to ([rel] uses '/' separators). */
     internal fun classify(rel: String): Kind {
         val top = rel.substringBefore('/')
+        if (isRemovedFeature(rel)) return Kind.REMOVED_FEATURES
         return when {
             rel.startsWith("Steam/steamapps/common/") || rel == "Steam/steamapps/common" -> Kind.GAMES
             rel.startsWith("Steam/steamapps/staging") -> Kind.STEAM_STAGING
@@ -84,10 +89,210 @@ object AppFilesInventory {
             rel.startsWith("files/linuxfex-hybrid/") -> Kind.ANTICHEAT
             rel.startsWith("files/mods/") -> Kind.MODS
             rel.startsWith("files/") && rel.indexOf('/', 6) < 0 && isArchiveName(rel.substring(6)) -> Kind.ARCHIVES
-            top == "GOG" || top == "Epic" || top == "Amazon" -> Kind.OLD_STORES
             top == "cache" || top == "code_cache" -> Kind.APP_CACHE
             else -> Kind.OTHER
         }
+    }
+
+    /** Bucket for a path under the app's external folder (Android/data/<package>, [rel] uses '/'). */
+    internal fun classifyExternal(rel: String): Kind {
+        val parts = rel.split('/')
+        if (parts.size >= 2 && parts[0] == "files") {
+            if (parts[1] == "GOG" || parts[1] == "Epic" || parts[1] == "Amazon" || parts[1] == "debug_reports") return Kind.REMOVED_FEATURES
+            if (parts.size >= 3 && parts[1] == "wine_logs" && parts[2].startsWith("debug_run_")) return Kind.REMOVED_FEATURES
+        }
+        return if (rel.contains("log")) Kind.LOGS else Kind.OTHER
+    }
+
+    /** Store ids whose containers belong to the removed GOG / Epic / Amazon support. */
+    private val removedStoreContainer = Regex("^xuser-(GOG|EPIC|AMAZON)_.*", RegexOption.IGNORE_CASE)
+
+    /** Files and folders (relative to the data dir) that only removed features wrote. */
+    internal val removedFeaturePaths = listOf(
+        // GOG / Epic / Amazon
+        "files/amazon", "files/epic", "files/manifests", "files/comet", "files/gog_sync_timestamps.json",
+        "files/gog_auth.json", "files/gog-map.json", "files/amazon_sdk", "files/GOG", "files/Amazon",
+        "cache/epic_tokens", "cache/comet-tmp", "cache/comet.log", "cache/epic_chunks", "cache/gog_chunks",
+        "shared_prefs/epic_cloud_saves.xml",
+        // EA and Rockstar launchers
+        "files/ea_credentials.enc", "files/ea", "files/ea_cloud",
+        "files/rockstar_credentials.enc", "files/rockstar", "files/rockstar_cloud",
+        // Box64 / Box86 / WoWBox64 and the glibc containers
+        "files/contents/Box64", "files/contents/WOWBox64", "files/contents/box64", "files/contents/wowbox64",
+        "files/imagefs/usr/bin/box64", "files/imagefs/usr/local/bin/box64", "files/imagefs/usr/local/bin/box86",
+        "files/imagefs/etc/config.box64rc", "files/rcfiles",
+        "files/imagefs_gamenative.txz", "files/imagefs_patches_gamenative.tzst",
+        // removed Steam client modes
+        "files/imagefs/opt/apps/steam-token.exe", "cache/sb_host_ready", "cache/sb_host.log",
+        "files/assets/container_files/proton-9.0-x86_64_container_pattern.tzst",
+        // Bluetooth Steam Controller
+        "files/sc_configs", "shared_prefs/sc_overlay.xml", "shared_prefs/sc_tuning.xml",
+        // boot ads, AI support / debug reports
+        "cache/boot_ads", "cache/support-components", "cache/support-patches", "cache/support_attachments",
+        "files/exit_info/pending_offer",
+    )
+
+    /** Names directly in files/, cache/ or shared_prefs/ that only removed features wrote. */
+    private val removedFeatureNames = mapOf(
+        "files" to listOf(
+            Regex("^eossdk-win64-shipping.*\\.dll$"), // Epic Online Services SDK
+            Regex("^eahost-.*\\.tzst$"), Regex("^rgschost-.*\\.tzst$"), // EA / Rockstar helpers
+        ),
+        "cache" to listOf(
+            Regex("^gog-upload.*\\.gz$"),
+            Regex("^gamenative-v.*\\.apk$"), // the removed in-app updater's downloads
+            Regex("^posthog.*"), // the removed analytics SDK's queues
+        ),
+        "shared_prefs" to listOf(Regex("^posthog.*")),
+    )
+
+    /** Paths inside every container (relative to its root) that only removed features wrote. */
+    internal val removedContainerPaths = listOf(
+        ".ea_cloud", ".rockstar_cloud", // EA / Rockstar cloud-save staging and backups
+        ".gamenative/applied_component.json", ".gamenative/components", ".gamenative/applied_patch.json",
+        ".gamenative/suggestions", ".gamenative/applied_suggestion.json", ".gamenative/runs", "applied_config.json",
+        ".wine/drive_c/windows/system32/wowbox64.dll",
+    )
+
+    /** Paths inside a Steam game's folder that only the removed Rockstar launcher wrote. */
+    internal val removedGamePaths = listOf(".gamenative-rockstar", "socialclub_scauth.txt", "socialclub_scauth.txt.previous")
+
+    /** File names the bundled graphics-driver manifest still lists; anything else in its cache is dead. */
+    @Volatile
+    internal var currentDriverNames: Set<String>? = null
+
+    private fun loadDriverNames(context: Context) {
+        currentDriverNames = runCatching {
+            val text = context.assets.open(app.gamenative.utils.downloader.GraphicsDriverDownloader.GRAPHICS_DRIVER_MANIFEST_FILE)
+                .bufferedReader().use { it.readText() }
+            val arr = org.json.JSONObject(text).getJSONArray("components")
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }.toSet()
+        }.getOrNull()
+    }
+
+    private fun under(rel: String, base: String) = rel == base || rel.startsWith("$base/")
+
+    /**
+     * True for what only removed features left behind: GOG / Epic / Amazon, EA and Rockstar data and
+     * containers; Box64 / Box86 / WoWBox64, glibc and x86_64 Wine/Proton; the removed Steam client modes,
+     * Steam Controller, boot ads, analytics, in-app updater and AI-support files; dead driver downloads.
+     */
+    internal fun isRemovedFeature(rel: String): Boolean {
+        val top = rel.substringBefore('/')
+        if (top == "GOG" || top == "Epic" || top == "Amazon") return true
+        if (removedFeaturePaths.any { under(rel, it) }) return true
+        val parts = rel.split('/')
+        if (parts.size >= 2) {
+            removedFeatureNames[parts[0]]?.let { res -> if (res.any { it.matches(parts[1]) }) return true }
+        }
+        if (parts.size == 2 && parts[0] == "files" && ObsoleteFilesCleanup.isObsoleteFile(parts[1])) return true
+        if (parts.size >= 4 && parts[0] == "files" && parts[1] == "imagefs_shared") {
+            if (parts[2] == "proton" && ObsoleteFilesCleanup.isObsoleteWineDir(parts[3])) return true
+            if (parts[2] == "components" && parts[3].startsWith("wowbox64")) return true
+            if (parts[2] == "home" && parts[3].startsWith("xuser-")) {
+                if (removedStoreContainer.matches(parts[3])) return true
+                val inner = parts.drop(4).joinToString("/")
+                if (inner.isNotEmpty() && removedContainerPaths.any { under(inner, it) }) return true
+            }
+        }
+        if (parts.size >= 4 && parts[0] == "files" && parts[1] == "imagefs" && parts[2] == "opt" &&
+            ObsoleteFilesCleanup.isObsoleteWineDir(parts[3])
+        ) return true
+        if (parts.size >= 4 && parts[0] == "files" && parts[1] == "assets" && parts[2] == "graphics_driver") {
+            val names = currentDriverNames
+            if (names != null && parts[3] !in names) return true
+        }
+        if (parts.size >= 5 && parts[0] == "Steam" && parts[1] == "steamapps" && parts[2] == "common") {
+            val inner = parts.drop(4).joinToString("/")
+            if (removedGamePaths.any { under(inner, it) }) return true
+        }
+        return false
+    }
+
+    /**
+     * The removed stores' folders on external storage: under the chosen install path and under every
+     * volume's possible install roots (the app folder and the public one), so copies left on a volume
+     * the user switched away from are found too. Also the removed debug reports in the app's external files.
+     */
+    private fun externalLeftovers(context: Context): List<File> {
+        val roots = linkedSetOf<File>()
+        runCatching { app.gamenative.PrefManager.externalStoragePath }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { roots.add(File(it)) }
+        runCatching { context.getExternalFilesDirs(null).toList() }.getOrDefault(emptyList()).filterNotNull().forEach { d ->
+            roots.add(d)
+            StorageUtils.publicInstallRoot(d)?.let { roots.add(it) }
+        }
+        val out = linkedSetOf<File>()
+        roots.forEach { r -> listOf("GOG", "Epic", "Amazon").map { File(r, it) }.filterTo(out) { it.exists() } }
+        context.getExternalFilesDir(null)?.let { ext ->
+            File(ext, "debug_reports").takeIf { it.exists() }?.let { out.add(it) }
+            File(ext, "wine_logs").listFiles()?.filterTo(out) { it.name.startsWith("debug_run_") }
+        }
+        return out.map { it.canonicalFile }.distinct()
+    }
+
+    /** Folders whose direct children are checked with [isRemovedFeature]. */
+    private val scanDirs = listOf(
+        "", "files", "cache", "shared_prefs", "files/imagefs_shared/proton", "files/imagefs/opt",
+        "files/imagefs_shared/components", "files/imagefs_shared/home", "files/assets/graphics_driver",
+    )
+
+    /** Everything [isRemovedFeature] covers that exists now, as top-most paths to delete. */
+    fun leftoverFiles(context: Context): List<File> {
+        loadDriverNames(context)
+        val data = context.dataDir
+        val out = linkedSetOf<File>()
+        removedFeaturePaths.map { File(data, it) }.filterTo(out) { it.exists() || isLink(it) }
+        for (dir in scanDirs) {
+            File(data, dir).listFiles()?.forEach { f ->
+                val rel = if (dir.isEmpty()) f.name else "$dir/${f.name}"
+                if (isRemovedFeature(rel)) out.add(f)
+            }
+        }
+        File(data, "files/imagefs_shared/home").listFiles()?.forEach { c ->
+            if (c.name.startsWith("xuser-") && !removedStoreContainer.matches(c.name) && c.isDirectory && !isLink(c)) {
+                removedContainerPaths.map { File(c, it) }.filterTo(out) { it.exists() || isLink(it) }
+            }
+        }
+        File(data, "Steam/steamapps/common").listFiles()?.forEach { g ->
+            if (g.isDirectory && !isLink(g)) removedGamePaths.map { File(g, it) }.filterTo(out) { it.exists() || isLink(it) }
+        }
+        // drop anything already inside another entry
+        val list = out.toList()
+        val inside = list.filter { f -> list.any { o -> o !== f && f.path.startsWith(o.path + "/") } }.toSet()
+        val result = list.filterNot { it in inside }.toMutableList()
+        externalLeftovers(context).filterTo(result) { e -> result.none { e.path.startsWith(it.path + "/") || e.path == it.path } }
+        return result
+    }
+
+    private fun isLink(f: File) = Files.isSymbolicLink(f.toPath())
+
+    /**
+     * Deletes [leftoverFiles]. Store containers go through [ContainerStorageManager.removeContainer]
+     * (which also fixes the active-container link and its control profiles). Returns bytes freed.
+     */
+    suspend fun removeLeftovers(context: Context): Long {
+        var freed = 0L
+        val homeDir = File(context.dataDir, "files/imagefs_shared/home")
+        for (f in leftoverFiles(context)) {
+            val size = when {
+                isLink(f) -> 0L
+                f.isDirectory -> dirSize(f)
+                else -> defaultStatter.stat(f.path)?.allocated ?: f.length()
+            }
+            val ok = if (f.parentFile == homeDir && removedStoreContainer.matches(f.name)) {
+                ContainerStorageManager.removeContainer(context, f.name.removePrefix("xuser-"))
+            } else {
+                com.winlator.core.FileUtils.delete(f) // never follows a symlink out of the tree
+            }
+            if (ok) {
+                freed += size
+                Timber.i("Removed leftover %s", f.path)
+            } else {
+                Timber.w("Could not remove leftover %s", f.path)
+            }
+        }
+        return freed
     }
 
     private fun isArchiveName(name: String) =
@@ -129,7 +334,16 @@ object AppFilesInventory {
             add("" to context.dataDir)
             context.getExternalFilesDir(null)?.parentFile?.let { add("external/" to it) }
         }
-        return measure(roots, cleanableFiles(context).map { it.absolutePath }.toSet(), defaultStatter)
+        loadDriverNames(context)
+        val report = measure(roots, cleanableFiles(context).map { it.absolutePath }.toSet(), defaultStatter)
+        // removed stores' folders outside the measured roots: shown and removable, but not app Data
+        val measured = roots.map { it.second.canonicalPath + "/" }
+        val external = externalLeftovers(context).filter { dir -> measured.none { (dir.path + "/").startsWith(it) } }
+            .sumOf { dirSize(it) + (defaultStatter.stat(it.path)?.allocated ?: 0L) }
+        if (external == 0L) return report
+        val items = report.items.filter { it.kind != Kind.REMOVED_FEATURES } +
+            Item(Kind.REMOVED_FEATURES, (report.items.find { it.kind == Kind.REMOVED_FEATURES }?.bytes ?: 0L) + external, 0L)
+        return report.copy(items = items.sortedByDescending { it.bytes }, leftoverBytes = report.leftoverBytes + external)
     }
 
     /**
@@ -155,7 +369,7 @@ object AppFilesInventory {
             while (stack.isNotEmpty()) {
                 val (file, rel, underCleanable) = stack.removeLast()
                 val st = statter.stat(file.path) ?: continue
-                val kind = if (prefix.isEmpty()) classify(rel) else if (rel.contains("log")) Kind.LOGS else Kind.OTHER
+                val kind = if (prefix.isEmpty()) classify(rel) else classifyExternal(rel)
                 val isClean = underCleanable || file.path in cleanable
                 if (firstTime(st)) {
                     bytes[kind.ordinal] += st.allocated
@@ -167,7 +381,7 @@ object AppFilesInventory {
             }
         }
         val items = Kind.values().map { Item(it, bytes[it.ordinal], clean[it.ordinal]) }.filter { it.bytes > 0 }
-        return Report(items.sortedByDescending { it.bytes }, bytes.sum(), clean.sum())
+        return Report(items.sortedByDescending { it.bytes }, bytes.sum(), clean.sum(), bytes[Kind.REMOVED_FEATURES.ordinal])
     }
 
     /** Deletes [cleanableFiles]; returns the bytes freed (allocated, measured before deleting). */

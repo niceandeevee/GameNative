@@ -27,11 +27,93 @@ class AppFilesInventoryTest {
             "files/imagefs_bionic.txz" to AppFilesInventory.Kind.ARCHIVES,
             "files/steamhost-20261130.2.tzst" to AppFilesInventory.Kind.ARCHIVES,
             "files/gamescope/x.tzst" to AppFilesInventory.Kind.OTHER,
-            "GOG/games/common/x" to AppFilesInventory.Kind.OLD_STORES,
+            "GOG/games/common/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "Epic/games/Fortnite/x.pak" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "Amazon/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/epic/ownership_tokens/a" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/amazon/creds.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/manifests/amazon/1" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/comet/home/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/gog_sync_timestamps.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/comet-tmp/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/contents/Box64/0.3.6/box64" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/contents/WOWBox64/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs/usr/bin/box64" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs/opt/wine-9.2-x86_64/bin/wine" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/proton/proton-9.0-x86_64/bin/wine" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-GOG_1207658924/.wine/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-EPIC_abc/.wine/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/steam.tzst" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/proton-9.0-x86_64.txz" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/assets/container_files/proton-9.0-x86_64_container_pattern.tzst" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/gog_auth.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/amazon_sdk/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/eossdk-win64-shipping-1.19.2.1.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/epic_chunks/abc" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/gog-upload123.gz" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "shared_prefs/epic_cloud_saves.xml" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/boot_ads/a.mp4" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/posthog-disk-queue/1" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "shared_prefs/posthog-android-abc.xml" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/ea_credentials.enc" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/eahost-20260915.3.tzst" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/rgschost-20261013.tzst" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/rockstar/rgschost-1/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/sc_configs/a.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "shared_prefs/sc_tuning.xml" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_gamenative.txz" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs/usr/local/bin/box64" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/rcfiles/box86_64rc-1.rcp" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/components/wowbox64-0.3.8/wowbox64.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/sb_host.log" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/support_attachments/a.png" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/exit_info/pending_offer" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "cache/gamenative-v1.2.3.apk" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.ea_cloud/state.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.rockstar_cloud/backups/1" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.gamenative/runs/1.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/applied_config.json" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/windows/system32/wowbox64.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "Steam/steamapps/common/GTA IV/.gamenative-rockstar/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "Steam/steamapps/common/GTA IV/socialclub_scauth.txt" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            // still used: must stay out of the leftovers
+            "files/imagefs_shared/home/xuser-STEAM_1/.gamenative/fex-codecache.json" to AppFilesInventory.Kind.CONTAINERS,
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/windows/system32/libwow64fex.dll" to AppFilesInventory.Kind.CONTAINERS,
+            "files/imagefs_shared/components/fexcore-2611/x" to AppFilesInventory.Kind.COMPONENTS,
+            "files/lsfg_layers/1.0/x" to AppFilesInventory.Kind.OTHER,
+            "files/exit_info/last" to AppFilesInventory.Kind.OTHER,
+            "cache/gamescope.log" to AppFilesInventory.Kind.APP_CACHE,
+            "Steam/steamapps/common/GTA IV/GTAIV.exe" to AppFilesInventory.Kind.GAMES,
+            "files/contents/Turnip/x" to AppFilesInventory.Kind.CONTENTS,
+            "files/imagefs/opt/proton-9.0-arm64ec" to AppFilesInventory.Kind.SYSTEM_IMAGE,
+            "files/imagefs_shared/home/xuser-STEAM_24240" to AppFilesInventory.Kind.CONTAINERS,
+            "files/imagefs_shared/home/xuser-CUSTOM_GAME_1/x" to AppFilesInventory.Kind.CONTAINERS,
+            "files/assets/container_files/proton-9.0-arm64ec_container_pattern.tzst" to AppFilesInventory.Kind.DOWNLOAD_CACHE,
             "cache/image_cache/1" to AppFilesInventory.Kind.APP_CACHE,
             "databases/app.db" to AppFilesInventory.Kind.OTHER,
         )
         cases.forEach { (rel, kind) -> assertEquals(rel, kind, AppFilesInventory.classify(rel)) }
+    }
+
+    @Test
+    fun externalLeftoversAreFlagged() {
+        assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classifyExternal("files/GOG/games/x"))
+        assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classifyExternal("files/debug_reports/r.zip"))
+        assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classifyExternal("files/wine_logs/debug_run_24240.log"))
+        assertEquals(AppFilesInventory.Kind.LOGS, AppFilesInventory.classifyExternal("files/wine_logs/wine_24240.log"))
+    }
+
+    @Test
+    fun driverDownloadsNoLongerInTheManifestAreLeftovers() {
+        val before = AppFilesInventory.currentDriverNames
+        try {
+            AppFilesInventory.currentDriverNames = setOf("turnip-24.1.0.tzst")
+            assertEquals(AppFilesInventory.Kind.DOWNLOAD_CACHE, AppFilesInventory.classify("files/assets/graphics_driver/turnip-24.1.0.tzst"))
+            assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classify("files/assets/graphics_driver/wrapper-v2.tzst"))
+            assertEquals(AppFilesInventory.Kind.DOWNLOAD_CACHE, AppFilesInventory.classify("files/assets/graphics_driver"))
+        } finally {
+            AppFilesInventory.currentDriverNames = before
+        }
     }
 
     @Test

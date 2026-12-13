@@ -1077,7 +1077,11 @@
     <string name="app_files_kind_anticheat">Anti-cheat / hybrid x86-64 runtime</string>
     <string name="app_files_kind_mods">Mods</string>
     <string name="app_files_kind_steam_staging">Old Steam download staging</string>
-    <string name="app_files_kind_old_stores">GOG / Epic / Amazon games (from older versions)</string>
+    <string name="app_files_kind_removed_features">Leftovers from removed features (Box64, GOG, Epic, Amazon, old Steam modes)</string>
+    <string name="app_files_leftovers_action">Remove leftovers from removed features (%1$s)</string>
+    <string name="app_files_leftovers_title">Remove leftovers?</string>
+    <string name="app_files_leftovers_message">Deletes %1$s left by features this version no longer has: GOG, Epic and Amazon games (including copies on any storage), logins, manifests and containers; EA and Rockstar launcher files and cloud-save backups; Box64, WoWBox64, glibc and x86_64 Wine/Proton; the removed Steam client modes, Steam Controller, boot ads, analytics, in-app updater and AI support files; and graphics driver downloads this version no longer lists. This version can\'t use any of it. Steam games, their containers and saves are not touched. This can\'t be undone.</string>
+    <string name="app_files_leftovers_button">Remove</string>
     <string name="app_files_kind_app_cache">App cache</string>
     <string name="app_files_kind_logs">Logs</string>
     <string name="app_files_kind_other">Other (settings, databases, misc.)</string>
