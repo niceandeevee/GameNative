@@ -1,4 +1,4 @@
-# Depth copy-before-clear test
+# Depth copy test
 
 `cleartest` draws a scene into a depth buffer (left half 0.25, right half 0.75), clears the depth
 and draws a small HUD, the way PD:TH does, then reads the window back. Run through the layer with an
@@ -9,9 +9,20 @@ buffer.
 ```
 glslangValidator -V --vn tri_vert tri.vert -o vert.h
 glslangValidator -V --vn tri_frag tri.frag -o frag.h
-g++ -O1 -o cleartest cleartest.cpp -lvulkan -lX11
+g++ -O1 -o cleartest cleartest.cpp -lvulkan -lX11 -lpthread
 ./cleartest <mid|pass|rp|rpmid|rp2mid|rpundef|img|none> <d24s8|d32s8|d32> [frames]
 ```
 
 Run with `ENABLE_GN_VKBASALT=1`, `VKBASALT_CONFIG_FILE` pointing at a config with `depthCapture = on`,
 and the Khronos validation layer with synchronization validation enabled.
+
+Environment switches:
+
+- `GN_MT=1` records each frame on a fresh thread and presents on the main thread (like DXVK's CS
+  thread).
+- `GN_LAZY=1` makes each frame's GPU work also wait on a semaphore that a "compositor" thread signals
+  only after present has started (3 s on the first frame). A layer that waits for the queue inside
+  present stops there before logging "depth: using", as the shipped copy-before-clear layer did on
+  device.
+- `GN_QUERY=1` keeps an occlusion query open across the scene and the mid-pass clear. The split must
+  then be skipped (CLEARED in the mid modes), and validation must stay clean.

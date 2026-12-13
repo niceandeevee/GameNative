@@ -13,15 +13,23 @@ Changes from upstream:
   sees the added sampled usage too. Depth attachments the game discards (store op DONT_CARE) are
   stored instead, because a tiled GPU never writes discarded depth back to memory. Six "depth report"
   log lines (first present, then every 300) list each candidate's passes, draws, vertices and clears.
-- Copy before clear (ReShade's generic depth "preserve depth buffers"): games often clear depth after
-  the scene (for the HUD or the view model), leaving a cleared buffer at present. The effects read a
-  private copy instead, refreshed right before a clear that ends the segment with the most geometry
-  (vertices drawn since the previous clear, against last frame's biggest), or at present when the
-  scene is still there. Clears on a pass's load op are copied before the pass begins; clears inside a
-  pass (vkCmdClearAttachments) end the pass, copy, and begin it again loading everything (dynamic
-  rendering: the same info with load ops; render passes: a load-everything twin created alongside each
-  single-subpass pass); vkCmdClearDepthStencilImage is copied before. Depth candidates get transfer-src
-  usage for this. Tested with a scene/clear/HUD app in every combination on lavapipe with sync validation.
+- Copy of the scene depth (ReShade's generic depth "copy depth before clear"): games often clear depth
+  after the scene (for the HUD or the view model), leaving a cleared buffer at present. The effects
+  always read a private copy, refreshed right after a pass on the selected depth ends having drawn the
+  scene segment (vertices drawn since the previous clear, against last frame's biggest segment).
+  Copying after the pass, not before the next one, matters: DXVK discards (UNDEFINED transition) before
+  a clearing pass, and records image clears in a command buffer that runs earlier. A clear inside a
+  pass (vkCmdClearAttachments) ends the pass, copies, and begins it again loading everything: dynamic
+  rendering stores every attachment of such a pass for this; render passes use a load-everything twin,
+  made only when every attachment is stored (depth and stencil store ops are kept for this). No split
+  while a query is open in the command buffer (a query begun in a pass must end in it); those clears
+  show up as "scene clears not copied" in the depth report. Depth candidates get transfer-src usage.
+- Never block present on the queue: the layer only waits on fences of its own present-time submits
+  (a ring of four), and the copy's first transition is submitted at the front of the next present batch.
+  vkQueueWaitIdle inside present deadlocked under gamescope's WSI: the game's newest frame waited on an
+  image the compositor gives back only after that present. The lock is released before the driver's
+  present. Tested on lavapipe with sync validation: every scene/clear/HUD combination, recording on
+  another thread, a compositor that releases images late, and open occlusion queries.
 - Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.
