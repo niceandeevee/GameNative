@@ -140,11 +140,11 @@ class AppFilesInventoryTest {
         val root = Files.createTempDirectory("data").toFile()
         try {
             val big = ByteArray(40_000)
-            val proton = File(root, "files/imagefs_shared/proton/p/lib.so").apply { parentFile.mkdirs(); writeBytes(big) }
-            val home = File(root, "files/imagefs_shared/home/xuser-1/lib.so").apply { parentFile.mkdirs() }
+            val proton = File(root, "files/imagefs_shared/proton/p/lib.so").apply { parentFile!!.mkdirs(); writeBytes(big) }
+            val home = File(root, "files/imagefs_shared/home/xuser-1/lib.so").apply { parentFile!!.mkdirs() }
             Files.createLink(home.toPath(), proton.toPath())
             val outside = File(Files.createTempDirectory("outside").toFile(), "huge").apply { writeBytes(ByteArray(400_000)) }
-            Files.createSymbolicLink(File(root, "files/imagefs").toPath().also { it.parent.toFile().mkdirs() }, outside.parentFile.toPath())
+            Files.createSymbolicLink(File(root, "files/imagefs").toPath().also { it.parent.toFile().mkdirs() }, outside.parentFile!!.toPath())
             File(root, "files/imagefs_bionic.txz").writeBytes(ByteArray(8_000))
 
             val report = AppFilesInventory.measure(
@@ -162,7 +162,7 @@ class AppFilesInventoryTest {
             assertTrue((byKind[AppFilesInventory.Kind.SYSTEM_IMAGE]?.bytes ?: 0) < 10_000)
             assertEquals(8_192L, byKind[AppFilesInventory.Kind.ARCHIVES]?.bytes)
             assertEquals(8_192L, report.cleanableBytes)
-            outside.parentFile.deleteRecursively()
+            outside.parentFile!!.deleteRecursively()
         } finally {
             root.deleteRecursively()
         }
