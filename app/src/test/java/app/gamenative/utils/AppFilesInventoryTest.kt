@@ -76,7 +76,10 @@ class AppFilesInventoryTest {
             "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/windows/system32/wowbox64.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
             "Steam/steamapps/common/GTA IV/.gamenative-rockstar/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
             "Steam/steamapps/common/GTA IV/socialclub_scauth.txt" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files/Rockstar Games/Social Club/socialclub.dll" to AppFilesInventory.Kind.REMOVED_FEATURES,
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files (x86)/Rockstar Games/Social Club/x" to AppFilesInventory.Kind.REMOVED_FEATURES,
             // still used: must stay out of the leftovers
+            "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/Program Files/Rockstar Games/GTA IV/x" to AppFilesInventory.Kind.CONTAINERS,
             "files/imagefs_shared/home/xuser-STEAM_1/.gamenative/fex-codecache.json" to AppFilesInventory.Kind.CONTAINERS,
             "files/imagefs_shared/home/xuser-STEAM_1/.wine/drive_c/windows/system32/libwow64fex.dll" to AppFilesInventory.Kind.CONTAINERS,
             "files/imagefs_shared/components/fexcore-2611/x" to AppFilesInventory.Kind.COMPONENTS,

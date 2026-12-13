@@ -152,6 +152,9 @@ object AppFilesInventory {
         ".gamenative/applied_component.json", ".gamenative/components", ".gamenative/applied_patch.json",
         ".gamenative/suggestions", ".gamenative/applied_suggestion.json", ".gamenative/runs", "applied_config.json",
         ".wine/drive_c/windows/system32/wowbox64.dll",
+        // the removed Rockstar launcher's Social Club runtime
+        ".wine/drive_c/Program Files/Rockstar Games/Social Club",
+        ".wine/drive_c/Program Files (x86)/Rockstar Games/Social Club",
     )
 
     /** Paths inside a Steam game's folder that only the removed Rockstar launcher wrote. */
