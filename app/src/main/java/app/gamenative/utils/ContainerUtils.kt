@@ -55,7 +55,7 @@ object ContainerUtils {
     fun setContainerDefaults(context: Context) {
         // Override default driver and DXVK version based on Turnip capability
         if (GPUInformation.isTurnipCapable(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = if (GPUInformation.isAdreno6xx(context)) "1.11.1-sarek" else "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
@@ -65,35 +65,35 @@ object ContainerUtils {
                 if (GPUInformation.isAdreno710_720_732(context)) "System" else WRAPPER_TURNIP_CAPABLE
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdrenoA12(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_A12
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno85x(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_85X
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8EliteGen5(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE_GEN5
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8Elite(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE
             DefaultVersion.ASYNC_CACHE = "1"
         } else {
-            DefaultVersion.WINE_VERSION = "proton-11.0-2-arm64ec-13"
+            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER =
                 if (GPUInformation.isAdrenoGPU(context)) "Wrapper" else "Wrapper-gamenative"
             DefaultVersion.DXVK = "async-1.10.3"
@@ -773,6 +773,67 @@ object ContainerUtils {
         }
     }
 
+    /** Compares version names by their numbers ("11.0-3" > "11.0-2" > "9.0"). */
+    internal fun compareVersionParts(a: String, b: String): Int {
+        val pa = Regex("\\d+").findAll(a.takeWhile { !it.isLetter() }).map { it.value.toLong() }.toList()
+        val pb = Regex("\\d+").findAll(b.takeWhile { !it.isLetter() }).map { it.value.toLong() }.toList()
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val c = (pa.getOrNull(i) ?: -1L).compareTo(pb.getOrNull(i) ?: -1L)
+            if (c != 0) return c
+        }
+        return 0
+    }
+
+    /** Whether [version]'s Proton/Wine build is on disk (its bin folder exists). */
+    private fun isWineInstalled(context: Context, cm: com.winlator.contents.ContentsManager, version: String): Boolean {
+        val path = runCatching { com.winlator.core.WineInfo.fromIdentifier(context, cm, version).path }.getOrNull()
+        return !path.isNullOrEmpty() && File(path, "bin").isDirectory
+    }
+
+    /**
+     * The Proton a new container should get. New containers are built from the default build's files, so
+     * creation fails when that build isn't installed (deleted, or never downloaded). Install it from the
+     * component list first; if that isn't possible, fall back to the newest installed arm64ec Proton.
+     * Null keeps the default (nothing better is available).
+     */
+    internal fun creatableWineVersion(context: Context): String? {
+        val wanted = DefaultVersion.WINE_VERSION
+        val cm = com.winlator.contents.ContentsManager(context)
+        cm.syncContents()
+        if (isWineInstalled(context, cm, wanted)) return wanted
+        try {
+            val manifest = kotlinx.coroutines.runBlocking { ManifestRepository.loadManifest(context) }
+            val entry = (manifest.items[ManifestContentTypes.PROTON].orEmpty() + manifest.items[ManifestContentTypes.WINE].orEmpty())
+                .firstOrNull { it.id.equals(wanted, ignoreCase = true) }
+            if (entry != null) {
+                Timber.i("Default Proton %s is not installed; installing it before creating the container", wanted)
+                val type = if (manifest.items[ManifestContentTypes.WINE].orEmpty().contains(entry)) {
+                    com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_WINE
+                } else {
+                    com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_PROTON
+                }
+                val result = kotlinx.coroutines.runBlocking { ManifestInstaller.installManifestEntry(context, entry, false, type) }
+                if (!result.success) Timber.w("Installing %s failed: %s", wanted, result.message)
+                cm.syncContents()
+                if (isWineInstalled(context, cm, wanted)) return wanted
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Could not install the default Proton %s", wanted)
+        }
+        val fallback = listOf(
+            com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_PROTON,
+            com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_WINE,
+        ).flatMap { cm.getProfiles(it).orEmpty() }
+            .filter { it.verName.contains("arm64ec", ignoreCase = true) }
+            .map { com.winlator.contents.ContentsManager.getEntryName(it).lowercase() to it }
+            .filter { (id, _) -> isWineInstalled(context, cm, id) }
+            .maxWithOrNull { a, b -> compareVersionParts(a.second.verName, b.second.verName).takeIf { it != 0 } ?: a.second.verCode.compareTo(b.second.verCode) }
+            ?.first
+        if (fallback != null) Timber.w("Default Proton %s unavailable; creating the container with %s", wanted, fallback)
+        else Timber.e("Default Proton %s unavailable and no other arm64ec Proton is installed", wanted)
+        return fallback
+    }
+
     private fun createNewContainer(
         context: Context,
         appId: String,
@@ -826,6 +887,7 @@ object ContainerUtils {
         // Set up data for container creation
         val data = JSONObject()
         data.put("name", "container_$containerId")
+        creatableWineVersion(context)?.let { data.put("wineVersion", it) }
 
         // Create the actual container
         val rootDir = ImageFs.find(context).getRootDir()
