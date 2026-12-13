@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <utility>
 #include <atomic>
+#include <mutex>
 #include <memory>
 #include <fstream>
 #include <string>
@@ -43,10 +44,11 @@ namespace vkBasalt
             std::atomic<uint64_t> maxSegLast{0};      // the same for the previous frame
             std::atomic<uint32_t> backups{0};         // copies made before a clear, this frame
             std::atomic<uint32_t> missedClears{0};    // clears we could not copy before, this frame
+            std::atomic<uint64_t> copiedAt{0};        // segVerts when the segment was last copied (0: not yet)
         };
-        // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed right
-        // before the game clears it after drawing the scene (or at present when nothing did), which
-        // is what the effects read. Kept in TRANSFER_DST_OPTIMAL between uses.
+        // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed after the
+        // passes that draw the scene (and before a clear inside such a pass), which is what the
+        // effects read. Kept in TRANSFER_DST_OPTIMAL between uses.
         struct DepthBackup
         {
             VkImage        image  = VK_NULL_HANDLE;
@@ -64,6 +66,8 @@ namespace vkBasalt
         bool     presentFenceUsed[4] = {};
         uint32_t presentFenceNext    = 0;
         int      lastPresentFence    = -1;
+        bool     unfencedSubmit      = false; // a present submit went out without a fence (none could be made)
+        std::mutex queueLock; // our submit + the driver's present, which runs without globalLock
         struct DepthCandidate
         {
             VkFormat      format        = VK_FORMAT_UNDEFINED;

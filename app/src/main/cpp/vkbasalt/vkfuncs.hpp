@@ -44,6 +44,10 @@
     FORVKFUNC(CmdEndQuery) \
     FORVKFUNC(CmdBeginQueryIndexedEXT) \
     FORVKFUNC(CmdEndQueryIndexedEXT) \
+    FORVKFUNC(CmdBeginTransformFeedbackEXT) \
+    FORVKFUNC(CmdEndTransformFeedbackEXT) \
+    FORVKFUNC(CmdBeginConditionalRenderingEXT) \
+    FORVKFUNC(CmdEndConditionalRenderingEXT) \
     FORVKFUNC(CreateFence) \
     FORVKFUNC(DestroyFence) \
     FORVKFUNC(WaitForFences) \

@@ -598,36 +598,56 @@ namespace vkBasalt
     }
 
 
-    // caller holds globalLock. The fence for this present's submit, from a ring of four. Reusing
-    // one waits for a submit four presents old, which no longer depends on anything the compositor
-    // or the game still has to do.
-    static VkFence nextPresentFence(LogicalDevice* pLogicalDevice)
+    // caller holds globalLock. Makes ring slot `slot` ready for a new submit: waits for and resets
+    // its fence if it is still out. Any of our earlier present submits depends only on presents
+    // already made, so waiting for one never waits on the compositor.
+    static bool readyPresentFence(LogicalDevice* pLogicalDevice, int slot)
     {
-        uint32_t slot                    = pLogicalDevice->presentFenceNext;
-        pLogicalDevice->presentFenceNext = (slot + 1) % 4;
-        VkFence& fence                   = pLogicalDevice->presentFences[slot];
+        VkFence& fence = pLogicalDevice->presentFences[slot];
         if (fence == VK_NULL_HANDLE)
         {
             VkFenceCreateInfo info = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
             if (pLogicalDevice->vkd.CreateFence(pLogicalDevice->device, &info, nullptr, &fence) != VK_SUCCESS)
                 fence = VK_NULL_HANDLE;
+            return fence != VK_NULL_HANDLE;
         }
-        else if (pLogicalDevice->presentFenceUsed[slot])
+        if (pLogicalDevice->presentFenceUsed[slot])
         {
             pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &fence, VK_TRUE, UINT64_MAX);
             pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &fence);
             pLogicalDevice->presentFenceUsed[slot] = false;
-            if (pLogicalDevice->lastPresentFence == int(slot))
+            if (pLogicalDevice->lastPresentFence == slot)
                 pLogicalDevice->lastPresentFence = -1;
         }
-        return fence;
+        return true;
+    }
+
+    // caller holds globalLock. The ring slot whose fence this present's submit carries (normally a
+    // submit four presents old is waited for), or -1 when no fence could be created at all.
+    static int nextPresentFence(LogicalDevice* pLogicalDevice)
+    {
+        int slot                         = int(pLogicalDevice->presentFenceNext);
+        pLogicalDevice->presentFenceNext = (pLogicalDevice->presentFenceNext + 1) % 4;
+        if (readyPresentFence(pLogicalDevice, slot))
+            return slot;
+        // could not create this slot's fence: reuse another that exists
+        for (int other = 0; other < 4; other++)
+        {
+            if (pLogicalDevice->presentFences[other] != VK_NULL_HANDLE && readyPresentFence(pLogicalDevice, other))
+                return other;
+        }
+        return -1;
     }
 
     // caller holds globalLock. Whether everything we submitted at present has finished, waiting up
     // to `timeout` ns for it. Only our own submits are waited on, never the queue: the game's
     // newest work can depend on the compositor handing back an image, which needs the present.
+    // After a submit that went out unfenced (no fence could ever be made) nothing is known: false,
+    // so the depth pick never happens and no backup exists to be freed early.
     static bool ourSubmitsDone(LogicalDevice* pLogicalDevice, uint64_t timeout)
     {
+        if (pLogicalDevice->unfencedSubmit)
+            return false;
         int slot = pLogicalDevice->lastPresentFence;
         if (slot < 0 || !pLogicalDevice->presentFenceUsed[slot])
             return true;
@@ -671,6 +691,10 @@ namespace vkBasalt
             if (pFirst && !pFirst->commandBuffersEffect.empty())
                 updateDepthSelection(pLogicalDevice, pFirst->imageExtent);
         }
+        // Our submit and the driver's present (made below without globalLock) use the queue; a
+        // present on another thread must not submit in between.
+        std::unique_lock<std::mutex> queueLock(pLogicalDevice->queueLock);
+
         // a backup made just now starts with this submit (before the effects read it)
         std::vector<VkCommandBuffer> inits;
         inits.swap(pLogicalDevice->pendingInits);
@@ -705,18 +729,24 @@ namespace vkBasalt
             presentSemaphores.push_back(pLogicalSwapchain->semaphores[index]);
 
             // the last submit carries a fence: once it signals, everything we submitted before is done
-            VkFence fence = i + 1 == pPresentInfo->swapchainCount ? nextPresentFence(pLogicalDevice) : VK_NULL_HANDLE;
-            VkResult vr   = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, fence);
-            if (fence != VK_NULL_HANDLE && vr == VK_SUCCESS)
-            {
-                int slot                               = int((pLogicalDevice->presentFenceNext + 3) % 4);
-                pLogicalDevice->presentFenceUsed[slot] = true;
-                pLogicalDevice->lastPresentFence       = slot;
-            }
-
+            int      slot  = i + 1 == pPresentInfo->swapchainCount ? nextPresentFence(pLogicalDevice) : -1;
+            VkFence  fence = slot >= 0 ? pLogicalDevice->presentFences[slot] : VK_NULL_HANDLE;
+            VkResult vr    = pLogicalDevice->vkd.QueueSubmit(pLogicalDevice->queue, 1, &submitInfo, fence);
             if (vr != VK_SUCCESS)
             {
+                if (i == 0) // not submitted: the backups' inits go with the next present
+                    pLogicalDevice->pendingInits.insert(pLogicalDevice->pendingInits.begin(), inits.begin(), inits.end());
                 return vr;
+            }
+            if (slot >= 0)
+            {
+                pLogicalDevice->presentFenceUsed[slot] = true;
+                pLogicalDevice->lastPresentFence       = slot;
+                pLogicalDevice->unfencedSubmit         = false; // this fence covers every earlier submit
+            }
+            else if (i + 1 == pPresentInfo->swapchainCount)
+            {
+                pLogicalDevice->unfencedSubmit = true;
             }
         }
 
@@ -740,6 +770,8 @@ namespace vkBasalt
         // we need to delete the infos of the oldswapchain
 
         Logger::trace("vkDestroySwapchainKHR " + convertToString(swapchain));
+        // our effects on its images may still run; waiting for our own submits is safe here
+        ourSubmitsDone(deviceMap[GetKey(device)].get(), UINT64_MAX);
         swapchainMap[swapchain]->destroy();
         swapchainMap.erase(swapchain);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
@@ -800,9 +832,10 @@ namespace vkBasalt
         bool                     imageless   = false;
         std::vector<VkImageView> views;
     };
-    // Queries open per command buffer on this thread: a pass can't be split while one is active
-    // (one begun inside the pass must end in the same pass instance).
-    static thread_local std::unordered_map<VkCommandBuffer, uint32_t> tlsOpenQueries;
+    // Queries, transform feedback and conditional rendering open per command buffer on this thread:
+    // a pass can't be split while one is active (begun inside a pass, each must end in that pass
+    // instance; transform feedback forbids ending the pass at all).
+    static thread_local std::unordered_map<VkCommandBuffer, uint32_t> tlsUnsplittable;
     static thread_local RecordingPass tlsPass;
 
     namespace
@@ -823,6 +856,7 @@ namespace vkBasalt
             }
             st->clears++;
             st->drawsSinceClear = 0;
+            st->copiedAt        = 0;
         }
 
         // Is the segment drawn since the last clear the scene? As ReShade picks the clear to copy
@@ -1626,11 +1660,16 @@ namespace vkBasalt
         const bool shared   = pRenderingInfo->pStencilAttachment == d;
         bool       resolves = d->resolveMode != VK_RESOLVE_MODE_NONE
                         || (pRenderingInfo->pStencilAttachment && pRenderingInfo->pStencilAttachment->resolveMode != VK_RESOLVE_MODE_NONE);
+        // attachment extension structs live in the game's memory and could not be replayed later
+        bool chains = d->pNext != nullptr || (pRenderingInfo->pStencilAttachment && pRenderingInfo->pStencilAttachment->pNext);
         for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++)
+        {
             resolves = resolves || pRenderingInfo->pColorAttachments[i].resolveMode != VK_RESOLVE_MODE_NONE;
+            chains   = chains || pRenderingInfo->pColorAttachments[i].pNext != nullptr;
+        }
         // only plain passes are split: no extension structs, suspend/resume, secondary contents or
         // resolves we would run early
-        const bool splittable = selected && pRenderingInfo->pNext == nullptr && pRenderingInfo->flags == 0 && !resolves;
+        const bool splittable = selected && pRenderingInfo->pNext == nullptr && pRenderingInfo->flags == 0 && !resolves && !chains;
 
         tlsPass.info  = *pRenderingInfo;
         tlsPass.depth = *d;
@@ -1705,8 +1744,8 @@ namespace vkBasalt
     {
         if (!tlsPass.splittable)
             return false;
-        auto q = tlsOpenQueries.find(commandBuffer);
-        if (q != tlsOpenQueries.end() && q->second > 0)
+        auto q = tlsUnsplittable.find(commandBuffer);
+        if (q != tlsUnsplittable.end() && q->second > 0)
             return false;
         if (tlsPass.legacy)
         {
@@ -1772,7 +1811,19 @@ namespace vkBasalt
             {
                 scoped_lock l(globalLock);
                 if (sceneInOpenPass(pLogicalDevice, commandBuffer, true))
-                    copyScene(pLogicalDevice, commandBuffer, tlsPass.depthAfter);
+                {
+                    // A segment drawn over several passes is copied after the first that makes it the
+                    // scene, then again only once it has grown by a quarter: a few copies per frame at
+                    // most, each covering everything drawn so far.
+                    auto*    st     = pLogicalDevice->depthCandidates[tlsPass.depthImage].stats.get();
+                    uint64_t seg    = st->segVerts.load();
+                    uint64_t copied = st->copiedAt.load();
+                    if (copied == 0 || seg >= copied + copied / 4)
+                    {
+                        copyScene(pLogicalDevice, commandBuffer, tlsPass.depthAfter);
+                        st->copiedAt = seg ? seg : 1;
+                    }
+                }
             }
             tlsPass.open = false;
         }
@@ -1816,14 +1867,14 @@ namespace vkBasalt
 
     static void queryBegun(VkCommandBuffer commandBuffer)
     {
-        tlsOpenQueries[commandBuffer]++;
+        tlsUnsplittable[commandBuffer]++;
     }
 
     static void queryEnded(VkCommandBuffer commandBuffer)
     {
-        auto q = tlsOpenQueries.find(commandBuffer);
-        if (q != tlsOpenQueries.end() && --q->second == 0)
-            tlsOpenQueries.erase(q);
+        auto q = tlsUnsplittable.find(commandBuffer);
+        if (q != tlsUnsplittable.end() && --q->second == 0)
+            tlsUnsplittable.erase(q);
     }
 
     VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginQuery(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t query, VkQueryControlFlags flags)
@@ -1851,10 +1902,43 @@ namespace vkBasalt
         deviceFor(commandBuffer)->vkd.CmdEndQueryIndexedEXT(commandBuffer, queryPool, query, index);
     }
 
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginTransformFeedbackEXT(VkCommandBuffer     commandBuffer,
+                                                                     uint32_t            firstCounterBuffer,
+                                                                     uint32_t            counterBufferCount,
+                                                                     const VkBuffer*     pCounterBuffers,
+                                                                     const VkDeviceSize* pCounterBufferOffsets)
+    {
+        queryBegun(commandBuffer);
+        deviceFor(commandBuffer)->vkd.CmdBeginTransformFeedbackEXT(commandBuffer, firstCounterBuffer, counterBufferCount, pCounterBuffers, pCounterBufferOffsets);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdEndTransformFeedbackEXT(VkCommandBuffer     commandBuffer,
+                                                                   uint32_t            firstCounterBuffer,
+                                                                   uint32_t            counterBufferCount,
+                                                                   const VkBuffer*     pCounterBuffers,
+                                                                   const VkDeviceSize* pCounterBufferOffsets)
+    {
+        queryEnded(commandBuffer);
+        deviceFor(commandBuffer)->vkd.CmdEndTransformFeedbackEXT(commandBuffer, firstCounterBuffer, counterBufferCount, pCounterBuffers, pCounterBufferOffsets);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdBeginConditionalRenderingEXT(VkCommandBuffer                            commandBuffer,
+                                                                        const VkConditionalRenderingBeginInfoEXT* pBegin)
+    {
+        queryBegun(commandBuffer);
+        deviceFor(commandBuffer)->vkd.CmdBeginConditionalRenderingEXT(commandBuffer, pBegin);
+    }
+
+    VKAPI_ATTR void VKAPI_CALL vkBasalt_CmdEndConditionalRenderingEXT(VkCommandBuffer commandBuffer)
+    {
+        queryEnded(commandBuffer);
+        deviceFor(commandBuffer)->vkd.CmdEndConditionalRenderingEXT(commandBuffer);
+    }
+
     // A command buffer being reset (directly or by beginning it again) has no open queries left.
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_BeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo* pBeginInfo)
     {
-        tlsOpenQueries.erase(commandBuffer);
+        tlsUnsplittable.erase(commandBuffer);
         if (tlsPass.cmd == commandBuffer)
             tlsPass.open = false;
         return deviceFor(commandBuffer)->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
@@ -2112,6 +2196,10 @@ extern "C"
         INTERCEPT_OPTIONAL(CmdEndRenderingKHR); \
         INTERCEPT_OPTIONAL(CmdBeginQueryIndexedEXT); \
         INTERCEPT_OPTIONAL(CmdDrawIndirectCount); \
+        INTERCEPT_OPTIONAL(CmdBeginTransformFeedbackEXT); \
+        INTERCEPT_OPTIONAL(CmdEndTransformFeedbackEXT); \
+        INTERCEPT_OPTIONAL(CmdBeginConditionalRenderingEXT); \
+        INTERCEPT_OPTIONAL(CmdEndConditionalRenderingEXT); \
         INTERCEPT_OPTIONAL(CmdDrawIndexedIndirectCount); \
         INTERCEPT_OPTIONAL(CmdEndQueryIndexedEXT); \
         INTERCEPT_OPTIONAL(CreateRenderPass2); \
@@ -2156,7 +2244,18 @@ extern "C"
             vkBasalt::pConfig = std::shared_ptr<vkBasalt::Config>(new vkBasalt::Config());
         }
 
-#define INTERCEPT_OPTIONAL(func) GETPROCADDR(func)
+        // an optional device function is hooked only when the layers below provide it
+#define INTERCEPT_OPTIONAL(func) \
+    if (!std::strcmp(pName, "vk" #func)) \
+    { \
+        if (instance == VK_NULL_HANDLE) \
+            return nullptr; \
+        vkBasalt::scoped_lock l(vkBasalt::globalLock); \
+        auto it = vkBasalt::instanceDispatchMap.find(vkBasalt::GetKey(instance)); \
+        if (it == vkBasalt::instanceDispatchMap.end() || !it->second.GetInstanceProcAddr(instance, pName)) \
+            return nullptr; \
+        return (PFN_vkVoidFunction) &vkBasalt::vkBasalt_##func; \
+    }
         INTERCEPT_CALLS
 #undef INTERCEPT_OPTIONAL
 
