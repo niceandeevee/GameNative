@@ -207,8 +207,7 @@ class VkBasaltEffectsTest {
             val opts = vkBasaltParse(VkBasaltEffects.buildConfig(all, preset, dirs, "None", 100, 100)!!)
             assertEquals(
                 "smaa:rs_user_0_daodan_removetint:rs_user_1_glamarye_glamayre_fast_effects_glamarye_fast_effects_with_fake_gi:" +
-                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:rs_user_1_quint_quint_sharp:" +
-                    "rs_user_2_prod80_pd80_02_bloom:rs_user_2_prod80_pd80_03_filmic_adaptation",
+                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:rs_user_1_quint_quint_sharp",
                 opts["effects"],
             )
             assertEquals("on", opts["depthCapture"])

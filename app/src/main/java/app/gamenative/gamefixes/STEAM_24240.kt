@@ -12,8 +12,11 @@ import app.gamenative.data.GameSource
  * - A realistic post-processing stack, set once (later changes in the container settings are kept;
  *   a changed preset is applied once more): SMAA, Daodan RemoveTint (auto white balance), Glamarye
  *   fake GI / bounce light, OtisFX DepthHaze (aerial perspective), qUINT Lightroom (grading), qUINT
- *   MXAO (ambient occlusion), qUINT DELC sharpen, then prod80 bloom and filmic eye adaptation. No
- *   camera artifacts (grain, flare, chromatic aberration, vignette). The shader files come from the
+ *   MXAO (ambient occlusion) and qUINT DELC sharpen. No camera artifacts (grain, flare, chromatic
+ *   aberration, vignette). The game already renders its own bloom and tonemapping, so prod80 Bloom
+ *   and Filmic Adaptation are left out: Filmic's curve runs on the finished (gamma) image and its
+ *   toe grows with scene brightness, which darkened shadows by 40-50% and crushed a third of a lit
+ *   interior to pure black on device. The shader files come from the
  *   user's (Download/)GameNative/reshade/Shaders (folder prefixes set the run order), with values in
  *   GameNative/reshade/settings/STEAM_24240.conf; effects whose files are missing are skipped.
  */
@@ -35,6 +38,4 @@ const val PDTH_REALISTIC_EFFECTS =
         "user/1_OtisFX/DepthHaze.fx," +
         "user/1_qUINT/qUINT_lightroom.fx," +
         "user/1_qUINT/qUINT_mxao.fx," +
-        "user/1_qUINT/qUINT_sharp.fx," +
-        "user/2_prod80/PD80_02_Bloom.fx," +
-        "user/2_prod80/PD80_03_Filmic_Adaptation.fx"
+        "user/1_qUINT/qUINT_sharp.fx"
