@@ -71,6 +71,7 @@ import app.gamenative.workshop.WorkshopManager
 import com.winlator.container.Container
 import com.winlator.xenvironment.ImageFs
 import dagger.hilt.android.AndroidEntryPoint
+import app.gamenative.service.download.DownloadPowerLocks
 import app.gamenative.service.download.GameDownloadService
 import app.gamenative.service.download.NativeTreeDelete
 import app.gamenative.service.download.SteamDownloadMode
@@ -2285,7 +2286,8 @@ class SteamService : Service(), IChallengeUrlChanged {
 
                         Timber.i("Downloading game to " + defaultAppInstallPath)
 
-                        val outcome = GameDownloadService.downloadSteamApp(
+                        val outcome = DownloadPowerLocks.held(instance!!.applicationContext) {
+                            GameDownloadService.downloadSteamApp(
                             appId = appId,
                             selectedDepots = selectedDepots,
                             branch = branch,
@@ -2300,7 +2302,8 @@ class SteamService : Service(), IChallengeUrlChanged {
                             maxWorkers = speedConfig.maxDownloads,
                             processWorkers = speedConfig.maxDecompress,
                             parentScope = this,
-                        )
+                            )
+                        }
 
                         // Transfer is complete - unregister from GameDownloadService
                         GameDownloadService.unregisterDownload(instance?.applicationContext!!, GameSource.STEAM, appId.toString())

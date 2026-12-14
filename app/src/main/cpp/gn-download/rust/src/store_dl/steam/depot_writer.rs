@@ -195,6 +195,41 @@ pub const VERIFY_YIELD_BATCH: u32 = 256;
 /// one-off timeout.
 pub const RATE_LIMIT_COOLDOWN_MS: u64 = 5_000;
 
+/// How long the window one depot settled at stays valid as the next depot's starting window. A
+/// game is many depots fetched back to back (Black Ops II: 15), and each one used to slow-start
+/// from [`BOOTSTRAP_WINDOW`] again: on-device, every depot spent 5-10 s at 7-11 MB/s re-learning a
+/// link that had just run at 35-40 MB/s, and 19 restarts cost about a minute of a 9-minute install.
+/// Past this age (a paused or queued download) the link may have changed, so it starts cold.
+pub const WARM_START_MAX_AGE: Duration = Duration::from_secs(60);
+
+/// The last depot's final window, whether it was still in slow-start, and when it ended.
+static WARM_WINDOW: Mutex<Option<(usize, bool, Instant)>> = Mutex::new(None);
+
+/// The starting window and slow-start flag a depot inherits from `stored`, if it is recent enough.
+/// A window that left slow-start resumes additive growth from where it settled; one that was still
+/// doubling keeps doubling from there.
+fn warm_start_from(stored: Option<(usize, bool, Instant)>, now: Instant) -> Option<(usize, bool)> {
+    stored
+        .filter(|&(window, _, at)| window > 0 && now.saturating_duration_since(at) <= WARM_START_MAX_AGE)
+        .map(|(window, slow_start, _)| (window, slow_start))
+}
+
+fn take_warm_start(now: Instant) -> Option<(usize, bool)> {
+    if cfg!(test) {
+        return None; // unit tests drive many depots in parallel; keep each one cold and deterministic
+    }
+    warm_start_from(*WARM_WINDOW.lock().ok()?, now)
+}
+
+fn store_warm_start(window: usize, slow_start: bool, now: Instant) {
+    if cfg!(test) {
+        return;
+    }
+    if let Ok(mut slot) = WARM_WINDOW.lock() {
+        *slot = Some((window, slow_start, now));
+    }
+}
+
 /// Sink for engine-side download diagnostics (throughput lines, fallocate fallback notice). Wired by
 /// the JNI layer to `android_log("GN_STEAM_DL", …)`; `None` in tests. Must be `Sync` — it is called
 /// from the fetch/process pools and the reporter thread.
@@ -2953,11 +2988,21 @@ async fn run_async_fetch_driver(
         servers.iter().map(|s| s.host.clone()).collect(),
         Arc::clone(&queue_delay),
     );
-    let mut window = AdaptiveWindow::new(bootstrap, win_min, win_max, Instant::now())
+    let warm = take_warm_start(Instant::now());
+    let mut window = AdaptiveWindow::new(warm.map_or(bootstrap, |(w, _)| w), win_min, win_max, Instant::now())
         // win_max = distinct_hosts × PER_HOST_CAP (capped), so this recovers the host count:
         // the congestion shrink floors there (see the field doc).
         .with_congestion_floor(win_max / PER_HOST_CAP)
         .with_queue_delay(queue_delay);
+    if let Some((_, slow_start)) = warm {
+        window.slow_start = slow_start;
+        if let Some(log) = log {
+            log(&format!(
+                "fetch-window depot={depot_id} warm-start window={} slow_start={slow_start} (from the previous depot)",
+                window.current
+            ));
+        }
+    }
     let mut sched = FetchScheduler::new(servers, PER_HOST_CAP);
     let mut inflight: FuturesUnordered<_> = FuturesUnordered::new();
     let mut ready: VecDeque<ChunkWriteJob> = VecDeque::new();
@@ -3392,6 +3437,13 @@ async fn run_async_fetch_driver(
             }
             crate::store_dl::steam::cdn_probe::mark_bad(install_dir, host);
         }
+    }
+
+    // Hand the learned window to the next depot, unless this one failed or was cancelled.
+    let cancelled = cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    let failed = error_slot.lock().map(|e| e.is_some()).unwrap_or(true);
+    if !cancelled && !failed && window.bps_ewma > 0.0 {
+        store_warm_start(window.current, window.slow_start, Instant::now());
     }
 
     // Close the channel so the process pool drains and exits; dropping `inflight` aborts any
@@ -3968,6 +4020,18 @@ mod tests {
     use super::*;
     use crate::store_dl::steam::crypto::{aes256_cbc_encrypt, aes256_ecb_encrypt_block, AES_BLOCK_BYTES};
     use std::path::PathBuf;
+
+    #[test]
+    fn next_depot_starts_from_the_window_the_last_one_settled_at() {
+        let t = Instant::now();
+        let later = t + Duration::from_secs(5);
+        assert_eq!(warm_start_from(Some((54, false, t)), later), Some((54, false)));
+        assert_eq!(warm_start_from(Some((32, true, t)), later), Some((32, true)));
+        // a paused or queued download starts cold again
+        assert_eq!(warm_start_from(Some((54, false, t)), t + WARM_START_MAX_AGE + Duration::from_secs(1)), None);
+        assert_eq!(warm_start_from(None, later), None);
+        assert_eq!(warm_start_from(Some((0, false, t)), later), None);
+    }
 
     #[cfg(unix)]
     #[test]
