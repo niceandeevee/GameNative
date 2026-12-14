@@ -700,6 +700,8 @@
     <string name="gamescope_hdr">HDR Output (Beta)</string>
     <string name="gamescope_hdr_description">Enable HDR output in Gamescope sessions</string>
     <string name="gamescope_force_grab_cursor">Relative Mouse (Gamescope)</string>
+    <string name="gamescope_composite_cursor">Software Cursor (Gamescope)</string>
+    <string name="gamescope_composite_cursor_description">Draw the mouse pointer into the game image instead of on its own display layer. Turn on if the pointer stops short of the screen edges in a game running below the container resolution. Applies on next launch.</string>
     <string name="gamescope_force_grab_cursor_description">Always lock the pointer so controller and touch aim move the camera smoothly. Turn off if a game\'s menu cursor stops working. Applies on next launch.</string>
     <string name="gamescope_tab_title">Gamescope</string>
     <string name="gamescope_scaling_mode">Scaling Mode</string>

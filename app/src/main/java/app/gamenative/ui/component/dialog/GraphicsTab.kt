@@ -200,6 +200,15 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                         state.config.value = config.copy(gamescopeForceGrabCursor = it)
                     },
                 )
+                SettingsSwitch(
+                    colors = settingsTileColorsAlt(),
+                    title = { Text(text = stringResource(R.string.gamescope_composite_cursor)) },
+                    subtitle = { Text(text = stringResource(R.string.gamescope_composite_cursor_description)) },
+                    state = config.gamescopeCompositeCursor,
+                    onCheckedChange = {
+                        state.config.value = config.copy(gamescopeCompositeCursor = it)
+                    },
+                )
             }
             DxWrapperSection(state)
             // Bionic: Exposed Vulkan Extensions (same UI as Vortek)

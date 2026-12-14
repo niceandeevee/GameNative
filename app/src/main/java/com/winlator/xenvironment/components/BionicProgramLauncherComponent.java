@@ -654,6 +654,14 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private String wrapWithGamescope(String command) {
         String gamescope = environment.getContext().getFilesDir().getPath() + "/gamescope/bin/gamescope";
         linkReshadeShaders();
+        File home = new File(environment.getContext().getFilesDir(), "imagefs/home/xuser");
+        try {
+            if (GamescopeSettings.syncCompositeCursorScript(container, home))
+                Log.i("BionicProgramLauncher", "gamescope composite cursor script in place");
+        }
+        catch (Exception e) {
+            Log.w("BionicProgramLauncher", "gamescope composite cursor script: " + e.getMessage());
+        }
         // HDR output is asked for only when the container asks AND the panel reports HDR types.
         Display.HdrCapabilities hdrCaps = PluviaApp.getDisplayHdrCapabilities();
         final boolean hdr = isHdrSession(hdrCaps);

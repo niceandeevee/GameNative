@@ -66,6 +66,13 @@ class ContainerSettingDefaultFix(
             { c, v -> c.putExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, v) },
         )
 
+        /** Gamescope sessions paint the cursor in the composite instead of on the daemon cursor layer. */
+        fun gamescopeCompositeCursor(enabled: Boolean) = ContainerSettingDefaultFix(
+            "gamescopeCompositeCursor", if (enabled) "1" else "0",
+            { it.getExtra(GamescopeSettings.EXTRA_COMPOSITE_CURSOR, "0") },
+            { c, v -> c.putExtra(GamescopeSettings.EXTRA_COMPOSITE_CURSOR, v) },
+        )
+
         /**
          * The post-processing effects list (comma-separated [app.gamenative.display.VkBasaltEffects] ids).
          * Ids whose shader files are missing are skipped at launch, so this is safe before they are copied.

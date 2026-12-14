@@ -69,6 +69,8 @@ data class ContainerData(
     val gamescopeGuestGl: String = GamescopeSettings.GUEST_GL_DEFAULT,
     /** Gamescope `--force-grab-cursor`: always relative mouse, like the X11 path's raw-motion pointer lock. */
     val gamescopeForceGrabCursor: Boolean = false,
+    /** Gamescope paints the cursor in the composite at the window scale (GamescopeSettings.EXTRA_COMPOSITE_CURSOR). */
+    val gamescopeCompositeCursor: Boolean = false,
     val neuralscaleBackend: String = NeuralscaleSettings.BACKEND_DEFAULT,
     val neuralscaleSync: String = NeuralscaleSettings.SYNC_DEFAULT,
     val neuralscaleSharpness: Int = NeuralscaleSettings.SHARPNESS_DEFAULT,
@@ -188,6 +190,7 @@ data class ContainerData(
                     "gamescopeOutputResolution" to state.gamescopeOutputResolution,
                     "gamescopeGuestGl" to state.gamescopeGuestGl,
                     "gamescopeForceGrabCursor" to state.gamescopeForceGrabCursor,
+                    "gamescopeCompositeCursor" to state.gamescopeCompositeCursor,
                     "neuralscaleBackend" to state.neuralscaleBackend,
                     "neuralscaleSync" to state.neuralscaleSync,
                     "neuralscaleSharpness" to state.neuralscaleSharpness,
@@ -274,6 +277,7 @@ data class ContainerData(
                     gamescopeGuestGl = (savedMap["gamescopeGuestGl"] as? String)
                         ?: GamescopeSettings.GUEST_GL_DEFAULT,
                     gamescopeForceGrabCursor = (savedMap["gamescopeForceGrabCursor"] as? Boolean) ?: false,
+                    gamescopeCompositeCursor = (savedMap["gamescopeCompositeCursor"] as? Boolean) ?: false,
                     neuralscaleBackend = (savedMap["neuralscaleBackend"] as? String)
                         ?: NeuralscaleSettings.BACKEND_DEFAULT,
                     neuralscaleSync = (savedMap["neuralscaleSync"] as? String)
