@@ -461,6 +461,26 @@ public abstract class WineUtils {
         return Collections.unmodifiableList(names);
     }
 
+    /**
+     * Keeps the Bluetooth driver service disabled. Checked on every launch: the startup-selection marker
+     * applies the service list once, and a prefix update (wineboot re-running wine.inf after a Wine
+     * change) puts winebth back to auto-start, after which it failed to load on every boot again
+     * ("ZwLoadDriver ... winebth: c00000e5", "Auto-start service winebth failed: 1359") while wineboot
+     * waited for it. Only reads the hive when nothing needs changing.
+     */
+    public static void ensureBluetoothServiceDisabled(Container container) {
+        File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
+        if (!systemRegFile.isFile()) return;
+        String key = "System\\CurrentControlSet\\Services\\winebth";
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            registryEditor.setCreateKeyIfNotExist(false);
+            Integer start = registryEditor.getDwordValue(key, "Start", null);
+            if (start == null || start == 4) return;
+            registryEditor.setDwordValue(key, "Start", 4);
+            Log.i("WineUtils", "Disabled the winebth service again (Start was " + start + ")");
+        }
+    }
+
     public static void changeServicesStatus(Container container, boolean onlyEssential) {
         final String[] services = SERVICE_DEFAULTS;
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");

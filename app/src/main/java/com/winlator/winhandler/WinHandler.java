@@ -71,6 +71,8 @@ public class WinHandler {
     // UDP gamepad state per client port. Guarded by actions.
     private final SparseArray<GamepadStatePort> gamepadStatePorts = new SparseArray<>();
     private volatile boolean initReceived;
+    /** SystemClock.elapsedRealtime() of the last INIT, 0 before the first. */
+    private volatile long initReceivedAtMs;
     private Thread initTimeoutThread;
     private InetAddress localhost;
     private OnGetProcessInfoListener onGetProcessInfoListener;
@@ -619,6 +621,11 @@ public class WinHandler {
         }
     }
 
+    /** When winhandler.exe last said INIT (SystemClock.elapsedRealtime()), 0 before the first. */
+    public long getInitReceivedAtMs() {
+        return initReceivedAtMs;
+    }
+
     public OnGetProcessInfoListener getOnGetProcessInfoListener() {
         return onGetProcessInfoListener;
     }
@@ -744,6 +751,7 @@ public class WinHandler {
             case RequestCodes.INIT:
                 Log.i(TAG, "WinHandler INIT received from port " + port);
                 this.initReceived = true;
+                this.initReceivedAtMs = android.os.SystemClock.elapsedRealtime();
                 synchronized (this.actions) {
                     this.actions.notify();
                 }
