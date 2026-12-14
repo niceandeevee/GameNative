@@ -3958,11 +3958,18 @@ internal fun explicitAffinityMask(cpuList: String?, fallback: String): Int {
  * starts would inherit that environment instead of the game's, and the game
  * would run without the controller shim. It is therefore started after each
  * guest launch, and only once the guest's own wineserver is up.
+ *
+ * It used to wait a fixed [delay] after that, and the title then took input only about 2 s after its
+ * first frame (Disgaea 5: first frame 35.9 s, gn-activate 37.8 s). winhandler.exe saying INIT means the
+ * prefix has booted and the desktop is up, so the helper now starts [afterInit] after that, or after
+ * [delay] when no INIT arrives.
  */
 private fun armGamescopeWindowHelper(
     context: Context,
     launcher: GuestProgramLauncherComponent,
-    delay: Long = 8_000L, /** Delay between the guest's wineserver coming up and the helper. */
+    initReceivedAtMs: () -> Long,
+    delay: Long = 8_000L, /** Longest wait between the guest's wineserver coming up and the helper. */
+    afterInit: Long = 500L, /** Wait after winhandler.exe's INIT. */
     serverTimeout: Long = 120_000L, /** How long to wait for the guest's wineserver. */
 ) {
     val bionic = launcher as? BionicProgramLauncherComponent ?: return
@@ -3975,6 +3982,7 @@ private fun armGamescopeWindowHelper(
     val launches = AtomicInteger()
     bionic.setOnGuestStarted {
         val launch = launches.incrementAndGet()
+        val startedAt = SystemClock.elapsedRealtime()
         Thread {
             runCatching {
                 val deadline = SystemClock.elapsedRealtime() + serverTimeout
@@ -3986,7 +3994,12 @@ private fun armGamescopeWindowHelper(
                     }
                     Thread.sleep(250)
                 }
-                Thread.sleep(delay)
+                val latest = SystemClock.elapsedRealtime() + delay
+                while (initReceivedAtMs() < startedAt && SystemClock.elapsedRealtime() < latest) {
+                    if (launch != launches.get()) return@Thread
+                    Thread.sleep(100)
+                }
+                if (initReceivedAtMs() >= startedAt) Thread.sleep(afterInit)
                 if (launch != launches.get() || !ProcessHelper.isWineServerRunning()) return@Thread
                 bionic.execShellCommand("wine $winePath --watch")
             }.onFailure { Timber.w(it, "gn-activate spawn failed") }
@@ -4354,7 +4367,9 @@ private fun setupXEnvironment(
         context, appId, container, bootToContainer, testGraphics, appLaunchInfo, envVars,
         guestProgramLauncherComponent, gameSource, offline, finalExecArgs,
     )
-    gameExecutable = "wine explorer /desktop=shell," + xServer.screenInfo + " " + startCommand +
+    // "explorer.exe", not "explorer": Wine's loader only finds a program without its extension through
+    // start.exe /exec, an extra process whose search for "explorer.*" listed all of system32 on every launch.
+    gameExecutable = "wine explorer.exe /desktop=shell," + xServer.screenInfo + " " + startCommand +
         // Under real Steam the command line is steam.exe's; the arguments went to the game instead.
         (if (finalExecArgs.isNotEmpty() && !execArgsPassedToGame) " $finalExecArgs" else "")
     preInstallCommands = PreInstallSteps.getPreInstallCommands(
@@ -4375,6 +4390,13 @@ private fun setupXEnvironment(
     val dllOverrides = envVars.get("WINEDLLOVERRIDES")
     if (!dllOverrides.contains("winemenubuilder")) {
         envVars.put("WINEDLLOVERRIDES", if (dllOverrides.isEmpty()) "winemenubuilder.exe=d" else "$dllOverrides;winemenubuilder.exe=d")
+    }
+    // Proton's explorer starts tabtip.exe (the Steam Deck touch keyboard trigger) in every session. Nothing
+    // here uses it: it was one more process to boot, and its UI Automation thread loaded oleacc and
+    // uiautomationcore and queried every new game window. A container can name tabtip itself to keep it.
+    val overridesWithMenu = envVars.get("WINEDLLOVERRIDES")
+    if (!overridesWithMenu.contains("tabtip", ignoreCase = true)) {
+        envVars.put("WINEDLLOVERRIDES", "$overridesWithMenu;tabtip.exe=d")
     }
     // No Steam overlay in any game launched through the real Steam client. Steam injects
     // gameoverlayrenderer(64).dll into the game, where it hooks every graphics API and costs time each
@@ -4614,7 +4636,7 @@ private fun setupXEnvironment(
     environment.addComponent(guestProgramLauncherComponent)
 
     if (sessionDisplay == SessionDisplay.GAMESCOPE) {
-        armGamescopeWindowHelper(context, guestProgramLauncherComponent)
+        armGamescopeWindowHelper(context, guestProgramLauncherComponent, { xServer.winHandler.initReceivedAtMs })
     }
 
     environment.addComponent(WineRequestComponent())
@@ -5549,6 +5571,9 @@ private suspend fun setupWineSystemFiles(
         container.putExtra("startupSelection", startupSelection)
         containerDataChanged = true
     }
+
+    runCatching { WineUtils.ensureBluetoothServiceDisabled(container) }
+        .onFailure { Timber.w(it, "Could not check the winebth service") }
 
     if (containerDataChanged) container.saveData()
 }

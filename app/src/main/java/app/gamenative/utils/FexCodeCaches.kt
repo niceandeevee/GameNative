@@ -473,7 +473,7 @@ object FexCodeCaches {
                 for ((fileId, record) in libraries) {
                     val offsets = blocks[fileId] ?: continue
                     val path = recordPath(record)
-                    if (isWineBuiltin(path)) {
+                    if (isWineBuiltin(path) && isWineBuiltinFile(resolveImageFile(container, path))) {
                         builtins++
                         continue
                     }
@@ -523,6 +523,37 @@ object FexCodeCaches {
 
     // Wine substitutes its own builtins for these at load time, so a cache compiled from the file is invalid.
     private fun isWineBuiltin(path: String): Boolean = path.lowercase(Locale.ROOT).contains(":\\windows\\")
+
+    /**
+     * Whether an image under the Windows folder really is one of Wine's: builtin and placeholder PE files
+     * carry "Wine builtin DLL" / "Wine placeholder DLL" at offset 64 (the DOS stub). x86-64 files placed
+     * there that aren't Wine's own (DXVK's d3d11/dxgi, GameNative's winhandler.exe) were left out with the
+     * builtins and so were translated from scratch on every launch. [matchesFile] still checks that the
+     * file at the path is the image that ran. A file that can't be read counts as a builtin.
+     */
+    internal fun isWineBuiltinFile(file: File?): Boolean {
+        if (file == null) return true
+        return try {
+            val header = ByteArray(WINE_MARKER_OFFSET + WINE_MARKER_BYTES)
+            val read = file.inputStream().use { input ->
+                var total = 0
+                while (total < header.size) {
+                    val n = input.read(header, total, header.size - total)
+                    if (n < 0) break
+                    total += n
+                }
+                total
+            }
+            if (read < header.size) return true
+            val marker = String(header, WINE_MARKER_OFFSET, WINE_MARKER_BYTES, Charsets.ISO_8859_1)
+            marker.startsWith("Wine builtin DLL") || marker.startsWith("Wine placeholder DLL")
+        } catch (e: Exception) {
+            true
+        }
+    }
+
+    private const val WINE_MARKER_OFFSET = 64
+    private const val WINE_MARKER_BYTES = 20
 
     /**
      * The helper DLLs game fixes place next to a game (GameDirAssetFix: steamcache's xinput1_3.dll,

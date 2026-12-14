@@ -65,4 +65,31 @@ class WineUtilsTest {
         // Catch-all drive so host files outside every other drive still get a DOS path (WPF font URIs).
         verify { FileUtils.symlink("/", "$expectedDosdevicesPath/w:") }
     }
+
+    private fun systemReg(start: String?): File = File(rootDir, ".wine/system.reg").apply {
+        writeText(
+            "WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n" +
+                "[System\\\\CurrentControlSet\\\\Services\\\\winebth] 1700000000\n" +
+                "\"DisplayName\"=\"Bluetooth\"\n" +
+                (if (start != null) "\"Start\"=dword:$start\n" else "") + "\n",
+        )
+    }
+
+    @Test
+    fun ensureBluetoothServiceDisabled_putsAnAutoStartWinebthBackToDisabled() {
+        every { container.rootDir } returns rootDir
+        val reg = systemReg("00000002")
+        WineUtils.ensureBluetoothServiceDisabled(container)
+        val editor = WineRegistryEditor(reg)
+        editor.use { org.junit.Assert.assertEquals(4, it.getDwordValue("System\\CurrentControlSet\\Services\\winebth", "Start")) }
+    }
+
+    @Test
+    fun ensureBluetoothServiceDisabled_leavesADisabledServiceUntouched() {
+        every { container.rootDir } returns rootDir
+        val reg = systemReg("00000004")
+        val before = reg.readText()
+        WineUtils.ensureBluetoothServiceDisabled(container)
+        org.junit.Assert.assertEquals(before, reg.readText())
+    }
 }
