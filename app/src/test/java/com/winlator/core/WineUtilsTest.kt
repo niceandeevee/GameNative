@@ -114,4 +114,32 @@ class WineUtilsTest {
         }
         org.junit.Assert.assertFalse(reg.readText().contains("CurrentControlSet"))
     }
+
+    @Test
+    fun ensureBluetoothServiceDisabled_removesTheRootWinebthDevice() {
+        every { container.rootDir } returns rootDir
+        val reg = File(rootDir, ".wine/system.reg").apply {
+            writeText(
+                "WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n" +
+                    "[System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBTH] 1700000000\n\"Service\"=\"winebth\"\n\n" +
+                    "[System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBTH\\\\Device Parameters] 1700000000\n\n" +
+                    "[System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBUS] 1700000000\n\"Service\"=\"winebus\"\n\n",
+            )
+        }
+        WineUtils.ensureBluetoothServiceDisabled(container)
+        val text = reg.readText()
+        org.junit.Assert.assertFalse(text.contains("WINEBTH"))
+        org.junit.Assert.assertTrue(text.contains("WINEBUS"))
+    }
+
+    @Test
+    fun removeStaleRegistrySaveTemp_deletesOnlyTheTempFile() {
+        every { container.rootDir } returns rootDir
+        every { container.basePrefix } returns ""
+        val temp = File(rootDir, ".wine/savereg.tmp").apply { writeText("partial") }
+        val reg = File(rootDir, ".wine/system.reg").apply { writeText("WINE REGISTRY Version 2\n") }
+        WineUtils.removeStaleRegistrySaveTemp(container)
+        org.junit.Assert.assertFalse(temp.exists())
+        org.junit.Assert.assertTrue(reg.exists())
+    }
 }
