@@ -174,7 +174,7 @@ object SteamInstallScriptRegistry {
      * redist\DirectX\dxsetup.exe and vcredist on first launch, which under Wine takes minutes of a
      * black screen before the game starts. Needs the network; offline launches keep earlier marks.
      */
-    private fun applyInlineRunProcessMarks(prefixDir: File, gameDir: File, appId: Int) {
+    internal fun applyInlineRunProcessMarks(prefixDir: File, gameDir: File, appId: Int) {
         if (!File(prefixDir, "system.reg").isFile) return
         // The fetch is two Steam round trips (up to 10 s) on the launch thread. Once this prefix has the
         // marks for the app's current change number, later launches skip it.
@@ -187,6 +187,9 @@ object SteamInstallScriptRegistry {
         fun markDone() {
             if (changeNumber > 0) runCatching { stamp.writeText(changeNumber.toString()) }
         }
+        // Most apps have no inline script. Without the stamp they repeated the two PICS round trips on
+        // every launch, on the launch thread, before Wine starts.
+        if (script === KeyValue.INVALID) return markDone()
         val runProcess = script["Run Process"].takeUnless { it === KeyValue.INVALID } ?: return markDone()
         val entries = parseRunProcessMarks(runProcess, appId, gameDir)
         if (entries.isEmpty() || allPresent(prefixDir, entries)) return markDone()

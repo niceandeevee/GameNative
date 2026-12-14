@@ -302,7 +302,7 @@ public final class LinuxFexHybrid {
         return name.equals("LD_PRELOAD") || name.equals("LD_LIBRARY_PATH") || name.equals("HODLL")
                 || name.equals("WINEDLLPATH") || name.equals("WINELOADER") || name.equals("WINESERVER")
                 || name.startsWith("REDIRECT_") || name.startsWith("FEX_")
-                || name.equals("VK_LAYER_PATH") || name.equals("GST_PLUGIN_PATH")
+                || name.equals("VK_LAYER_PATH") || name.equals("GST_PLUGIN_PATH") || name.equals("GST_PLUGIN_SYSTEM_PATH_1_0")
                 || name.startsWith("ADRENOTOOLS_") || name.startsWith("WRAPPER_");
     }
 
