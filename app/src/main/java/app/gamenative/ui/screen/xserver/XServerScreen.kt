@@ -5032,7 +5032,8 @@ private fun exit(
             val trashDir = File(container.rootDir, ".local/share/Trash")
             val children = trashDir.listFiles()
             if (children == null) {
-                Timber.w("Trash dir missing or unreadable: ${trashDir.path}")
+                // No Trash folder is the normal case: nothing was ever deleted to it.
+                if (trashDir.exists()) Timber.w("Trash dir unreadable: ${trashDir.path}")
             } else if (children.isEmpty()) {
                 Timber.d("Trash empty")
             } else {
@@ -5575,6 +5576,7 @@ private suspend fun setupWineSystemFiles(
     }
 
     runCatching { WineUtils.ensureBluetoothServiceDisabled(container) }
+    runCatching { WineUtils.removeStaleRegistrySaveTemp(container) }
         .onFailure { Timber.w(it, "Could not check the winebth service") }
 
     if (containerDataChanged) container.saveData()

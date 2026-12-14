@@ -322,6 +322,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         // GStreamer's built-in system path is the same folder spelled /data/data/..., so without this it
         // scanned (and dlopen-tested) every plugin a second time whenever Wine started a media pipeline.
         envVars.put("GST_PLUGIN_SYSTEM_PATH_1_0", "");
+        removeUnloadableGstPlugin(rootDir);
         envVars.put("VK_LAYER_PATH", rootDir.getPath() + "/usr/share/vulkan/implicit_layer.d" + ":" + rootDir.getPath() + "/usr/share/vulkan/explicit_layer.d");
         envVars.put("WINE_NO_DUPLICATE_EXPLORER", "1");
         envVars.put("PREFIX", rootDir.getPath() + "/usr");
@@ -657,6 +658,18 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     }
 
     /** Prefix {@code command} with the gamescope wrapper used for guest launches. */
+    /**
+     * GStreamer's OpenSL ES sink fails to load on Android 16 ("dlopen failed: cannot locate symbol
+     * OpenSSL_add_all_algorithms referenced by /system/lib64/libsqlite.so"), and it was tried again in every
+     * session that started a media pipeline. Wine's GStreamer pipelines decode into appsinks and never use
+     * an audio sink, so the plugin has no user.
+     */
+    private static void removeUnloadableGstPlugin(File rootDir) {
+        File plugin = new File(rootDir, "usr/lib/gstreamer-1.0/libgstopensles.so");
+        if (plugin.exists() && plugin.delete())
+            Log.i("BionicProgramLauncher", "Removed " + plugin.getPath() + " (unused, and fails to load)");
+    }
+
     private String wrapWithGamescope(String command) {
         gamescopeWrapped = true;
         String gamescope = environment.getContext().getFilesDir().getPath() + "/gamescope/bin/gamescope";

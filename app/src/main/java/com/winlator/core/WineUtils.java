@@ -473,6 +473,12 @@ public abstract class WineUtils {
         if (!systemRegFile.isFile()) return;
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
             registryEditor.setCreateKeyIfNotExist(false);
+            // services.exe auto-starts the service of every ROOT-enumerated device whatever its Start value
+            // (is_root_pnp_service), and wineboot registers winebth as root\wine\winebth. Removing that device
+            // is what keeps the driver from loading; wineboot only adds it back on a prefix update.
+            for (String key : rootDeviceKeys("WINEBTH")) {
+                if (registryEditor.removeKey(key, true)) Log.i("WineUtils", "Removed the " + key + " device so winebth isn't started");
+            }
             for (String key : serviceKeys("winebth")) {
                 Integer start = registryEditor.getDwordValue(key, "Start", null);
                 if (start == null || start == 4) continue;
@@ -493,6 +499,31 @@ public abstract class WineUtils {
                 "System\\CurrentControlSet\\Services\\" + name,
                 "System\\ControlSet001\\Services\\" + name,
         };
+    }
+
+    static String[] rootDeviceKeys(String device) {
+        return new String[] {
+                "System\\CurrentControlSet\\Enum\\ROOT\\WINE\\" + device,
+                "System\\ControlSet001\\Enum\\ROOT\\WINE\\" + device,
+        };
+    }
+
+    /**
+     * Proton's NtFlushKey writes the registry through a fixed temp file, savereg.tmp in the prefix, opened
+     * with O_EXCL. One left behind by a session that ended mid-save made every later flush fail with
+     * EEXIST ("errno_to_status Converting errno 17", "registry_flush_thread Failed flushing registry").
+     * Wine isn't running when this is called, so no flush can be using it.
+     */
+    public static void removeStaleRegistrySaveTemp(Container container) {
+        File[] dirs = {
+                new File(container.getRootDir(), ".wine"),
+                container.getBasePrefix().isEmpty() ? null : new File(container.getBasePrefix()),
+        };
+        for (File dir : dirs) {
+            if (dir == null) continue;
+            File temp = new File(dir, "savereg.tmp");
+            if (temp.exists() && temp.delete()) Log.i("WineUtils", "Removed stale " + temp.getPath());
+        }
     }
 
     public static void changeServicesStatus(Container container, boolean onlyEssential) {
