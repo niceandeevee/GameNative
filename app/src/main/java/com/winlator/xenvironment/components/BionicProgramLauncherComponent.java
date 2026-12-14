@@ -136,6 +136,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     public void setPreUnpack(Runnable r) { this.preUnpack = r; }
     // Runs after each guest launch, with the guest's own wine already spawned.
     private Runnable onGuestStarted;
+    private volatile boolean gamescopeWrapped;
     public void setOnGuestStarted(Runnable r) { this.onGuestStarted = r; }
     @Override
     public void start() {
@@ -148,8 +149,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 Log.e("BionicProgramLauncherComponent", wineInfo.identifier() + " is not an arm64ec Wine; this build runs games on FEX only");
             if (preUnpack != null) preUnpack.run();
             FexCodeCaches.onGuestReady(this);
+            gamescopeWrapped = false;
             pid = execGuestProgram();
             Log.d("BionicProgramLauncherComponent", "Process " + pid + " started");
+            if (pid != -1 && gamescopeWrapped) app.gamenative.display.GamescopePriority.raiseWhenGuestUp(pid);
             if (pid != -1 && onGuestStarted != null) onGuestStarted.run();
             SteamService.setKeepAlive(true);
         }
@@ -655,6 +658,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
     /** Prefix {@code command} with the gamescope wrapper used for guest launches. */
     private String wrapWithGamescope(String command) {
+        gamescopeWrapped = true;
         String gamescope = environment.getContext().getFilesDir().getPath() + "/gamescope/bin/gamescope";
         linkReshadeShaders();
         File home = new File(environment.getContext().getFilesDir(), "imagefs/home/xuser");

@@ -471,14 +471,28 @@ public abstract class WineUtils {
     public static void ensureBluetoothServiceDisabled(Container container) {
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
         if (!systemRegFile.isFile()) return;
-        String key = "System\\CurrentControlSet\\Services\\winebth";
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
             registryEditor.setCreateKeyIfNotExist(false);
-            Integer start = registryEditor.getDwordValue(key, "Start", null);
-            if (start == null || start == 4) return;
-            registryEditor.setDwordValue(key, "Start", 4);
-            Log.i("WineUtils", "Disabled the winebth service again (Start was " + start + ")");
+            for (String key : serviceKeys("winebth")) {
+                Integer start = registryEditor.getDwordValue(key, "Start", null);
+                if (start == null || start == 4) continue;
+                registryEditor.setDwordValue(key, "Start", 4);
+                Log.i("WineUtils", "Disabled the winebth service again (Start was " + start + ")");
+            }
         }
+    }
+
+    /**
+     * Where a service's key can live in system.reg. Older prefixes keep the services under a real
+     * CurrentControlSet key; prefixes made by newer Wine keep them under ControlSet001 and make
+     * CurrentControlSet a link, which a write to the CurrentControlSet path never reaches. The editor
+     * never creates either key here, so the path a prefix doesn't use is skipped.
+     */
+    static String[] serviceKeys(String name) {
+        return new String[] {
+                "System\\CurrentControlSet\\Services\\" + name,
+                "System\\ControlSet001\\Services\\" + name,
+        };
     }
 
     public static void changeServicesStatus(Container container, boolean onlyEssential) {
@@ -491,7 +505,7 @@ public abstract class WineUtils {
             for (String service : services) {
                 String name = service.substring(0, service.indexOf(":"));
                 int value = onlyEssential ? 4 : Character.getNumericValue(service.charAt(service.length()-1));
-                registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\"+name, "Start", value);
+                for (String key : serviceKeys(name)) registryEditor.setDwordValue(key, "Start", value);
             }
         }
     }
