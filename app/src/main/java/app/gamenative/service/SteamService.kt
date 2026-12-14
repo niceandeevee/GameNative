@@ -626,6 +626,7 @@ class SteamService : Service(), IChallengeUrlChanged {
          * "Run Process" steps on first launch, so the caller needs it to mark them as already run.
          * Returns null when offline or when the app has no inline script.
          */
+        /** The app's inline install script; [KeyValue.INVALID] when it has none, null when PICS couldn't be asked. */
         suspend fun fetchInlineInstallScript(appId: Int): KeyValue? {
             val svc = instance ?: return null
             if (!isConnected) return null
@@ -638,8 +639,10 @@ class SteamService : Service(), IChallengeUrlChanged {
                     apps = listOf(PICSRequest(id = appId, accessToken = accessToken)),
                     packages = emptyList(),
                 ).await().results.firstNotNullOfOrNull { it.apps[appId] } ?: return null
+                // KeyValue.INVALID (not null) when the app has no inline install script, so the caller can
+                // record that and stop asking on every launch; null stays "couldn't find out".
                 remote.keyValues["config"]["installscript"]
-                    .takeIf { it !== KeyValue.INVALID && it.children.isNotEmpty() }
+                    .takeIf { it !== KeyValue.INVALID && it.children.isNotEmpty() } ?: KeyValue.INVALID
             } catch (e: Exception) {
                 Timber.w(e, "fetchInlineInstallScript: PICS failed for appId=$appId")
                 null
