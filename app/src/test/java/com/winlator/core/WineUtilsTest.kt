@@ -66,10 +66,10 @@ class WineUtilsTest {
         verify { FileUtils.symlink("/", "$expectedDosdevicesPath/w:") }
     }
 
-    private fun systemReg(start: String?): File = File(rootDir, ".wine/system.reg").apply {
+    private fun systemReg(start: String?, controlSet: String = "CurrentControlSet"): File = File(rootDir, ".wine/system.reg").apply {
         writeText(
             "WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n" +
-                "[System\\\\CurrentControlSet\\\\Services\\\\winebth] 1700000000\n" +
+                "[System\\\\$controlSet\\\\Services\\\\winebth] 1700000000\n" +
                 "\"DisplayName\"=\"Bluetooth\"\n" +
                 (if (start != null) "\"Start\"=dword:$start\n" else "") + "\n",
         )
@@ -91,5 +91,27 @@ class WineUtilsTest {
         val before = reg.readText()
         WineUtils.ensureBluetoothServiceDisabled(container)
         org.junit.Assert.assertEquals(before, reg.readText())
+    }
+
+    @Test
+    fun ensureBluetoothServiceDisabled_reachesServicesUnderControlSet001() {
+        every { container.rootDir } returns rootDir
+        val reg = systemReg("00000002", controlSet = "ControlSet001")
+        WineUtils.ensureBluetoothServiceDisabled(container)
+        WineRegistryEditor(reg).use {
+            org.junit.Assert.assertEquals(4, it.getDwordValue("System\\ControlSet001\\Services\\winebth", "Start"))
+            org.junit.Assert.assertNull(it.getDwordValue("System\\CurrentControlSet\\Services\\winebth", "Start", null))
+        }
+    }
+
+    @Test
+    fun changeServicesStatus_disablesServicesUnderControlSet001() {
+        every { container.rootDir } returns rootDir
+        val reg = systemReg("00000002", controlSet = "ControlSet001")
+        WineUtils.changeServicesStatus(container, true)
+        WineRegistryEditor(reg).use {
+            org.junit.Assert.assertEquals(4, it.getDwordValue("System\\ControlSet001\\Services\\winebth", "Start"))
+        }
+        org.junit.Assert.assertFalse(reg.readText().contains("CurrentControlSet"))
     }
 }

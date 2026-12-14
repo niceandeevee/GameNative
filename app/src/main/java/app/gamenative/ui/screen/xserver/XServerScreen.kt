@@ -4398,12 +4398,13 @@ private fun setupXEnvironment(
     if (!overridesWithMenu.contains("tabtip", ignoreCase = true)) {
         envVars.put("WINEDLLOVERRIDES", "$overridesWithMenu;tabtip.exe=d")
     }
-    // No Steam overlay in any game launched through the real Steam client. Steam injects
+    // No Steam overlay in any game, through the real Steam client or the steamclient loader (which loaded
+    // gameoverlayrenderer64.dll into Disgaea 5 as well). Steam injects
     // gameoverlayrenderer(64).dll into the game, where it hooks every graphics API and costs time each
     // frame; under Wine it hung or crashed Black Ops, Viscera Cleanup Detail and others (seven games had
     // it turned off one by one), and it can't be opened from a touch screen. A container that needs it
     // can name gameoverlayrenderer in its own WINEDLLOVERRIDES (e.g. gameoverlayrenderer=n), which wins.
-    if (container.isLaunchRealSteam) {
+    run {
         val overrides = envVars.get("WINEDLLOVERRIDES")
         if (!overrides.contains("gameoverlayrenderer", ignoreCase = true)) {
             envVars.put("WINEDLLOVERRIDES", "$overrides;gameoverlayrenderer,gameoverlayrenderer64=d")
@@ -5401,8 +5402,9 @@ private suspend fun setupWineSystemFiles(
         "No base prefix for ${container.wineVersion}, cannot launch thin container ${container.id}"
     }
 
-    // Always refresh components files
-    refreshComponentsFiles(context)
+    // Refresh the pulseaudio files only when this launch uses PulseAudio: the refresh deletes and re-extracts
+    // the asset (and chmods it) every time, which alsa and GNAudio launches never read.
+    if (xServerState.value.audioDriver == "pulseaudio") refreshComponentsFiles(context)
 
     // Normalize dxwrapper for state (dxvk includes version for extraction switch)
     if (xServerState.value.dxwrapper == "dxvk") {
