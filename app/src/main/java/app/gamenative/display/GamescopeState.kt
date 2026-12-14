@@ -39,6 +39,56 @@ object GamescopeSettings {
     fun forceGrabCursorArg(container: Container?): String =
         if (container?.getExtra(EXTRA_FORCE_GRAB_CURSOR, "") == "1") " --force-grab-cursor" else ""
 
+    /**
+     * "1": gamescope draws the cursor into the composited frame instead of on the display daemon's cursor
+     * layer. The cursor layer places the pointer by the nested-to-output scale, so when a game runs in a
+     * smaller window that gamescope stretches (Disgaea 5 at 1280x720 in a 1920x1080 session), the visible
+     * pointer stops short of the screen edges while the game already sees it at its window edge.
+     */
+    const val EXTRA_COMPOSITE_CURSOR = "gamescopeCompositeCursor"
+
+    /** File name of the script [syncCompositeCursorScript] writes. */
+    const val COMPOSITE_CURSOR_SCRIPT = "50-gamenative-composite-cursor.lua"
+
+    /**
+     * Turns `drm_cursor_plane` off at load and again on any frame where something switched it back on, so
+     * the cursor is painted by gamescope's compositor at the game window's scale. The convar is a bool here;
+     * the number branch covers a build that registers it as an integer.
+     */
+    val COMPOSITE_CURSOR_LUA = """
+        |-- Written by GameNative when "Software Cursor (Gamescope)" is on for this container; removed when it is off.
+        |local function off(v) if type(v) == "number" then return 0 end return false end
+        |local function on(v) return v == true or (type(v) == "number" and v ~= 0) end
+        |-- util.lua's info() is not loaded on device (its scripts dir is not searched), so log directly.
+        |local function log(text) gamescope.log(gamescope.log_priority.info, text) end
+        |local cv = gamescope.convars.drm_cursor_plane
+        |cv.value = off(cv.value)
+        |log("GameNative: drm_cursor_plane off, the cursor is composited at the window scale")
+        |gamescope.hook("OnPostPaint", function()
+        |    if on(cv.value) then
+        |        cv.value = off(cv.value)
+        |        log("GameNative: drm_cursor_plane was switched on again, turned it off")
+        |    end
+        |end)
+        |""".trimMargin()
+
+    /**
+     * Writes or removes the composite-cursor script under [home]`/.config/gamescope/scripts`, where gamescope
+     * loads user scripts from. [home] is the container's home (the `home/xuser` link), so the script only
+     * reaches the container that asks for it. Returns true when the script is in place afterwards.
+     */
+    @JvmStatic
+    fun syncCompositeCursorScript(container: Container?, home: File): Boolean {
+        val script = File(home, ".config/gamescope/scripts/$COMPOSITE_CURSOR_SCRIPT")
+        if (container?.getExtra(EXTRA_COMPOSITE_CURSOR, "") != "1") {
+            if (script.exists()) script.delete()
+            return false
+        }
+        script.parentFile?.mkdirs()
+        if (!script.isFile || script.readText() != COMPOSITE_CURSOR_LUA) script.writeText(COMPOSITE_CURSOR_LUA)
+        return true
+    }
+
     const val GUEST_GL_ZINK = "zink"
 
     const val GUEST_GL_KOPPER = "kopper"
