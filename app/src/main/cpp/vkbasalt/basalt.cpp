@@ -238,10 +238,15 @@ namespace vkBasalt
         instanceDispatchMap[GetKey(physicalDevice)].GetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
         VkPhysicalDeviceFeatures deviceFeatures = {};
         VkPhysicalDeviceFeatures2* pFeatures2   = nullptr;
+        bool                       dynamicRendering = false;
         for (auto* next = reinterpret_cast<const VkBaseInStructure*>(pCreateInfo->pNext); next; next = next->pNext)
         {
             if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
                 pFeatures2 = (VkPhysicalDeviceFeatures2*) next;
+            else if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES)
+                dynamicRendering = dynamicRendering || reinterpret_cast<const VkPhysicalDeviceVulkan13Features*>(next)->dynamicRendering;
+            else if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES)
+                dynamicRendering = dynamicRendering || reinterpret_cast<const VkPhysicalDeviceDynamicRenderingFeatures*>(next)->dynamicRendering;
         }
         if (pFeatures2)
         {
@@ -276,6 +281,19 @@ namespace vkBasalt
         pLogicalDevice->supportsMutableFormat = supportsMutableFormat;
 
         fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
+
+        // Multisampled scene depth (a game with MSAA on) is read by resolving sample 0 into the backup
+        // in a dynamic rendering pass of our own. Depth resolve is core in Vulkan 1.2 and a dependency
+        // of VK_KHR_dynamic_rendering, so enabled dynamic rendering is all it takes.
+        if (dynamicRendering)
+        {
+            pLogicalDevice->beginRendering = pLogicalDevice->vkd.CmdBeginRendering ? pLogicalDevice->vkd.CmdBeginRendering
+                                                                                   : pLogicalDevice->vkd.CmdBeginRenderingKHR;
+            pLogicalDevice->endRendering   = pLogicalDevice->vkd.CmdEndRendering ? pLogicalDevice->vkd.CmdEndRendering
+                                                                                 : pLogicalDevice->vkd.CmdEndRenderingKHR;
+            if (!pLogicalDevice->beginRendering || !pLogicalDevice->endRendering)
+                pLogicalDevice->beginRendering = nullptr, pLogicalDevice->endRendering = nullptr;
+        }
 
         uint32_t count;
 
@@ -338,6 +356,8 @@ namespace vkBasalt
         for (auto& it : pLogicalDevice->depthBackups)
         {
             pLogicalDevice->vkd.DestroyImageView(device, it.second.view, nullptr);
+            pLogicalDevice->vkd.DestroyImageView(device, it.second.resolveSrc, nullptr);
+            pLogicalDevice->vkd.DestroyImageView(device, it.second.resolveDst, nullptr);
             pLogicalDevice->vkd.DestroyImage(device, it.second.image, nullptr);
             pLogicalDevice->vkd.FreeMemory(device, it.second.memory, nullptr);
         }
@@ -876,8 +896,14 @@ namespace vkBasalt
 
         // A clear of a candidate is about to happen (or has been accounted): close the current
         // segment of draws.
-        void noteClear(LogicalDevice::DepthStats* st)
+        void noteClear(LogicalDevice::DepthStats* st, float depth = -1.0f)
         {
+            // The value a scene clears its depth to is its far plane: 1.0 for standard depth, 0.0 for
+            // reversed depth (the RESHADE_DEPTH_INPUT_IS_REVERSED the effects need).
+            if (depth == 0.0f)
+                st->clearsTo0++;
+            else if (depth == 1.0f)
+                st->clearsTo1++;
             uint64_t seg = st->segVerts.exchange(0);
             uint64_t max = st->maxSegThis.load();
             while (seg > max && !st->maxSegThis.compare_exchange_weak(max, seg))
@@ -903,7 +929,7 @@ namespace vkBasalt
         }
 
         // caller holds globalLock. Called at every pass begin; `clears` = the pass clears depth on load.
-        void noteDepthUse(LogicalDevice* pLogicalDevice, VkImageView view, VkImageLayout layout, bool clears)
+        void noteDepthUse(LogicalDevice* pLogicalDevice, VkImageView view, VkImageLayout layout, bool clears, float clearDepth)
         {
             tlsDepthStats.reset();
             auto v = pLogicalDevice->depthViewToImage.find(view);
@@ -915,7 +941,7 @@ namespace vkBasalt
             c->second.usesThisFrame++;
             c->second.layout = layout;
             if (clears)
-                noteClear(c->second.stats.get());
+                noteClear(c->second.stats.get(), clearDepth);
             tlsDepthStats = c->second.stats;
         }
 
@@ -940,17 +966,25 @@ namespace vkBasalt
                 return nullptr;
             const VkFormat   format = c->second.format;
             const VkExtent3D extent = c->second.extent;
+            const bool       msaa   = c->second.samples != VK_SAMPLE_COUNT_1_BIT;
 
             LogicalDevice::DepthBackup backup;
             backup.image = createImages(pLogicalDevice,
                                         1,
                                         extent,
                                         format,
-                                        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                                            | (msaa ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0),
                                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                         backup.memory,
                                         1)[0];
             backup.view  = createImageViews(pLogicalDevice, format, {backup.image}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT)[0];
+            if (msaa)
+            {
+                // attachment views name every aspect of the format
+                backup.resolveSrc = createImageViews(pLogicalDevice, format, {image}, VK_IMAGE_VIEW_TYPE_2D, depthStencilAspects(format))[0];
+                backup.resolveDst = createImageViews(pLogicalDevice, format, {backup.image}, VK_IMAGE_VIEW_TYPE_2D, depthStencilAspects(format))[0];
+            }
 
             VkCommandBuffer          cmd   = allocateCommandBuffer(pLogicalDevice, 1)[0];
             VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -978,7 +1012,8 @@ namespace vkBasalt
             pLogicalDevice->pendingInits.push_back(cmd);
 
             Logger::info("depth: keeping a copy of the scene depth (" + std::to_string(extent.width) + "x"
-                         + std::to_string(extent.height) + ") from before the game clears it");
+                         + std::to_string(extent.height) + (msaa ? ", sample 0 of " + std::to_string(c->second.samples) + "x MSAA" : std::string())
+                         + ") from before the game clears it");
             return &(pLogicalDevice->depthBackups[image] = backup);
         }
 
@@ -989,8 +1024,79 @@ namespace vkBasalt
             if (backup.init != VK_NULL_HANDLE)
                 pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, &backup.init);
             pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, backup.view, nullptr);
+            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, backup.resolveSrc, nullptr);
+            pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, backup.resolveDst, nullptr);
             pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, backup.image, nullptr);
             pLogicalDevice->vkd.FreeMemory(pLogicalDevice->device, backup.memory, nullptr);
+        }
+
+        // The copy for a multisampled depth (the game runs MSAA): a copy can't change the sample count,
+        // so an empty dynamic rendering pass of our own loads the game's depth and resolves sample 0
+        // into the backup (depth resolve, Vulkan 1.2). Sample 0 is a depth the game really drew, which
+        // is what ReShade reads from such a buffer too; averaging depths would invent new ones at edges.
+        void recordBackupResolve(LogicalDevice*                       pLogicalDevice,
+                                 VkCommandBuffer                      cmd,
+                                 VkImage                              image,
+                                 VkImageLayout                        layout,
+                                 const LogicalDevice::DepthCandidate& c,
+                                 const LogicalDevice::DepthBackup&    backup,
+                                 bool                                 depthOnly,
+                                 VkImageAspectFlags                   aspects)
+        {
+            const VkImageAspectFlags all       = depthStencilAspects(c.format);
+            const bool               stencil   = !depthOnly && (all & VK_IMAGE_ASPECT_STENCIL_BIT);
+            const VkImageLayout      attLayout = depthOnly ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            const VkAccessFlags      attAccess = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                                            | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; // resolves write as color attachments do
+
+            VkImageMemoryBarrier barriers[2] = {{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}, {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}};
+            barriers[0].srcAccessMask        = VK_ACCESS_MEMORY_WRITE_BIT;
+            // the resolve reads the source as a colour attachment read
+            barriers[0].dstAccessMask        = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+            barriers[0].oldLayout            = layout;
+            barriers[0].newLayout            = attLayout;
+            barriers[0].srcQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barriers[0].dstQueueFamilyIndex  = VK_QUEUE_FAMILY_IGNORED;
+            barriers[0].image                = image;
+            barriers[0].subresourceRange     = {aspects, 0, 1, 0, 1};
+            barriers[1]                      = barriers[0];
+            barriers[1].srcAccessMask        = VK_ACCESS_SHADER_READ_BIT | attAccess; // effects, last resolve
+            barriers[1].dstAccessMask        = attAccess;
+            barriers[1].oldLayout            = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barriers[1].newLayout            = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            barriers[1].image                = backup.image;
+            barriers[1].subresourceRange     = {all, 0, 1, 0, 1};
+            pLogicalDevice->vkd.CmdPipelineBarrier(
+                cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
+
+            VkRenderingAttachmentInfo depth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            depth.imageView                 = backup.resolveSrc;
+            depth.imageLayout               = attLayout;
+            depth.resolveMode               = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT; // always supported for depth and stencil
+            depth.resolveImageView          = backup.resolveDst;
+            depth.resolveImageLayout        = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            depth.loadOp                    = VK_ATTACHMENT_LOAD_OP_LOAD;
+            depth.storeOp                   = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo info            = {VK_STRUCTURE_TYPE_RENDERING_INFO};
+            info.renderArea                 = {{0, 0}, {c.extent.width, c.extent.height}};
+            info.layerCount                 = 1;
+            info.pDepthAttachment           = &depth;
+            // with stencil in the same layout it is named too (and resolved the same way: the depth and
+            // stencil modes must match unless the device allows them to differ)
+            info.pStencilAttachment         = stencil ? &depth : nullptr;
+            pLogicalDevice->beginRendering(cmd, &info);
+            pLogicalDevice->endRendering(cmd);
+
+            barriers[0].srcAccessMask = attAccess | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+            barriers[0].dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            barriers[0].oldLayout     = attLayout;
+            barriers[0].newLayout     = layout;
+            barriers[1].srcAccessMask = attAccess;
+            barriers[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            barriers[1].oldLayout     = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            barriers[1].newLayout     = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            pLogicalDevice->vkd.CmdPipelineBarrier(
+                cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 2, barriers);
         }
 
         // Record a copy of the depth of `image` (in `layout`, outside any render pass) into its
@@ -1005,6 +1111,11 @@ namespace vkBasalt
             // a depth-only layout (separate depth/stencil layouts) covers just the depth aspect
             const bool depthOnly = layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL || layout == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
             const VkImageAspectFlags aspects = depthOnly ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : depthStencilAspects(c->second.format);
+            if (c->second.samples != VK_SAMPLE_COUNT_1_BIT)
+            {
+                recordBackupResolve(pLogicalDevice, cmd, image, layout, c->second, b->second, depthOnly, aspects);
+                return;
+            }
 
             VkMemoryBarrier memory = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             memory.srcAccessMask   = VK_ACCESS_MEMORY_WRITE_BIT;
@@ -1173,7 +1284,9 @@ namespace vkBasalt
                     if (!c.usesThisFrame)
                         continue;
                     Logger::info("  " + std::string(it.first == best ? "* " : "  ") + std::to_string(c.extent.width) + "x"
-                                 + std::to_string(c.extent.height) + " format " + std::to_string(c.format) + " passes "
+                                 + std::to_string(c.extent.height) + " format " + std::to_string(c.format) + " samples "
+                                 + std::to_string(c.samples) + " clears to 0/1 " + std::to_string(c.stats->clearsTo0.load()) + "/"
+                                 + std::to_string(c.stats->clearsTo1.load()) + " passes "
                                  + std::to_string(c.usesThisFrame) + " draws " + std::to_string(c.stats->draws.load()) + " verts "
                                  + std::to_string(c.stats->verts.load()) + " clears " + std::to_string(c.stats->clears.load())
                                  + " draws after last clear " + std::to_string(c.stats->drawsSinceClear.load())
@@ -1235,17 +1348,40 @@ namespace vkBasalt
         }
     } // namespace
 
-    // A single-sample 2D depth attachment the driver can sample: these get SAMPLED usage added so the
-    // effects can read whichever one turns out to be the scene's depth buffer.
-    static bool isDepthCandidate(LogicalDevice* pLogicalDevice, const VkImageCreateInfo* pCreateInfo)
+    // Why a depth attachment can't be the effects' depth, or null when it can. A 2D depth attachment
+    // the driver can sample is a candidate. Single-sample ones get SAMPLED usage added so the effects
+    // can read whichever one turns out to be the scene's depth buffer; a multisampled one (the game's
+    // MSAA) is resolved into the effects' copy instead, which needs no change to the game's image.
+    static const char* depthCandidateRefusal(LogicalDevice* pLogicalDevice, const VkImageCreateInfo* pCreateInfo)
     {
-        if (!pCreateInfo || !isDepthFormat(pCreateInfo->format) || pCreateInfo->samples != VK_SAMPLE_COUNT_1_BIT
-            || pCreateInfo->imageType != VK_IMAGE_TYPE_2D || pCreateInfo->arrayLayers != 1 || pCreateInfo->tiling != VK_IMAGE_TILING_OPTIMAL
-            || !(pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) || (pCreateInfo->flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT))
-            return false;
+        if (pCreateInfo->samples != VK_SAMPLE_COUNT_1_BIT && !pLogicalDevice->beginRendering)
+            return "multisampled, and the device has no dynamic rendering to resolve it";
+        if (pCreateInfo->imageType != VK_IMAGE_TYPE_2D || pCreateInfo->arrayLayers != 1)
+            return "not a single 2D layer";
+        if (pCreateInfo->tiling != VK_IMAGE_TILING_OPTIMAL || (pCreateInfo->flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT))
+            return "linear or sparse";
         VkFormatProperties props = {};
         pLogicalDevice->vki.GetPhysicalDeviceFormatProperties(pLogicalDevice->physicalDevice, pCreateInfo->format, &props);
-        return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
+            return "format can't be sampled";
+        return nullptr;
+    }
+
+    static bool isDepthAttachment(const VkImageCreateInfo* pCreateInfo)
+    {
+        return pCreateInfo && isDepthFormat(pCreateInfo->format) && (pCreateInfo->usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    }
+
+    static bool isDepthCandidate(LogicalDevice* pLogicalDevice, const VkImageCreateInfo* pCreateInfo)
+    {
+        return isDepthAttachment(pCreateInfo) && !depthCandidateRefusal(pLogicalDevice, pCreateInfo);
+    }
+
+    // The usage a candidate gets added: read by the effects and copied before clears. A multisampled
+    // one is only rendered to (resolved), as the game already does.
+    static VkImageUsageFlags addedDepthUsage(const VkImageCreateInfo* pCreateInfo)
+    {
+        return pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT ? VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0;
     }
 
     // Memory sized from a create info (DXVK does this) must match the image vkCreateImage really makes.
@@ -1258,7 +1394,7 @@ namespace vkBasalt
         if (pInfo && isDepthCandidate(pLogicalDevice, pInfo->pCreateInfo))
         {
             VkImageCreateInfo modified = *pInfo->pCreateInfo;
-            modified.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            modified.usage |= addedDepthUsage(pInfo->pCreateInfo);
             VkDeviceImageMemoryRequirements info = *pInfo;
             info.pCreateInfo                     = &modified;
             next(device, &info, pMemoryRequirements);
@@ -1293,22 +1429,34 @@ namespace vkBasalt
         scoped_lock l(globalLock);
 
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
-        if (!isDepthCandidate(pLogicalDevice, pCreateInfo))
+        if (!isDepthAttachment(pCreateInfo))
         {
+            return pLogicalDevice->vkd.CreateImage(device, pCreateInfo, pAllocator, pImage);
+        }
+        if (const char* why = depthCandidateRefusal(pLogicalDevice, pCreateInfo))
+        {
+            // the scene's depth may be one of these: say so, so a wrong pick can be explained
+            if (pLogicalDevice->refusedDepthLogs < 8)
+            {
+                pLogicalDevice->refusedDepthLogs++;
+                Logger::info("depth: not readable " + std::to_string(pCreateInfo->extent.width) + "x" + std::to_string(pCreateInfo->extent.height)
+                             + " format " + std::to_string(pCreateInfo->format) + " samples " + std::to_string(pCreateInfo->samples) + ": " + why);
+            }
             return pLogicalDevice->vkd.CreateImage(device, pCreateInfo, pAllocator, pImage);
         }
 
         VkImageCreateInfo modifiedCreateInfo = *pCreateInfo;
-        modifiedCreateInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // read by the effects, copied before clears
+        modifiedCreateInfo.usage |= addedDepthUsage(pCreateInfo);
         VkResult result = pLogicalDevice->vkd.CreateImage(device, &modifiedCreateInfo, pAllocator, pImage);
         if (result == VK_SUCCESS)
         {
             LogicalDevice::DepthCandidate c;
             c.format                                  = pCreateInfo->format;
             c.extent                                  = pCreateInfo->extent;
+            c.samples                                 = pCreateInfo->samples;
             pLogicalDevice->depthCandidates[*pImage] = c;
             Logger::debug("depth candidate " + std::to_string(c.extent.width) + "x" + std::to_string(c.extent.height) + " format "
-                          + std::to_string(c.format));
+                          + std::to_string(c.format) + " samples " + std::to_string(c.samples));
         }
         return result;
     }
@@ -1603,7 +1751,11 @@ namespace vkBasalt
         }
         if (view == VK_NULL_HANDLE)
             return;
-        noteDepthUse(pLogicalDevice, view, rp->second.second, pLogicalDevice->renderPassDepthClear[pBegin->renderPass]);
+        noteDepthUse(pLogicalDevice,
+                     view,
+                     rp->second.second,
+                     pLogicalDevice->renderPassDepthClear[pBegin->renderPass],
+                     index < pBegin->clearValueCount && pBegin->pClearValues ? pBegin->pClearValues[index].depthStencil.depth : -1.0f);
 
         auto v = pLogicalDevice->depthViewToImage.find(view);
         if (v == pLogicalDevice->depthViewToImage.end() || v->second != pLogicalDevice->depthImage
@@ -1680,25 +1832,22 @@ namespace vkBasalt
         if (!pRenderingInfo || !pRenderingInfo->pDepthAttachment || pRenderingInfo->pDepthAttachment->imageView == VK_NULL_HANDLE)
             return pRenderingInfo;
         const VkRenderingAttachmentInfo* d = pRenderingInfo->pDepthAttachment;
-        noteDepthUse(pLogicalDevice, d->imageView, d->imageLayout, d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
+        noteDepthUse(pLogicalDevice, d->imageView, d->imageLayout, d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR, d->clearValue.depthStencil.depth);
         if (!candidateForView(pLogicalDevice, d->imageView))
             return pRenderingInfo;
 
         auto       v        = pLogicalDevice->depthViewToImage.find(d->imageView);
         const bool selected = v->second == pLogicalDevice->depthImage && pLogicalDevice->depthBackups.count(v->second);
         const bool shared   = pRenderingInfo->pStencilAttachment == d;
-        bool       resolves = d->resolveMode != VK_RESOLVE_MODE_NONE
-                        || (pRenderingInfo->pStencilAttachment && pRenderingInfo->pStencilAttachment->resolveMode != VK_RESOLVE_MODE_NONE);
         // attachment extension structs live in the game's memory and could not be replayed later
         bool chains = d->pNext != nullptr || (pRenderingInfo->pStencilAttachment && pRenderingInfo->pStencilAttachment->pNext);
         for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++)
-        {
-            resolves = resolves || pRenderingInfo->pColorAttachments[i].resolveMode != VK_RESOLVE_MODE_NONE;
-            chains   = chains || pRenderingInfo->pColorAttachments[i].pNext != nullptr;
-        }
-        // only plain passes are split: no extension structs, suspend/resume, secondary contents or
-        // resolves we would run early
-        const bool splittable = selected && pRenderingInfo->pNext == nullptr && pRenderingInfo->flags == 0 && !resolves && !chains;
+            chains = chains || pRenderingInfo->pColorAttachments[i].pNext != nullptr;
+        // only plain passes are split: no extension structs, suspend/resume or secondary contents.
+        // Resolves (a game with MSAA on) are fine: the first half resolves what it drew so far, and
+        // the second half, which loads every attachment back, resolves the whole area again at the
+        // pass's real end, so the result is the game's own.
+        const bool splittable = selected && pRenderingInfo->pNext == nullptr && pRenderingInfo->flags == 0 && !chains;
 
         tlsPass.info  = *pRenderingInfo;
         tlsPass.depth = *d;
@@ -2189,9 +2338,16 @@ namespace vkBasalt
         }
         else if (auto* st = tlsDepthStats.get())
         {
-            bool depthCleared = false;
+            bool  depthCleared = false;
+            float clearDepth   = -1.0f;
             for (uint32_t i = 0; i < attachmentCount; i++)
-                depthCleared = depthCleared || (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT);
+            {
+                if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+                {
+                    depthCleared = true;
+                    clearDepth   = pAttachments[i].clearValue.depthStencil.depth;
+                }
+            }
             if (depthCleared)
             {
                 if (tlsPass.open && tlsPass.cmd == commandBuffer && tlsPass.draws > 0)
@@ -2205,7 +2361,7 @@ namespace vkBasalt
                             st->missedClears++;
                     }
                 }
-                noteClear(st);
+                noteClear(st, clearDepth);
             }
         }
         pLogicalDevice->vkd.CmdClearAttachments(commandBuffer, attachmentCount, pAttachments, rectCount, pRects);
@@ -2225,7 +2381,7 @@ namespace vkBasalt
             pLogicalDevice = deviceMap[GetKey(commandBuffer)].get();
             auto c         = pLogicalDevice->depthCandidates.find(image);
             if (c != pLogicalDevice->depthCandidates.end())
-                noteClear(c->second.stats.get());
+                noteClear(c->second.stats.get(), pDepthStencil ? pDepthStencil->depth : -1.0f);
         }
         pLogicalDevice->vkd.CmdClearDepthStencilImage(commandBuffer, image, imageLayout, pDepthStencil, rangeCount, pRanges);
     }
