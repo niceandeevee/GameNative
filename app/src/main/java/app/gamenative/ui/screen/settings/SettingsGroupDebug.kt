@@ -42,6 +42,7 @@ import kotlinx.serialization.json.Json
 import app.gamenative.ui.component.dialog.WineDebugChannelsDialog
 import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.NativeXAudioRepair
+import app.gamenative.utils.SteamContainerLogs
 
 private const val EXIT_TRACE_WINDOW_MS = 48L * 60 * 60 * 1000
 private const val WINE_LOG_TAIL_BYTES = 8L * 1024 * 1024
@@ -142,6 +143,11 @@ fun SettingsGroupDebug() {
                         outputStream.write("\n\n===== Last launch setup =====\n".toByteArray())
                         outputStream.write(setup.readBytes())
                     }
+                    // Steam's own logs from inside the container (connection, bootstrap, ...): what a
+                    // game stuck on "connecting" is waiting for. Before the Wine log, which can be large.
+                    runCatching {
+                        SteamContainerLogs.writeTo(outputStream, File(com.winlator.xenvironment.ImageFs.find(context).rootDir, "home"))
+                    }.onFailure { outputStream.write("\n\n===== Steam logs: could not read ($it) =====\n".toByteArray()) }
                     wineLog?.let { file ->
                         outputStream.write("\n\n===== Last Wine log (${file.length()} bytes) =====\n".toByteArray())
                         java.io.RandomAccessFile(file, "r").use { raf ->
