@@ -34,3 +34,6 @@ Environment switches:
 - `GN_MSAA=1` renders with 4x MSAA colour and depth, the colour resolved into the window (dynamic
   rendering modes), like a D3D11 game with MSAA on. The layer must resolve sample 0 of the depth into
   its copy: SCENE-DEPTH in every mode (CLEARED with `GN_QUERY=1` in the mid modes, as above).
+- `GN_NOCLEAR=1` never clears the scene depth after the first frame (each frame loads and draws over
+  it); the scene moves on the last frame only. Run with `FRAMES=80`: SCENE-DEPTH means the effects got
+  that frame's depth (128/128 is a stale copy).

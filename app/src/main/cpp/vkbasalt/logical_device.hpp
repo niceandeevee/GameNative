@@ -50,6 +50,7 @@ namespace vkBasalt
             std::atomic<uint32_t> backups{0};         // copies made before a clear, this frame
             std::atomic<uint32_t> missedClears{0};    // clears we could not copy before, this frame
             std::atomic<uint64_t> copiedAt{0};        // segVerts when the segment was last copied (0: not yet)
+            std::atomic<uint64_t> frameBase{0};       // segVerts at the last present (0 after a clear)
             std::atomic<uint32_t> clearsTo0{0};       // clears to depth 0.0 (reversed depth's far), ever
             std::atomic<uint32_t> clearsTo1{0};       // clears to depth 1.0 (standard depth's far), ever
         };

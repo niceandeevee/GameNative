@@ -90,6 +90,10 @@ int main(int argc, char** argv) {
     // as a D3D11 game with MSAA on renders through DXVK.
     const bool msaa = getenv("GN_MSAA") && !rp;
     const VkSampleCountFlagBits samples = msaa ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
+    // GN_NOCLEAR: the game never clears the scene depth (only once, at creation, as DXVK does): every
+    // frame loads it and draws over it. The scene sits at 0.5 until the last frame, which draws the
+    // usual 0.25/0.75: the effects must see that frame's depth, not an older copy.
+    const bool noclear = getenv("GN_NOCLEAR");
     const char* dext[] = {"VK_KHR_swapchain", "VK_EXT_multi_draw"};
     VkPhysicalDeviceMultiDrawFeaturesEXT fmd{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT}; fmd.multiDraw = VK_TRUE;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
@@ -255,7 +259,7 @@ int main(int argc, char** argv) {
             else vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
         } else {
             barrier(scImgs[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            barrier(depth.img, daspect, VK_IMAGE_LAYOUT_UNDEFINED, dlayout);
+            barrier(depth.img, daspect, noclear && f > 0 ? dlayout : VK_IMAGE_LAYOUT_UNDEFINED, dlayout);
             if (msaa) barrier(mscolor.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
         VkRenderingAttachmentInfo cat{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}; cat.imageView = scViews[idx]; cat.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -267,6 +271,9 @@ int main(int argc, char** argv) {
         }
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO}; ri.renderArea = {{0, 0}, {W, H}}; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &cat; ri.pDepthAttachment = &dat;
         if (stencil) ri.pStencilAttachment = &dat;
+        if (noclear && f > 0) dat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        const bool last = !noclear || f == frames - 1;
+        const float zl = last ? 0.25f : 0.5f, zr = last ? 0.75f : 0.5f;
         const bool tiler = sec && !rp;
         if (tiler) {
             pBeginRendering(cmd, &ri); pEndRendering(cmd); // the clear, in a pass of its own (no draws)
@@ -278,7 +285,7 @@ int main(int argc, char** argv) {
             VkCommandBuffer prim = cmd; cmd = scmd;
             vkResetCommandBuffer(scmd, 0); vkBeginCommandBuffer(scmd, &sbi);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-            drawAt(0.25f, left, 500); drawAt(0.75f, right, 500);
+            drawAt(zl, left, 500); drawAt(zr, right, 500);
             vkEndCommandBuffer(scmd); cmd = prim;
             cat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; dat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
             ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
@@ -291,8 +298,8 @@ int main(int argc, char** argv) {
         if (query) vkCmdBeginQuery(cmd, qpool, 0, 0); // inside the pass, as DXVK does
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         if (!tiler) {
-            drawAt(0.25f, left, 500);   // the scene: lots of geometry
-            drawAt(0.75f, right, 500);
+            drawAt(zl, left, 500);   // the scene: lots of geometry
+            drawAt(zr, right, 500);
         }
         // ---- clear the depth, then the HUD
         if (mode == "rpmid" || mode == "rp2mid") {

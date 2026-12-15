@@ -912,6 +912,7 @@ namespace vkBasalt
             st->clears++;
             st->drawsSinceClear = 0;
             st->copiedAt        = 0;
+            st->frameBase       = 0;
         }
 
         // Is the segment drawn since the last clear the scene? As ReShade picks the clear to copy
@@ -1310,6 +1311,7 @@ namespace vkBasalt
                 // The next frame's segments are measured against this frame's biggest. The open segment
                 // is not cut here: the game may already be recording the next frame on another thread.
                 it.second.stats->maxSegLast = std::max(it.second.stats->maxSegThis.exchange(0), it.second.stats->segVerts.load());
+                it.second.stats->frameBase  = it.second.stats->segVerts.load(); // copies are counted per frame from here
             }
 
             if (best == VK_NULL_HANDLE || best == pLogicalDevice->depthImage)
@@ -1992,13 +1994,17 @@ namespace vkBasalt
                 scoped_lock l(globalLock);
                 if (sceneInOpenPass(pLogicalDevice, commandBuffer, true))
                 {
-                    // A segment drawn over several passes is copied after the first that makes it the
-                    // scene, then again only once it has grown by a quarter: a few copies per frame at
-                    // most, each covering everything drawn so far.
+                    // A segment drawn over several passes is copied after the first of this frame that
+                    // makes it the scene, then again only once this frame's part of it has grown by a
+                    // quarter: a few copies per frame at most, the last covering nearly all of it.
+                    // Counted from the frame's start: a game that never clears its depth (Black Ops II)
+                    // has one segment for the whole run, and measured from its start the copies got
+                    // rarer and rarer, leaving the effects seconds-old depth while the view moved.
                     auto*    st     = pLogicalDevice->depthCandidates[tlsPass.depthImage].stats.get();
                     uint64_t seg    = st->segVerts.load();
                     uint64_t copied = st->copiedAt.load();
-                    if (copied == 0 || seg >= copied + copied / 4)
+                    uint64_t base   = std::min(st->frameBase.load(), seg);
+                    if (copied == 0 || copied <= base || seg - base >= (copied - base) + (copied - base) / 4)
                     {
                         copyScene(pLogicalDevice, commandBuffer, tlsPass.depthAfter);
                         st->copiedAt = seg ? seg : 1;

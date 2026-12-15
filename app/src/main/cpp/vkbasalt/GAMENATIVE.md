@@ -39,6 +39,10 @@ Changes from upstream:
 - Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.
+- The copy is refreshed every frame even when the game never clears its depth (Black Ops II): the
+  "grown by a quarter" rule for repeat copies is measured from the frame's start, not from the last
+  clear. Measured from the last clear, a never-cleared buffer's copies came seconds apart and the
+  depth effects drew from an old view while the camera moved.
 - Multisampled depth (a game with MSAA on, e.g. Black Ops II): MSAA depth attachments are candidates
   too, without any change to the game's image. Each copy is an empty dynamic rendering pass of the
   layer's own that loads the game's depth and resolves sample 0 into the backup (depth resolve, core in
