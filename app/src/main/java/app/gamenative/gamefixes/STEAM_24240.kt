@@ -27,6 +27,7 @@ val STEAM_Fix_24240: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.loadMods(true),
         ContainerSettingDefaultFix.winComponent("vcrun2022", "1"),
         ContainerSettingDefaultFix.vkbasaltEffects(PDTH_REALISTIC_EFFECTS),
+        ReshadeSettingsPresetFix("realistic-v2", REALISTIC_EFFECT_VALUES),
     ),
 )
 

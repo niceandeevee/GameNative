@@ -51,6 +51,6 @@ Short state so a lost conversation context costs one file read, not a transcript
   Steam fetched clientconfig right before launch; failing runs show neither. No GameNative-side cause found yet.
 
 ## Open items
-- BO2 depth effects: match log (12-15) picks fmt 130 with ~1.6-2.9k draws/frame; user preset had IS_REVERSED=0 (wrong). Waiting on screenshots after #169.
+- BO2 depth effects: fixed (#169, reversed depth). Effects were too mild to see; #170 writes stronger values once (preset realistic-v2) for BO2 and PAYDAY.
 - Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
 - BO2 connect: Demonware auth (185.34.107.28:3074) resets when the game connects ~3 s after exe load; working runs connected ~6 s in. #168 holds port-3074 connects until 8 s after process start.

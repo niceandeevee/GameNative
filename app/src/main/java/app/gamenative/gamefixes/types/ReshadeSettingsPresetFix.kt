@@ -1,0 +1,71 @@
+package app.gamenative.gamefixes
+
+import android.content.Context
+import app.gamenative.display.VkBasaltEffects
+import com.winlator.container.Container
+import java.io.File
+import timber.log.Timber
+
+/**
+ * Writes [values] into the game's GameNative/reshade/settings/STEAM_<id>.conf once: each key's line
+ * is replaced, or added when missing, and a marker line records [version]. Later edits by the user
+ * are kept; a new [version] applies the values once more.
+ */
+class ReshadeSettingsPresetFix(
+    private val version: String,
+    private val values: Map<String, String>,
+) : GameFix {
+    override fun apply(
+        context: Context,
+        gameId: String,
+        installPath: String,
+        installPathWindows: String,
+        container: Container,
+    ): Boolean {
+        val userDir = runCatching { VkBasaltEffects.userDir() }.getOrNull() ?: return false
+        val file = File(File(userDir, "settings"), "STEAM_$gameId.conf")
+        return try {
+            val text = file.takeIf { it.isFile }?.readText().orEmpty()
+            val updated = applyPreset(text, version, values) ?: return true
+            file.parentFile?.mkdirs()
+            file.writeText(updated)
+            Timber.i("vkBasalt: preset %s written to %s", version, file.path)
+            true
+        } catch (e: Exception) {
+            Timber.w(e, "vkBasalt: could not update %s", file.path)
+            false
+        }
+    }
+
+    companion object {
+        /** [text] with [values] set and the marker for [version] added, or null when already applied. */
+        fun applyPreset(text: String, version: String, values: Map<String, String>): String? {
+            val marker = "# GameNative preset $version"
+            val lines = text.lines().filter { it.isNotEmpty() }.toMutableList()
+            if (lines.any { it.trim() == marker }) return null
+            for ((key, value) in values) {
+                val pattern = Regex("^\\s*" + Regex.escape(key) + "\\s*=")
+                val i = lines.indexOfFirst { pattern.containsMatchIn(it) }
+                if (i >= 0) lines[i] = "$key = $value" else lines += "$key = $value"
+            }
+            lines += marker
+            return lines.joinToString("\n") + "\n"
+        }
+    }
+}
+
+/**
+ * Values for the realistic stack (SMAA, RemoveTint, Glamarye fake GI, DepthHaze, Lightroom, MXAO,
+ * DELC sharpen) strong enough to see: the first values were so mild the result looked like the game
+ * without effects.
+ */
+val REALISTIC_EFFECT_VALUES = mapOf(
+    "EffectStrength" to "0.7",
+    "gi_strength" to "0.8",
+    "FogFactor" to "0.2",
+    "LIGHTROOM_GLOBAL_CONTRAST" to "0.15",
+    "LIGHTROOM_GLOBAL_VIBRANCE" to "0.15",
+    "MXAO_SSAO_AMOUNT" to "1.5",
+    "MXAO_GLOBAL_RENDER_SCALE" to "0.75",
+    "SHARP_STRENGTH" to "0.7",
+)
