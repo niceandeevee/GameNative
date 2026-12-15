@@ -638,12 +638,55 @@ static int socket_log_allowed(void)
     return __atomic_fetch_add(&socket_log_count, 1, __ATOMIC_RELAXED) < SOCKET_LOG_LIMIT;
 }
 
+/*
+ * Black Ops II logs in to Demonware (TCP 3074) about 3 s after it starts.
+ * When that happens before Steam has the session ready the server resets
+ * the connection; runs that connected did so ~6 s in.  Hold Demonware
+ * connections until 8 s after the process started (a one-off wait at the
+ * main menu, not during loading).
+ */
+#define DEMONWARE_PORT 3074
+#define DEMONWARE_MIN_AGE_MS 8000
+static struct timespec process_start;
+
+__attribute__((constructor)) static void note_process_start(void)
+{
+    clock_gettime(CLOCK_MONOTONIC, &process_start);
+}
+
+static void hold_early_demonware(const struct sockaddr *addr)
+{
+    struct timespec now, wait;
+    int64_t age_ms;
+    unsigned port;
+
+    if (!addr || (addr->sa_family != AF_INET && addr->sa_family != AF_INET6))
+        return;
+    port = ntohs(addr->sa_family == AF_INET
+                     ? ((const struct sockaddr_in *)addr)->sin_port
+                     : ((const struct sockaddr_in6 *)addr)->sin6_port);
+    if (port != DEMONWARE_PORT)
+        return;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    age_ms = (int64_t)(now.tv_sec - process_start.tv_sec) * 1000 +
+             (now.tv_nsec - process_start.tv_nsec) / 1000000;
+    if (age_ms >= DEMONWARE_MIN_AGE_MS)
+        return;
+    DNS_LOG("holding Demonware login %lld ms (process %lld ms old)",
+            (long long)(DEMONWARE_MIN_AGE_MS - age_ms), (long long)age_ms);
+    wait.tv_sec = (DEMONWARE_MIN_AGE_MS - age_ms) / 1000;
+    wait.tv_nsec = ((DEMONWARE_MIN_AGE_MS - age_ms) % 1000) * 1000000;
+    while (nanosleep(&wait, &wait) != 0 && errno == EINTR)
+        ;
+}
+
 int connect(int fd, const struct sockaddr *addr, socklen_t len)
 {
     char peer[INET6_ADDRSTRLEN + 16];
     int type = 0, ret, saved;
     socklen_t type_len = sizeof(type);
 
+    hold_early_demonware(addr);
     ret = real_connect(fd, addr, len);
     saved = errno;
     if (format_peer(addr, peer, sizeof(peer)) == 0 && socket_log_allowed())
