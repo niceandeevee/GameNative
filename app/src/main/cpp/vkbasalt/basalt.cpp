@@ -905,6 +905,15 @@ namespace vkBasalt
     }
     static thread_local RecordingPass tlsPass;
 
+    // Depth reports: six at start-up, 300 presents apart (menus, intro), then one a minute and one
+    // after every change of depth, so a match that starts minutes later is still covered.
+    static constexpr uint32_t kDepthStartReports = 6;
+    static constexpr uint32_t kDepthMaxReports   = 20;
+    static inline uint32_t    depthReportInterval(const LogicalDevice* d)
+    {
+        return d->depthLogs < kDepthStartReports ? 300 : 3600;
+    }
+
     // Frame map: for the frame before each depth report, every pass begun and what it drew, so the
     // log shows which depth buffer (if any) the game's scene geometry actually goes to. Fixed storage
     // with atomic counters: the draw hooks count without the lock and nothing is ever freed.
@@ -1271,6 +1280,9 @@ namespace vkBasalt
             {
                 Logger::info("depth: using " + std::to_string(c->second.extent.width) + "x" + std::to_string(c->second.extent.height)
                              + " format " + std::to_string(c->second.format) + " layout " + std::to_string(c->second.layout));
+                // after the start-up reports, a change of depth gets a report (with frame map) two frames later
+                if (pLogicalDevice->depthLogs >= kDepthStartReports && pLogicalDevice->depthLogs < kDepthMaxReports)
+                    pLogicalDevice->depthLogPresents = std::max(pLogicalDevice->depthLogPresents, depthReportInterval(pLogicalDevice) - 2);
                 if (auto* backup = backupFor(pLogicalDevice, image))
                 {
                     pLogicalDevice->depthImage     = image;
@@ -1341,7 +1353,7 @@ namespace vkBasalt
             }
 
             // A few reports of what each candidate saw, so a wrong pick can be diagnosed from the log.
-            if (pLogicalDevice->depthLogs < 6 && ++pLogicalDevice->depthLogPresents >= 300)
+            if (pLogicalDevice->depthLogs < kDepthMaxReports && ++pLogicalDevice->depthLogPresents >= depthReportInterval(pLogicalDevice))
             {
                 pLogicalDevice->depthLogPresents = 0;
                 pLogicalDevice->depthLogs++;
@@ -1377,7 +1389,7 @@ namespace vkBasalt
             }
 
             // arm the frame map for the frame that ends at the next report
-            if (pLogicalDevice->depthLogs < 6 && pLogicalDevice->depthLogPresents == 299)
+            if (pLogicalDevice->depthLogs < kDepthMaxReports && pLogicalDevice->depthLogPresents == depthReportInterval(pLogicalDevice) - 1)
             {
                 passMapCount = 0;
                 passMapOn    = true;
