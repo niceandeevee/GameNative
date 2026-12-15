@@ -177,7 +177,6 @@ object ContainerUtils {
             gamescopeGuestGl = PrefManager.gamescopeGuestGl,
             gamescopeForceGrabCursor = PrefManager.gamescopeForceGrabCursor,
             neuralscaleBackend = PrefManager.neuralscaleBackend,
-            neuralscaleSync = PrefManager.neuralscaleSync,
             neuralscaleSharpness = PrefManager.neuralscaleSharpness,
             neuralscaleSpoof = PrefManager.neuralscaleSpoof,
             neuralscalePower = PrefManager.neuralscalePower,
@@ -235,7 +234,6 @@ object ContainerUtils {
         PrefManager.gamescopeGuestGl = containerData.gamescopeGuestGl
         PrefManager.gamescopeForceGrabCursor = containerData.gamescopeForceGrabCursor
         PrefManager.neuralscaleBackend = containerData.neuralscaleBackend
-        PrefManager.neuralscaleSync = containerData.neuralscaleSync
         PrefManager.neuralscaleSharpness = containerData.neuralscaleSharpness
         PrefManager.neuralscaleSpoof = containerData.neuralscaleSpoof
         PrefManager.neuralscalePower = containerData.neuralscalePower
@@ -406,10 +404,6 @@ object ContainerUtils {
             neuralscaleBackend = container.getExtra(
                 NeuralscaleSettings.EXTRA_BACKEND,
                 NeuralscaleSettings.BACKEND_DEFAULT,
-            ),
-            neuralscaleSync = container.getExtra(
-                NeuralscaleSettings.EXTRA_SYNC,
-                NeuralscaleSettings.SYNC_DEFAULT,
             ),
             neuralscaleSharpness = container.getExtra(
                 NeuralscaleSettings.EXTRA_SHARPNESS,
@@ -640,7 +634,6 @@ object ContainerUtils {
         container.putExtra(GamescopeSettings.EXTRA_FORCE_GRAB_CURSOR, if (containerData.gamescopeForceGrabCursor) "1" else "0")
         container.putExtra(GamescopeSettings.EXTRA_COMPOSITE_CURSOR, if (containerData.gamescopeCompositeCursor) "1" else "0")
         container.putExtra(NeuralscaleSettings.EXTRA_BACKEND, containerData.neuralscaleBackend)
-        container.putExtra(NeuralscaleSettings.EXTRA_SYNC, containerData.neuralscaleSync)
         container.putExtra(NeuralscaleSettings.EXTRA_SHARPNESS, containerData.neuralscaleSharpness.toString())
         container.putExtra(NeuralscaleSettings.EXTRA_SPOOF, containerData.neuralscaleSpoof)
         container.putExtra(NeuralscaleSettings.EXTRA_POWER, containerData.neuralscalePower)
@@ -1003,8 +996,7 @@ object ContainerUtils {
                 gamescopeGuestGl = PrefManager.gamescopeGuestGl,
                 gamescopeForceGrabCursor = PrefManager.gamescopeForceGrabCursor,
                 neuralscaleBackend = PrefManager.neuralscaleBackend,
-                neuralscaleSync = PrefManager.neuralscaleSync,
-                neuralscaleSharpness = PrefManager.neuralscaleSharpness,
+                    neuralscaleSharpness = PrefManager.neuralscaleSharpness,
                 neuralscaleSpoof = PrefManager.neuralscaleSpoof,
                 neuralscalePower = PrefManager.neuralscalePower,
                 neuralscaleUltraPerf = PrefManager.neuralscaleUltraPerf,

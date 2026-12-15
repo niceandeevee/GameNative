@@ -90,6 +90,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
+import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.data.GameSource
@@ -2577,6 +2578,12 @@ fun XServerScreen(
                             }
                             if (NeuralscaleSettings.enabled(container)) {
                                 runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
+                                    .onSuccess { payloadDir ->
+                                        val filesDir = payloadDir.parentFile ?: context.filesDir
+                                        if (NeuralscaleSettings.isNpu(NeuralscaleSettings.effectiveBackend(container, filesDir))) {
+                                            NeuralScaleNpu.enable(payloadDir)
+                                        }
+                                    }
                                     .onFailure {
                                         Timber.w(
                                             it,
@@ -2668,6 +2675,8 @@ fun XServerScreen(
                             } catch (cleanupEx: Exception) {
                                 Timber.e(cleanupEx, "Error cleaning up environment after setup failure")
                             }
+                            runCatching { NeuralScaleNpu.endSession() }
+                                .onFailure { Timber.w(it, "Error releasing NPU session after setup failure") }
                             PluviaApp.xEnvironment = null
                             onGameLaunchError?.invoke("Failed to setup wine: ${e.message}")
                         } finally {
