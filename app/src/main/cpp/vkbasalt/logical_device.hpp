@@ -90,6 +90,7 @@ namespace vkBasalt
         };
         std::unordered_map<VkImage, DepthCandidate>                depthCandidates;
         std::unordered_map<VkImageView, VkImage>                   depthViewToImage;
+        std::unordered_map<VkImageView, VkFormat>                  otherDepthViews; // depth-format views of non-candidates (frame map)
         std::unordered_map<VkFramebuffer, std::vector<VkImageView>> framebufferViews;
         // render pass -> (depth attachment index, final layout of that attachment)
         std::unordered_map<VkRenderPass, std::pair<uint32_t, VkImageLayout>> renderPassDepth;
