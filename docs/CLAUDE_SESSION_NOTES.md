@@ -23,10 +23,37 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Proton 11 arm64ec + FEX + gamescope, DXVK.
 - SVE is disabled on this chip: native code must not be built with SVE (see gn-download `.cargo/config.toml`).
 
+## Components
+- vkBasalt fork: `app/src/main/cpp/vkbasalt` → `jniLibs/arm64-v8a/libvkbasalt_gn.so` (checked in; rebuild with
+  `ANDROID_NDK_HOME=/opt/android-sdk/ndk/27.3.13750724 bash build-android.sh`, note the new sha).
+  Design and log format: `GAMENATIVE.md`. Host test build: cmake/ninja + `test/cleartest.cpp` on lavapipe,
+  env switches GN_SEC, GN_INTERLEAVE, GN_MSAA, GN_NOCLEAR, GN_MT, GN_LAZY, GN_QUERY, GN_MULTI (GN_QUERY rpmid
+  reads CLEARED by design). Expected result: SCENE-DEPTH (left=64 right=191).
+- vkBasalt.log depth reports (first present, then every 300, max 6): per candidate passes/draws/verts/
+  clears/copies; "frame map" lists every pass of the frame (flags 1 = executed from secondaries).
+- Download engine: Rust `app/src/main/cpp/gn-download/rust` → `libgndownload.so` (not checked in; built by
+  `tools/build-gn-download.sh`).
+- Logs: Settings > Debug > save app logs = logcat + previous native crash/ANR tombstone (AppExitRecorder) +
+  last launch setup + Steam container logs + Wine log tail. The crash-file screen only catches Java crashes;
+  native crashes (SIGILL/SIGSEGV) show up only in that export.
+- Container creation: `ContainerUtils.createOrReuseContainer` (locked); default Proton
+  `proton-11.0-3-arm64ec-2`, installed on demand or falls back to newest installed arm64ec Proton.
+
+## Black Ops II (STEAM_212910)
+- t6zm.exe, D3D11 via DXVK 2.7.1-gplasync, real Steam through the prebuilt `steamhost`, X11.
+- Two 1280x720 depth buffers: format 129 (D24S8, scene) and 130 (D32S8, menus/other); never clears depth;
+  depth is standard (RESHADE_DEPTH_INPUT_IS_REVERSED=0), single-sample.
+- User effects chain: smaa, RemoveTint, Glamarye fake GI, DepthHaze, qUINT lightroom, MXAO, qUINT sharp;
+  defines `RESHADE_DEPTH_INPUT_IS_REVERSED=0,MXAO_SMOOTHNORMALS=1`. Don't disable effects to "fix" bugs.
+- Depth fixes so far: #158 MSAA resolve (not BO2's issue), #159 refresh copy every frame, #160 frame map,
+  #162 per-secondary draw counting (DXVK begins its upload buffer mid-secondary).
+- Connect problem: in the one working run the game did an api.steampowered lookup ~12 s after launch and
+  Steam fetched clientconfig right before launch; failing runs show neither. No GameNative-side cause found yet.
+
 ## Open items
 - BO2 (STEAM_212910) depth effects: #162 counts each open secondary separately. Waiting on a
   vkBasalt.log from a Zombies match: the scene pass should show thousands of draws, and
   "depth: using" should stop flipping between formats 129 and 130.
-- BO2 won't connect: #163 adds Steam's container logs to Settings > Debug > save app logs.
+- BO2 won't connect (persists after force stop): #163 adds Steam's container logs to Settings > Debug > save app logs.
   Waiting on an export from a failed connect.
 - Current vkBasalt lib sha256: e3c07a7351cd03506f52c262c491af7bc65b99fa3f1f7e6941ebe00136a11c29
