@@ -15,8 +15,9 @@ HOST_TAG="linux-x86_64" # darwin-x86_64 on macOS
 export PATH="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin:$PATH"
 export CC_aarch64_linux_android=aarch64-linux-android26-clang
 export AR_aarch64_linux_android=llvm-ar
-# The bundled C code (liblzma, zstd, ring) gets the same CPU tuning as the Rust code (.cargo/config.toml).
-export CFLAGS_aarch64_linux_android="-mcpu=cortex-a720+crypto"
+# The bundled C code (liblzma, zstd, ring) gets the same CPU tuning as the Rust code (.cargo/config.toml),
+# without SVE: Snapdragon chips have it disabled, so an SVE instruction is SIGILL.
+export CFLAGS_aarch64_linux_android="-mcpu=cortex-a720+crypto+nosve+nosve2"
 
 cd "$RUST_DIR"
 cargo build --release --locked --target aarch64-linux-android
