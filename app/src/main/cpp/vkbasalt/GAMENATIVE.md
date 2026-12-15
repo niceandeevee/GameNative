@@ -32,7 +32,11 @@ Changes from upstream:
   draws), indirect, indirect-count and byte-count draws, and draws recorded in secondary command
   buffers. On tiling GPUs DXVK records a pass's draws into a secondary first and begins the pass
   afterwards; they are counted per secondary and credited to the pass's depth when the primary
-  executes it. Missing these made every scene pass look empty on Adreno ("draws 0"), so the copy was
+  executes it. Each open secondary is tracked on its own: DXVK begins other command buffers
+  while one is being recorded (its upload buffer, lazily, as textures stream in), and tracking only
+  the latest dropped the open one, so Black Ops II's scene draws went uncounted and the depth choice
+  flipped between its two screen-sized buffers. Draws count only for the command buffer whose pass
+  begin set the depth they are credited to. Missing these made every scene pass look empty on Adreno ("draws 0"), so the copy was
   taken after an empty pass. STORE_OP_NONE (DXVK: attachment not written) is no longer forced to STORE.
 - Never block present on the queue: the layer only waits on fences of its own present-time submits
   (a ring of four), and the copy's first transition is submitted at the front of the next present batch.

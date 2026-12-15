@@ -211,6 +211,10 @@ int main(int argc, char** argv) {
     VkCommandBuffer cmd; CK(vkAllocateCommandBuffers(dev, &cai, &cmd));
     VkCommandBufferAllocateInfo sai = cai; sai.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
     VkCommandBuffer scmd; CK(vkAllocateCommandBuffers(dev, &sai, &scmd));
+    // GN_INTERLEAVE: DXVK begins its init (upload/barrier) command buffer lazily, which can happen
+    // while the tiler-mode secondary of the scene pass is still being recorded
+    const bool interleave = getenv("GN_INTERLEAVE");
+    VkCommandBuffer icmd; CK(vkAllocateCommandBuffers(dev, &cai, &icmd));
     auto pDrawMulti = (PFN_vkCmdDrawMultiEXT) vkGetDeviceProcAddr(dev, "vkCmdDrawMultiEXT");
     VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}; VkSemaphore acq, done; vkCreateSemaphore(dev, &semi, nullptr, &acq); vkCreateSemaphore(dev, &semi, nullptr, &done);
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence fence; vkCreateFence(dev, &fi, nullptr, &fence);
@@ -285,7 +289,12 @@ int main(int argc, char** argv) {
             VkCommandBuffer prim = cmd; cmd = scmd;
             vkResetCommandBuffer(scmd, 0); vkBeginCommandBuffer(scmd, &sbi);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-            drawAt(zl, left, 500); drawAt(zr, right, 500);
+            drawAt(zl, left, 500);
+            if (interleave) {
+                VkCommandBufferBeginInfo ibi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; ibi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+                vkResetCommandBuffer(icmd, 0); vkBeginCommandBuffer(icmd, &ibi); vkEndCommandBuffer(icmd);
+            }
+            drawAt(zr, right, 500);
             vkEndCommandBuffer(scmd); cmd = prim;
             cat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; dat.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
             ri.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
