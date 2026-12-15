@@ -433,3 +433,147 @@ int gethostname(char *name, size_t len)
     memcpy(name, address, strlen(address) + 1);
     return 0;
 }
+
+/*
+ * Older WinSock applications (Black Ops II among them) resolve with
+ * gethostbyname(), which Wine forwards to gethostbyname_r() and which
+ * bypasses getaddrinfo() above.  Log those lookups, and when bionic's legacy
+ * path fails, answer from getaddrinfo(), which carries the app's network.
+ */
+static int (*next_gethostbyname_r)(const char *, struct hostent *, char *,
+                                   size_t, struct hostent **, int *);
+static int (*next_gethostbyname2_r)(const char *, int, struct hostent *, char *,
+                                    size_t, struct hostent **, int *);
+static pthread_once_t hostent_once = PTHREAD_ONCE_INIT;
+
+static void resolve_hostent_symbols(void)
+{
+    pthread_once(&resolver_once, resolve_next_symbols);
+    next_gethostbyname_r = dlsym(RTLD_NEXT, "gethostbyname_r");
+    next_gethostbyname2_r = dlsym(RTLD_NEXT, "gethostbyname2_r");
+}
+
+static int hostent_from_getaddrinfo(const char *name, int family,
+                                    struct hostent *ret, char *buf,
+                                    size_t buflen, struct hostent **result,
+                                    int *h_errnop)
+{
+    struct addrinfo hints, *list = NULL, *ai;
+    size_t addr_len = family == AF_INET6 ? 16 : 4;
+    size_t name_len = strlen(name) + 1, count = 0, used, i;
+    char **slots, *addrs;
+    int rc;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = family;
+    hints.ai_socktype = SOCK_STREAM;
+    rc = next_getaddrinfo ? next_getaddrinfo(name, NULL, &hints, &list) : EAI_SYSTEM;
+    if (rc)
+    {
+        *h_errnop = rc == EAI_AGAIN ? TRY_AGAIN : HOST_NOT_FOUND;
+        return ENOENT;
+    }
+    for (ai = list; ai; ai = ai->ai_next)
+        if (ai->ai_family == family) count++;
+
+    used = (name_len + sizeof(char *) - 1) & ~(sizeof(char *) - 1);
+    if (!count || used + (count + 2) * sizeof(char *) + count * addr_len > buflen)
+    {
+        next_freeaddrinfo(list);
+        *h_errnop = count ? NO_RECOVERY : NO_DATA;
+        return count ? ERANGE : ENOENT;
+    }
+
+    memcpy(buf, name, name_len);
+    slots = (char **)(buf + used);
+    addrs = (char *)(slots + count + 2);
+    slots[0] = NULL; /* aliases */
+    for (ai = list, i = 0; ai; ai = ai->ai_next)
+    {
+        if (ai->ai_family != family) continue;
+        if (family == AF_INET)
+            memcpy(addrs + i * addr_len,
+                   &((struct sockaddr_in *)ai->ai_addr)->sin_addr, addr_len);
+        else
+            memcpy(addrs + i * addr_len,
+                   &((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr, addr_len);
+        slots[1 + i] = addrs + i * addr_len;
+        i++;
+    }
+    slots[1 + count] = NULL;
+    next_freeaddrinfo(list);
+
+    ret->h_name = buf;
+    ret->h_aliases = slots;
+    ret->h_addrtype = family;
+    ret->h_length = (int)addr_len;
+    ret->h_addr_list = slots + 1;
+    *result = ret;
+    return 0;
+}
+
+static int lookup_hostent(const char *name, int family, struct hostent *ret,
+                          char *buf, size_t buflen, struct hostent **result,
+                          int *h_errnop)
+{
+    int rc = -1, err = 0;
+
+    pthread_once(&hostent_once, resolve_hostent_symbols);
+    *result = NULL;
+    if (family == AF_INET && next_gethostbyname_r)
+        rc = next_gethostbyname_r(name, ret, buf, buflen, result, &err);
+    else if (next_gethostbyname2_r)
+        rc = next_gethostbyname2_r(name, family, ret, buf, buflen, result, &err);
+
+    if (rc == 0 && *result)
+    {
+        DNS_LOG("gethostbyname(%s, family=%d) -> ok", name, family);
+        return 0;
+    }
+    if (rc == ERANGE)
+    {
+        *h_errnop = err;
+        return rc;
+    }
+
+    rc = hostent_from_getaddrinfo(name, family, ret, buf, buflen, result,
+                                  h_errnop);
+    DNS_LOG("gethostbyname(%s, family=%d) failed (h_errno=%d); getaddrinfo fallback -> %d",
+            name, family, err, rc);
+    return rc;
+}
+
+int gethostbyname_r(const char *name, struct hostent *ret, char *buf,
+                    size_t buflen, struct hostent **result, int *h_errnop)
+{
+    return lookup_hostent(name, AF_INET, ret, buf, buflen, result, h_errnop);
+}
+
+int gethostbyname2_r(const char *name, int family, struct hostent *ret,
+                     char *buf, size_t buflen, struct hostent **result,
+                     int *h_errnop)
+{
+    return lookup_hostent(name, family, ret, buf, buflen, result, h_errnop);
+}
+
+static __thread struct hostent tls_hostent;
+static __thread char tls_hostent_buf[2048];
+
+struct hostent *gethostbyname2(const char *name, int family)
+{
+    struct hostent *result;
+    int err = 0;
+
+    if (lookup_hostent(name, family, &tls_hostent, tls_hostent_buf,
+                       sizeof(tls_hostent_buf), &result, &err) || !result)
+    {
+        h_errno = err ? err : HOST_NOT_FOUND;
+        return NULL;
+    }
+    return result;
+}
+
+struct hostent *gethostbyname(const char *name)
+{
+    return gethostbyname2(name, AF_INET);
+}
