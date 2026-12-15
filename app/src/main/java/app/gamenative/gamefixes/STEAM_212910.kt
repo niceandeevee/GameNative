@@ -30,7 +30,8 @@ import com.winlator.container.Container
  * Unlike Black Ops the game has controller support, so the virtual gamepad and the controller
  * profile are left at their defaults.
  *
- * Post-processing: the shared Black Ops preset (COD_REALISTIC_EFFECTS in STEAM_42700.kt), set once.
+ * Post-processing: the shared Black Ops preset (COD_REALISTIC_EFFECTS in STEAM_42700.kt), set once,
+ * with RESHADE_DEPTH_INPUT_IS_REVERSED=1 in the game's reshade settings file (reversed depth).
  */
 val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -51,6 +52,8 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
+        // In a match the scene depth clears to 0.0 every frame (reversed depth); the menus' buffer misled an earlier setup.
+        ReshadeReversedDepthFix(),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),
