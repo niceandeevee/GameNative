@@ -12,7 +12,7 @@ Changes from upstream:
   vkBindImageMemory, which DXVK does not use, and assumed the layout). `vkGetDeviceImageMemoryRequirements`
   sees the added sampled usage too. Depth attachments the game discards (store op DONT_CARE) are
   stored instead, because a tiled GPU never writes discarded depth back to memory. Six "depth report"
-  log lines (first present, then every 300) list each candidate's passes, draws, vertices and clears.
+  log lines (first present, then every 300 up to six, then every 3600 and two frames after each change of depth, 20 at most) list each candidate's passes, draws, vertices and clears.
   Each report after the first also has a "frame map": every render pass begun in the frame before it
   (kind, area, colour count, begin flags, depth attachment: candidate with size and format, untracked
   depth view, or none) with the draws and vertices recorded in it, secondaries included. It shows

@@ -29,7 +29,7 @@ Short state so a lost conversation context costs one file read, not a transcript
   Design and log format: `GAMENATIVE.md`. Host test build: cmake/ninja + `test/cleartest.cpp` on lavapipe,
   env switches GN_SEC, GN_INTERLEAVE, GN_MSAA, GN_NOCLEAR, GN_MT, GN_LAZY, GN_QUERY, GN_MULTI (GN_QUERY rpmid
   reads CLEARED by design). Expected result: SCENE-DEPTH (left=64 right=191).
-- vkBasalt.log depth reports (first present, then every 300, max 6): per candidate passes/draws/verts/
+- vkBasalt.log depth reports (first present, then every 300 up to 6, then every 3600 and after each depth change, max 20): per candidate passes/draws/verts/
   clears/copies; "frame map" lists every pass of the frame (flags 1 = executed from secondaries).
 - Download engine: Rust `app/src/main/cpp/gn-download/rust` → `libgndownload.so` (not checked in; built by
   `tools/build-gn-download.sh`).
@@ -51,10 +51,6 @@ Short state so a lost conversation context costs one file read, not a transcript
   Steam fetched clientconfig right before launch; failing runs show neither. No GameNative-side cause found yet.
 
 ## Open items
-- BO2 (STEAM_212910) depth effects: #162 counts each open secondary separately. Waiting on a
-  vkBasalt.log from a Zombies match: the scene pass should show thousands of draws, and
-  "depth: using" should stop flipping between formats 129 and 130.
-- BO2 won't connect (persists after force stop): #163 adds Steam's container logs to Settings > Debug > save app logs.
-  Waiting on an export from a failed connect.
-- Current vkBasalt lib sha256: e3c07a7351cd03506f52c262c491af7bc65b99fa3f1f7e6941ebe00136a11c29
-- BO2 connect: game resolves ops2-pc-auth.prod.demonware.net OK via gethostbyname (export 12-15 12:49), still fails. Shim now logs non-loopback connect() and SO_ERROR failures. Wine log only refreshes when Settings > Debug > Wine debug is on. NDK not preinstalled: download r27c zip to scratchpad.
+- BO2 (STEAM_212910) depth effects: log of 12-15 had all 6 reports in the first ~30 s (menus/intro, never the match). #167 keeps reporting every 3600 presents and after each depth change. Waiting on a vkBasalt.log after a few minutes in a Zombies match.
+- Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
+- BO2 connect: worked on 12-15 after the gethostbyname shim (#165) + connect logging (#166).
