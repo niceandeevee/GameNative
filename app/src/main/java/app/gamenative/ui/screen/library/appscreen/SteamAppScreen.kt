@@ -1134,7 +1134,14 @@ class SteamAppScreen : BaseAppScreen() {
 
                         if (operation != null) {
                             CoroutineScope(Dispatchers.IO).launch {
-                                val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
+                                // Verifying only needs the game's files. Use the container if it
+                                // already exists; building one here ran in this unguarded scope, so a
+                                // failed creation (STEAM_42710) crashed the app mid-verify. A game
+                                // with no container gets one, and its saves, on first launch.
+                                val container = runCatching {
+                                    ContainerManager(context).getContainerById(libraryItem.appId)
+                                }.onFailure { Timber.w(it, "Could not read the container for %s", libraryItem.appId) }
+                                    .getOrNull()
                                 // "Verify Files" repairs the installed build (pinned to the
                                 // manifest this app recorded as installed); "Update" fetches the
                                 // current one. Both used to run the same update-all path, so
@@ -1165,7 +1172,9 @@ class SteamAppScreen : BaseAppScreen() {
                                 if (operation == AppOptionMenuType.VerifyFiles) {
                                     MarkerUtils.clearInstalledPrerequisiteMarkers(getAppDirPath(gameId))
                                     val steamId = SteamService.userSteamId
-                                    if (steamId != null) {
+                                    if (container == null) {
+                                        Timber.i("No container for %s yet; saves sync on first launch", libraryItem.appId)
+                                    } else if (steamId != null) {
                                         val prefixToPath: (String) -> String = { prefix ->
                                             PathType.from(prefix).toAbsPath(container, gameId, steamId.accountID)
                                         }
@@ -1179,8 +1188,10 @@ class SteamAppScreen : BaseAppScreen() {
                                     }
                                 }
 
-                                container.isNeedsUnpacking = true
-                                container.saveData()
+                                container?.let {
+                                    it.isNeedsUnpacking = true
+                                    it.saveData()
+                                }
                             }
                         }
                     }

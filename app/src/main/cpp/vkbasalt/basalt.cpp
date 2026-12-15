@@ -887,6 +887,56 @@ namespace vkBasalt
     }
     static thread_local RecordingPass tlsPass;
 
+    // Frame map: for the frame before each depth report, every pass begun and what it drew, so the
+    // log shows which depth buffer (if any) the game's scene geometry actually goes to. Fixed storage
+    // with atomic counters: the draw hooks count without the lock and nothing is ever freed.
+    struct PassRec
+    {
+        std::atomic<uint32_t> draws{0};
+        std::atomic<uint64_t> verts{0};
+        char                  desc[112] = {};
+    };
+    static constexpr uint32_t        kPassMapMax = 512;
+    static PassRec                   passMap[kPassMapMax];
+    static std::atomic<uint32_t>     passMapCount{0};
+    static std::atomic<bool>         passMapOn{false};
+    static thread_local PassRec*     tlsPassRec = nullptr;
+
+    namespace
+    {
+        // caller holds globalLock. `view` is the pass's depth attachment (null for none).
+        void notePassMap(LogicalDevice* pLogicalDevice, const char* kind, VkExtent2D area, uint32_t colors, VkImageView view, bool clears, uint32_t flags)
+        {
+            tlsPassRec = nullptr;
+            if (!passMapOn.load(std::memory_order_relaxed))
+                return;
+            uint32_t i = passMapCount.fetch_add(1);
+            if (i >= kPassMapMax)
+                return;
+            PassRec& r = passMap[i];
+            r.draws    = 0;
+            r.verts    = 0;
+            char depth[64];
+            if (view == VK_NULL_HANDLE)
+                snprintf(depth, sizeof(depth), "none");
+            else if (auto v = pLogicalDevice->depthViewToImage.find(view); v != pLogicalDevice->depthViewToImage.end())
+            {
+                auto c = pLogicalDevice->depthCandidates.find(v->second);
+                if (c != pLogicalDevice->depthCandidates.end())
+                    snprintf(depth, sizeof(depth), "%ux%u fmt %d%s%s", c->second.extent.width, c->second.extent.height, int(c->second.format),
+                             v->second == pLogicalDevice->depthImage ? " SELECTED" : "", clears ? " clear" : "");
+                else
+                    snprintf(depth, sizeof(depth), "gone");
+            }
+            else if (auto o = pLogicalDevice->otherDepthViews.find(view); o != pLogicalDevice->otherDepthViews.end())
+                snprintf(depth, sizeof(depth), "untracked fmt %d", int(o->second));
+            else
+                snprintf(depth, sizeof(depth), "unknown view");
+            snprintf(r.desc, sizeof(r.desc), "%s %ux%u colors %u flags %u depth %s", kind, area.width, area.height, colors, flags, depth);
+            tlsPassRec = &r;
+        }
+    } // namespace
+
     namespace
     {
         VkImageAspectFlags depthStencilAspects(VkFormat format)
@@ -1279,6 +1329,15 @@ namespace vkBasalt
                 pLogicalDevice->depthLogs++;
                 Logger::info("depth report " + std::to_string(pLogicalDevice->depthLogs) + " (swapchain "
                              + std::to_string(extent.width) + "x" + std::to_string(extent.height) + ")");
+                if (passMapOn.exchange(false))
+                {
+                    // passes begun since the last present (the frame map armed there), with what each drew
+                    uint32_t n = passMapCount.load();
+                    Logger::info("  frame map: " + std::to_string(n) + " passes");
+                    for (uint32_t i = 0; i < std::min(n, kPassMapMax); i++)
+                        Logger::info("    " + std::to_string(i) + ": " + passMap[i].desc + " draws " + std::to_string(passMap[i].draws.load())
+                                     + " verts " + std::to_string(passMap[i].verts.load()));
+                }
                 for (auto& it : pLogicalDevice->depthCandidates)
                 {
                     const auto& c = it.second;
@@ -1297,6 +1356,13 @@ namespace vkBasalt
                                  + std::to_string(std::max(c.stats->maxSegThis.load(), c.stats->segVerts.load())) + " layout "
                                  + std::to_string(c.layout));
                 }
+            }
+
+            // arm the frame map for the frame that ends at the next report
+            if (pLogicalDevice->depthLogs < 6 && pLogicalDevice->depthLogPresents == 299)
+            {
+                passMapCount = 0;
+                passMapOn    = true;
             }
 
             for (auto& it : pLogicalDevice->depthCandidates)
@@ -1512,6 +1578,10 @@ namespace vkBasalt
         {
             pLogicalDevice->depthViewToImage[*pView] = pCreateInfo->image;
         }
+        else if (result == VK_SUCCESS && isDepthFormat(pCreateInfo->format))
+        {
+            pLogicalDevice->otherDepthViews[*pView] = pCreateInfo->format;
+        }
         return result;
     }
 
@@ -1520,6 +1590,7 @@ namespace vkBasalt
         scoped_lock    l(globalLock);
         LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
         pLogicalDevice->depthViewToImage.erase(view);
+        pLogicalDevice->otherDepthViews.erase(view);
         pLogicalDevice->vkd.DestroyImageView(device, view, pAllocator);
     }
 
@@ -1722,11 +1793,20 @@ namespace vkBasalt
         tlsDepthStats.reset();
         tlsDevice           = deviceMap[GetKey(pLogicalDevice->device)];
         tlsDeviceGeneration = deviceGeneration.load();
+        tlsPassRec = nullptr;
         if (!pBegin)
             return;
         auto rp = pLogicalDevice->renderPassDepth.find(pBegin->renderPass);
         if (rp == pLogicalDevice->renderPassDepth.end())
+        {
+            if (passMapOn.load(std::memory_order_relaxed))
+            {
+                auto fb = pLogicalDevice->framebufferViews.find(pBegin->framebuffer);
+                notePassMap(pLogicalDevice, "RP", pBegin->renderArea.extent,
+                            fb != pLogicalDevice->framebufferViews.end() ? uint32_t(fb->second.size()) : 0, VK_NULL_HANDLE, false, contents);
+            }
             return;
+        }
         uint32_t    index = rp->second.first;
         VkImageView view  = VK_NULL_HANDLE;
         // imageless framebuffers name their views at begin time
@@ -1750,6 +1830,14 @@ namespace vkBasalt
             auto fb = pLogicalDevice->framebufferViews.find(pBegin->framebuffer);
             if (fb != pLogicalDevice->framebufferViews.end() && index < fb->second.size())
                 view = fb->second[index];
+        }
+        if (passMapOn.load(std::memory_order_relaxed))
+        {
+            auto     fb    = pLogicalDevice->framebufferViews.find(pBegin->framebuffer);
+            uint32_t total = imageless ? imageless->attachmentCount
+                                       : (fb != pLogicalDevice->framebufferViews.end() ? uint32_t(fb->second.size()) : 0);
+            notePassMap(pLogicalDevice, "RP", pBegin->renderArea.extent, total ? total - 1 : 0, view,
+                        pLogicalDevice->renderPassDepthClear[pBegin->renderPass], contents);
         }
         if (view == VK_NULL_HANDLE)
             return;
@@ -1831,6 +1919,13 @@ namespace vkBasalt
         tlsDepthStats.reset();
         tlsDevice           = deviceMap[GetKey(pLogicalDevice->device)];
         tlsDeviceGeneration = deviceGeneration.load();
+        tlsPassRec          = nullptr;
+        if (pRenderingInfo && passMapOn.load(std::memory_order_relaxed))
+        {
+            const VkRenderingAttachmentInfo* d = pRenderingInfo->pDepthAttachment;
+            notePassMap(pLogicalDevice, "DR", pRenderingInfo->renderArea.extent, pRenderingInfo->colorAttachmentCount,
+                        d ? d->imageView : VK_NULL_HANDLE, d && d->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR, pRenderingInfo->flags);
+        }
         if (!pRenderingInfo || !pRenderingInfo->pDepthAttachment || pRenderingInfo->pDepthAttachment->imageView == VK_NULL_HANDLE)
             return pRenderingInfo;
         const VkRenderingAttachmentInfo* d = pRenderingInfo->pDepthAttachment;
@@ -2160,6 +2255,21 @@ namespace vkBasalt
                                                            const VkCommandBuffer* pCommandBuffers)
     {
         LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
+        if (auto* r = tlsPassRec)
+        {
+            scoped_lock l(globalLock);
+            for (uint32_t i = 0; i < commandBufferCount; i++)
+            {
+                auto it = secondaryDraws.find(pCommandBuffers[i]);
+                if (it == secondaryDraws.end())
+                    continue;
+                for (const auto& seg : it->second.segs)
+                {
+                    r->draws.fetch_add(seg.draws, std::memory_order_relaxed);
+                    r->verts.fetch_add(seg.verts, std::memory_order_relaxed);
+                }
+            }
+        }
         if (auto* st = tlsDepthStats.get())
         {
             scoped_lock l(globalLock);
@@ -2204,6 +2314,11 @@ namespace vkBasalt
             seg.verts += verts;
             seg.weight += verts ? verts : draws;
             return;
+        }
+        if (auto* r = tlsPassRec)
+        {
+            r->draws.fetch_add(draws, std::memory_order_relaxed);
+            r->verts.fetch_add(verts, std::memory_order_relaxed);
         }
         if (auto* st = tlsDepthStats.get())
         {

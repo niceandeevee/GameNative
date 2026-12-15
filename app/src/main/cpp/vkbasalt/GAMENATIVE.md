@@ -13,6 +13,10 @@ Changes from upstream:
   sees the added sampled usage too. Depth attachments the game discards (store op DONT_CARE) are
   stored instead, because a tiled GPU never writes discarded depth back to memory. Six "depth report"
   log lines (first present, then every 300) list each candidate's passes, draws, vertices and clears.
+  Each report after the first also has a "frame map": every render pass begun in the frame before it
+  (kind, area, colour count, begin flags, depth attachment: candidate with size and format, untracked
+  depth view, or none) with the draws and vertices recorded in it, secondaries included. It shows
+  where a game's scene geometry goes when the selected depth gets too few draws.
 - Copy of the scene depth (ReShade's generic depth "copy depth before clear"): games often clear depth
   after the scene (for the HUD or the view model), leaving a cleared buffer at present. The effects
   always read a private copy, refreshed right after a pass on the selected depth ends having drawn the
