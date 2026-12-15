@@ -39,6 +39,16 @@ Changes from upstream:
 - Barriers: depth is transitioned from and back to the layout the game left it in; the ReShade render
   pass dependency covers loads and the stencil; render pass clear values no longer point at a dead
   stack array.
+- Multisampled depth (a game with MSAA on, e.g. Black Ops II): MSAA depth attachments are candidates
+  too, without any change to the game's image. Each copy is an empty dynamic rendering pass of the
+  layer's own that loads the game's depth and resolves sample 0 into the backup (depth resolve, core in
+  Vulkan 1.2; needs dynamic rendering enabled on the device, which DXVK 2.x always does). Before this the
+  scene depth of an MSAA game was never a candidate and the effects read whichever single-sample buffer
+  the game drew a few things into, which put AO and haze on the sky. A pass with resolve attachments can
+  now be split around a mid-pass clear (the second half resolves the whole area again at the real end).
+  Depth attachments that can't be read are logged ("depth: not readable ... : <why>"), and the depth
+  report gives each candidate's sample count and how often it was cleared to 0.0 and to 1.0 (a scene
+  cleared to 0.0 uses reversed depth: RESHADE_DEPTH_INPUT_IS_REVERSED=1).
 - A ReShade effect that fails to build is skipped (the image passes through) instead of aborting.
 - Uniforms without a `source` annotation no longer dereference end() (crashed on e.g. Compare.fx).
 - Texture mip counts are clamped to what the size allows, and formats that cannot be blitted get no

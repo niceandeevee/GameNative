@@ -27,6 +27,11 @@ namespace vkBasalt
         uint32_t                 queueFamilyIndex;
         VkCommandPool            commandPool;
         bool                     supportsMutableFormat;
+        // Multisampled depth can be read: depth resolve (Vulkan 1.2) inside our own dynamic rendering
+        // pass, so the device must have dynamic rendering enabled. Null when it can't.
+        PFN_vkCmdBeginRendering  beginRendering = nullptr;
+        PFN_vkCmdEndRendering    endRendering   = nullptr;
+        uint32_t                 refusedDepthLogs = 0; // depth attachments reported as not readable
 
         // GameNative depth capture: every single-sample 2D depth image the game creates is a candidate;
         // the one it renders to most at the swapchain's size (through vkCmdBeginRenderPass* or
@@ -45,6 +50,8 @@ namespace vkBasalt
             std::atomic<uint32_t> backups{0};         // copies made before a clear, this frame
             std::atomic<uint32_t> missedClears{0};    // clears we could not copy before, this frame
             std::atomic<uint64_t> copiedAt{0};        // segVerts when the segment was last copied (0: not yet)
+            std::atomic<uint32_t> clearsTo0{0};       // clears to depth 0.0 (reversed depth's far), ever
+            std::atomic<uint32_t> clearsTo1{0};       // clears to depth 1.0 (standard depth's far), ever
         };
         // ReShade's "copy depth before clear": a private copy of the scene depth, refreshed after the
         // passes that draw the scene (and before a clear inside such a pass), which is what the
@@ -55,6 +62,9 @@ namespace vkBasalt
             VkDeviceMemory memory = VK_NULL_HANDLE;
             VkImageView    view   = VK_NULL_HANDLE;
             VkCommandBuffer init  = VK_NULL_HANDLE; // its first transition, submitted with the next present
+            // multisampled depth: sample 0 is resolved into the backup through these (both aspects)
+            VkImageView    resolveSrc = VK_NULL_HANDLE; // of the game's image
+            VkImageView    resolveDst = VK_NULL_HANDLE; // of the backup
         };
         std::unordered_map<VkImage, DepthBackup> depthBackups; // by the game image they copy
         std::vector<VkCommandBuffer> pendingInits;          // backup inits for the next present's submit
@@ -74,6 +84,7 @@ namespace vkBasalt
             VkExtent3D    extent        = {};
             VkImageLayout layout        = VK_IMAGE_LAYOUT_UNDEFINED;
             uint32_t      usesThisFrame = 0;
+            VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
             std::shared_ptr<DepthStats> stats = std::make_shared<DepthStats>();
         };
         std::unordered_map<VkImage, DepthCandidate>                depthCandidates;

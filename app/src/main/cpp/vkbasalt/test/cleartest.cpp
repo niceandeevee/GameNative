@@ -31,11 +31,11 @@ static uint32_t memType(uint32_t bits, VkMemoryPropertyFlags f) {
     exit(3);
 }
 struct Img { VkImage img; VkDeviceMemory mem; VkImageView view; };
-static Img makeImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
+static Img makeImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT) {
     Img r{};
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D; ci.format = fmt; ci.extent = {w, h, 1}; ci.mipLevels = 1; ci.arrayLayers = 1;
-    ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL; ci.usage = usage;
+    ci.samples = samples; ci.tiling = VK_IMAGE_TILING_OPTIMAL; ci.usage = usage;
     CK(vkCreateImage(dev, &ci, nullptr, &r.img));
     VkMemoryRequirements mr; vkGetImageMemoryRequirements(dev, r.img, &mr);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; ai.allocationSize = mr.size; ai.memoryTypeIndex = memType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -86,6 +86,10 @@ int main(int argc, char** argv) {
     // GN_SEC: DXVK's tiler mode: an empty pass clears depth, then the scene is recorded in a secondary
     // command buffer and executed inside a pass begun afterwards (dynamic rendering modes only).
     const bool multi = getenv("GN_MULTI"), sec = getenv("GN_SEC");
+    // GN_MSAA: 4x MSAA colour and depth, colour resolved into the window (dynamic rendering modes only),
+    // as a D3D11 game with MSAA on renders through DXVK.
+    const bool msaa = getenv("GN_MSAA") && !rp;
+    const VkSampleCountFlagBits samples = msaa ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
     const char* dext[] = {"VK_KHR_swapchain", "VK_EXT_multi_draw"};
     VkPhysicalDeviceMultiDrawFeaturesEXT fmd{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT}; fmd.multiDraw = VK_TRUE;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.pNext = &f2; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
@@ -108,7 +112,9 @@ int main(int argc, char** argv) {
         vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}; CK(vkCreateImageView(dev, &vi, nullptr, &scViews[i]));
     }
     Img shadow = makeImage(VK_FORMAT_D32_SFLOAT, 512, 512, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT); // a shadow-map decoy
-    Img depth = makeImage(dfmt, W, H, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, daspect);
+    Img depth = makeImage(dfmt, W, H, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, daspect, samples);
+    Img mscolor{};
+    if (msaa) mscolor = makeImage(swci.imageFormat, W, H, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
 
     // render passes for rp mode: scene (clears color+depth) and hud (loads color, clears depth, discards it)
     VkRenderPass sceneRP = VK_NULL_HANDLE, hudRP = VK_NULL_HANDLE; std::vector<VkFramebuffer> fbs(ic);
@@ -182,7 +188,7 @@ int main(int argc, char** argv) {
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO}; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     VkPipelineViewportStateCreateInfo vps{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO}; vps.viewportCount = 1; vps.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO}; rs.cullMode = VK_CULL_MODE_NONE; rs.lineWidth = 1;
-    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO}; ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO}; ms.rasterizationSamples = samples;
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO}; ds.depthTestEnable = VK_TRUE; ds.depthWriteEnable = VK_TRUE; ds.depthCompareOp = VK_COMPARE_OP_ALWAYS;
     VkPipelineColorBlendAttachmentState cba{}; cba.colorWriteMask = 0xF;
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO}; cb.attachmentCount = 1; cb.pAttachments = &cba;
@@ -250,10 +256,15 @@ int main(int argc, char** argv) {
         } else {
             barrier(scImgs[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             barrier(depth.img, daspect, VK_IMAGE_LAYOUT_UNDEFINED, dlayout);
+            if (msaa) barrier(mscolor.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
         VkRenderingAttachmentInfo cat{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}; cat.imageView = scViews[idx]; cat.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         cat.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; cat.storeOp = VK_ATTACHMENT_STORE_OP_STORE; cat.clearValue = cvs[0];
         VkRenderingAttachmentInfo dat = cat; dat.imageView = depth.view; dat.imageLayout = dlayout; dat.clearValue = cvs[1];
+        if (msaa) {
+            cat.imageView = mscolor.view; cat.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            cat.resolveImageView = scViews[idx]; cat.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        }
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO}; ri.renderArea = {{0, 0}, {W, H}}; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &cat; ri.pDepthAttachment = &dat;
         if (stencil) ri.pStencilAttachment = &dat;
         const bool tiler = sec && !rp;
@@ -261,7 +272,7 @@ int main(int argc, char** argv) {
             pBeginRendering(cmd, &ri); pEndRendering(cmd); // the clear, in a pass of its own (no draws)
             VkCommandBufferInheritanceRenderingInfo iri{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO};
             iri.colorAttachmentCount = 1; iri.pColorAttachmentFormats = &swci.imageFormat; iri.depthAttachmentFormat = dfmt;
-            iri.stencilAttachmentFormat = stencil ? dfmt : VK_FORMAT_UNDEFINED; iri.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+            iri.stencilAttachmentFormat = stencil ? dfmt : VK_FORMAT_UNDEFINED; iri.rasterizationSamples = samples;
             VkCommandBufferInheritanceInfo ii{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO}; ii.pNext = &iri;
             VkCommandBufferBeginInfo sbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; sbi.flags = VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT; sbi.pInheritanceInfo = &ii;
             VkCommandBuffer prim = cmd; cmd = scmd;

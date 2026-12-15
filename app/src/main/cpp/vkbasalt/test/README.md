@@ -31,3 +31,6 @@ Environment switches:
   the scene is recorded into a secondary command buffer and executed inside a pass begun afterwards.
   A layer that counts draws only between a pass begin and its end sees none, and copies the cleared
   depth.
+- `GN_MSAA=1` renders with 4x MSAA colour and depth, the colour resolved into the window (dynamic
+  rendering modes), like a D3D11 game with MSAA on. The layer must resolve sample 0 of the depth into
+  its copy: SCENE-DEPTH in every mode (CLEARED with `GN_QUERY=1` in the mid modes, as above).
