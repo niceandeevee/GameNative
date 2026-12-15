@@ -42,7 +42,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## Black Ops II (STEAM_212910)
 - t6zm.exe, D3D11 via DXVK 2.7.1-gplasync, real Steam through the prebuilt `steamhost`, X11.
 - Two 1280x720 depth buffers: format 129 (D24S8, scene) and 130 (D32S8, menus/other); never clears depth;
-  depth is standard (RESHADE_DEPTH_INPUT_IS_REVERSED=0), single-sample.
+  in a match the scene depth is fmt 130 and REVERSED (clears to 0.0); 129 is menus/HUD. Single-sample. #169 sets IS_REVERSED=1 in the user settings file.
 - User effects chain: smaa, RemoveTint, Glamarye fake GI, DepthHaze, qUINT lightroom, MXAO, qUINT sharp;
   defines `RESHADE_DEPTH_INPUT_IS_REVERSED=0,MXAO_SMOOTHNORMALS=1`. Don't disable effects to "fix" bugs.
 - Depth fixes so far: #158 MSAA resolve (not BO2's issue), #159 refresh copy every frame, #160 frame map,
@@ -51,6 +51,6 @@ Short state so a lost conversation context costs one file read, not a transcript
   Steam fetched clientconfig right before launch; failing runs show neither. No GameNative-side cause found yet.
 
 ## Open items
-- BO2 (STEAM_212910) depth effects: log of 12-15 had all 6 reports in the first ~30 s (menus/intro, never the match). #167 keeps reporting every 3600 presents and after each depth change. Waiting on a vkBasalt.log after a few minutes in a Zombies match.
+- BO2 depth effects: match log (12-15) picks fmt 130 with ~1.6-2.9k draws/frame; user preset had IS_REVERSED=0 (wrong). Waiting on screenshots after #169.
 - Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
 - BO2 connect: Demonware auth (185.34.107.28:3074) resets when the game connects ~3 s after exe load; working runs connected ~6 s in. #168 holds port-3074 connects until 8 s after process start.
