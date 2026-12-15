@@ -11,8 +11,10 @@ linker = "aarch64-linux-android26-clang"
 # without it the LOAD segments align to 0x1000 and the app fails Play review / on 16 KB devices.
 # target-cpu: tuned for the Snapdragon 8 Gen 3 (Cortex-X4 + A720 + A520, all Armv9.2-A with the same
 # instruction set, so the little cores run everything the big ones do); +aes,+sha2 because LLVM's
-# Cortex CPUs leave the optional crypto extension off, and this chip has it. Older phones without
-# Armv9 would crash in the download engine with this build.
+# Cortex CPUs leave the optional crypto extension off, and this chip has it. -sve,-sve2: Qualcomm
+# ships these cores with SVE disabled, so an SVE instruction is SIGILL (Verify Files crashed on an
+# S24+ at `index z0.d` in NativeSteamDownload.nativeStart). Older phones without Armv9 would crash
+# in the download engine with this build.
 rustflags = ["-C", "link-arg=-Wl,-soname,libgndownload.so", "-C", "link-arg=-Wl,-z,max-page-size=16384",
-             "-C", "target-cpu=cortex-a720", "-C", "target-feature=+aes,+sha2"]
+             "-C", "target-cpu=cortex-a720", "-C", "target-feature=+aes,+sha2,-sve,-sve2"]
 
