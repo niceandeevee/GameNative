@@ -57,3 +57,4 @@ Short state so a lost conversation context costs one file read, not a transcript
 - BO2 won't connect (persists after force stop): #163 adds Steam's container logs to Settings > Debug > save app logs.
   Waiting on an export from a failed connect.
 - Current vkBasalt lib sha256: e3c07a7351cd03506f52c262c491af7bc65b99fa3f1f7e6941ebe00136a11c29
+- BO2 connect: game made no logged DNS lookups after launch (export 2026-12-15); DNS shim now hooks gethostbyname*, logs them, falls back to getaddrinfo. NDK not preinstalled: download r27c zip to scratchpad.
