@@ -363,6 +363,27 @@ void freeaddrinfo(struct addrinfo *result)
  */
 #define DNS_REPORT_INTERVAL_SECONDS 30
 
+static int (*next_connect)(int, const struct sockaddr *, socklen_t);
+static int (*next_getsockopt)(int, int, int, void *, socklen_t *);
+static pthread_once_t socket_once = PTHREAD_ONCE_INIT;
+
+static void resolve_socket_symbols(void)
+{
+    next_connect = dlsym(RTLD_NEXT, "connect");
+    next_getsockopt = dlsym(RTLD_NEXT, "getsockopt");
+}
+
+static int real_connect(int fd, const struct sockaddr *addr, socklen_t len)
+{
+    pthread_once(&socket_once, resolve_socket_symbols);
+    if (!next_connect)
+    {
+        errno = ENOSYS;
+        return -1;
+    }
+    return next_connect(fd, addr, len);
+}
+
 static void report_gethostname_override(uint32_t address, const char *hostname)
 {
     static uint64_t last_report;
@@ -413,7 +434,7 @@ int gethostname(char *name, size_t len)
     probe.sin_family = AF_INET;
     probe.sin_port = htons(53);
     probe.sin_addr.s_addr = htonl(0x08080808); /* any routable destination */
-    if (connect(fd, (const struct sockaddr *)&probe, sizeof(probe)) != 0 ||
+    if (real_connect(fd, (const struct sockaddr *)&probe, sizeof(probe)) != 0 ||
         getsockname(fd, (struct sockaddr *)&probe, &probe_len) != 0)
     {
         close(fd);
@@ -576,4 +597,81 @@ struct hostent *gethostbyname2(const char *name, int family)
 struct hostent *gethostbyname(const char *name)
 {
     return gethostbyname2(name, AF_INET);
+}
+
+/*
+ * Outgoing connections, for diagnosing games that resolve their online
+ * service but never get in.  Loopback is skipped (wineserver, X11, Steam IPC)
+ * and the number of lines is capped per process.
+ */
+#define SOCKET_LOG_LIMIT 300
+static int socket_log_count;
+
+static int format_peer(const struct sockaddr *addr, char *out, size_t len)
+{
+    char host[INET6_ADDRSTRLEN];
+
+    if (!addr) return -1;
+    if (addr->sa_family == AF_INET)
+    {
+        const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
+        if ((ntohl(in->sin_addr.s_addr) >> 24) == 127) return -1;
+        inet_ntop(AF_INET, &in->sin_addr, host, sizeof(host));
+        snprintf(out, len, "%s:%u", host, ntohs(in->sin_port));
+        return 0;
+    }
+    if (addr->sa_family == AF_INET6)
+    {
+        const struct sockaddr_in6 *in6 = (const struct sockaddr_in6 *)addr;
+        if (IN6_IS_ADDR_LOOPBACK(&in6->sin6_addr) ||
+            (IN6_IS_ADDR_V4MAPPED(&in6->sin6_addr) && in6->sin6_addr.s6_addr[12] == 127))
+            return -1;
+        inet_ntop(AF_INET6, &in6->sin6_addr, host, sizeof(host));
+        snprintf(out, len, "[%s]:%u", host, ntohs(in6->sin6_port));
+        return 0;
+    }
+    return -1;
+}
+
+static int socket_log_allowed(void)
+{
+    return __atomic_fetch_add(&socket_log_count, 1, __ATOMIC_RELAXED) < SOCKET_LOG_LIMIT;
+}
+
+int connect(int fd, const struct sockaddr *addr, socklen_t len)
+{
+    char peer[INET6_ADDRSTRLEN + 16];
+    int type = 0, ret, saved;
+    socklen_t type_len = sizeof(type);
+
+    ret = real_connect(fd, addr, len);
+    saved = errno;
+    if (format_peer(addr, peer, sizeof(peer)) == 0 && socket_log_allowed())
+    {
+        if (next_getsockopt)
+            next_getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_len);
+        DNS_LOG("connect(fd=%d, %s, %s) -> %d%s%s", fd, peer,
+                type == SOCK_DGRAM ? "udp" : "tcp", ret,
+                ret ? " " : "", ret ? strerror(saved) : "");
+    }
+    errno = saved;
+    return ret;
+}
+
+/* A non-blocking connect() reports its outcome later through SO_ERROR. */
+int getsockopt(int fd, int level, int name, void *value, socklen_t *len)
+{
+    int ret;
+
+    pthread_once(&socket_once, resolve_socket_symbols);
+    if (!next_getsockopt)
+    {
+        errno = ENOSYS;
+        return -1;
+    }
+    ret = next_getsockopt(fd, level, name, value, len);
+    if (!ret && level == SOL_SOCKET && name == SO_ERROR && value &&
+        *(int *)value && socket_log_allowed())
+        DNS_LOG("connect result (fd=%d): %s", fd, strerror(*(int *)value));
+    return ret;
 }
