@@ -872,18 +872,36 @@ namespace vkBasalt
         };
         std::vector<Segment> segs = std::vector<Segment>(1); // a new one after each depth clear
     };
-    static thread_local VkCommandBuffer                      tlsSecondary = VK_NULL_HANDLE; // the secondary being recorded here
-    static thread_local SecondaryDraws                       tlsSecondaryDraws;
+    // Secondaries being recorded on this thread, each counted on its own. DXVK begins other command
+    // buffers while one is open (its upload/barrier buffer, lazily, when a texture streams in mid-pass);
+    // tracking only the latest one dropped the open secondary there, and the rest of its draws were
+    // counted for whatever pass this thread had begun last (Black Ops II: the scene's draws).
+    static thread_local std::vector<std::pair<VkCommandBuffer, SecondaryDraws>> tlsOpenSecondaries;
+    // The command buffer whose pass begin set tlsDepthStats / tlsPassRec: only its draws count there.
+    static thread_local VkCommandBuffer tlsStatsCmd = VK_NULL_HANDLE;
+
+    static inline SecondaryDraws* openSecondary(VkCommandBuffer commandBuffer)
+    {
+        for (auto& e : tlsOpenSecondaries)
+            if (e.first == commandBuffer)
+                return &e.second;
+        return nullptr;
+    }
     static std::unordered_map<VkCommandBuffer, SecondaryDraws> secondaryDraws; // recorded ones (globalLock)
     static std::atomic<bool> secondaryDrawsPending{false}; // any render-pass-continue secondary seen yet
 
-    // caller holds globalLock
-    static void finishSecondary()
+    // caller holds globalLock. Recording of `commandBuffer` ended: its counts wait for vkCmdExecuteCommands.
+    static void finishSecondary(VkCommandBuffer commandBuffer)
     {
-        if (tlsSecondary != VK_NULL_HANDLE)
-            secondaryDraws[tlsSecondary] = std::move(tlsSecondaryDraws);
-        tlsSecondary      = VK_NULL_HANDLE;
-        tlsSecondaryDraws = SecondaryDraws();
+        for (auto it = tlsOpenSecondaries.begin(); it != tlsOpenSecondaries.end(); ++it)
+        {
+            if (it->first == commandBuffer)
+            {
+                secondaryDraws[commandBuffer] = std::move(it->second);
+                tlsOpenSecondaries.erase(it);
+                return;
+            }
+        }
     }
     static thread_local RecordingPass tlsPass;
 
@@ -1791,6 +1809,7 @@ namespace vkBasalt
     {
         tlsPass.open = false;
         tlsDepthStats.reset();
+        tlsStatsCmd         = commandBuffer;
         tlsDevice           = deviceMap[GetKey(pLogicalDevice->device)];
         tlsDeviceGeneration = deviceGeneration.load();
         tlsPassRec = nullptr;
@@ -1917,6 +1936,7 @@ namespace vkBasalt
     {
         tlsPass.open = false;
         tlsDepthStats.reset();
+        tlsStatsCmd         = commandBuffer;
         tlsDevice           = deviceMap[GetKey(pLogicalDevice->device)];
         tlsDeviceGeneration = deviceGeneration.load();
         tlsPassRec          = nullptr;
@@ -2224,26 +2244,37 @@ namespace vkBasalt
         if (tlsPass.cmd == commandBuffer)
             tlsPass.open = false;
         const bool continues = pBeginInfo && (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
-        if (continues || tlsSecondary == commandBuffer || secondaryDrawsPending.load())
+        if (continues || !tlsOpenSecondaries.empty() || secondaryDrawsPending.load())
         {
             scoped_lock l(globalLock);
-            if (tlsSecondary != VK_NULL_HANDLE && tlsSecondary != commandBuffer)
-                finishSecondary(); // one left open on this thread: keep what it counted
-            secondaryDraws.erase(commandBuffer); // being recorded again
-            tlsSecondary      = continues ? commandBuffer : VK_NULL_HANDLE;
-            tlsSecondaryDraws = SecondaryDraws();
+            // being recorded again (begin resets it); secondaries open for other buffers stay open
+            secondaryDraws.erase(commandBuffer);
+            for (auto it = tlsOpenSecondaries.begin(); it != tlsOpenSecondaries.end(); ++it)
+            {
+                if (it->first == commandBuffer)
+                {
+                    tlsOpenSecondaries.erase(it);
+                    break;
+                }
+            }
             if (continues)
+            {
+                // ones never ended (their pool was reset) are dropped rather than kept forever
+                if (tlsOpenSecondaries.size() >= 64)
+                    tlsOpenSecondaries.erase(tlsOpenSecondaries.begin());
+                tlsOpenSecondaries.emplace_back(commandBuffer, SecondaryDraws());
                 secondaryDrawsPending = true;
+            }
         }
         return pLogicalDevice->vkd.BeginCommandBuffer(commandBuffer, pBeginInfo);
     }
 
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_EndCommandBuffer(VkCommandBuffer commandBuffer)
     {
-        if (commandBuffer == tlsSecondary)
+        if (openSecondary(commandBuffer))
         {
             scoped_lock l(globalLock);
-            finishSecondary();
+            finishSecondary(commandBuffer);
         }
         return deviceFor(commandBuffer)->vkd.EndCommandBuffer(commandBuffer);
     }
@@ -2255,7 +2286,7 @@ namespace vkBasalt
                                                            const VkCommandBuffer* pCommandBuffers)
     {
         LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
-        if (auto* r = tlsPassRec)
+        if (auto* r = commandBuffer == tlsStatsCmd ? tlsPassRec : nullptr)
         {
             scoped_lock l(globalLock);
             for (uint32_t i = 0; i < commandBufferCount; i++)
@@ -2270,7 +2301,7 @@ namespace vkBasalt
                 }
             }
         }
-        if (auto* st = tlsDepthStats.get())
+        if (auto* st = commandBuffer == tlsStatsCmd ? tlsDepthStats.get() : nullptr)
         {
             scoped_lock l(globalLock);
             const bool ours = tlsPass.open && tlsPass.cmd == commandBuffer;
@@ -2307,14 +2338,16 @@ namespace vkBasalt
     {
         if (draws == 0)
             return;
-        if (commandBuffer == tlsSecondary && commandBuffer != VK_NULL_HANDLE)
+        if (auto* sd = openSecondary(commandBuffer))
         {
-            auto& seg = tlsSecondaryDraws.segs.back();
+            auto& seg = sd->segs.back();
             seg.draws += draws;
             seg.verts += verts;
             seg.weight += verts ? verts : draws;
             return;
         }
+        if (commandBuffer != tlsStatsCmd)
+            return;
         if (auto* r = tlsPassRec)
         {
             r->draws.fetch_add(draws, std::memory_order_relaxed);
@@ -2372,7 +2405,7 @@ namespace vkBasalt
                                                         uint32_t                  firstInstance,
                                                         uint32_t                  stride)
     {
-        if ((tlsDepthStats || commandBuffer == tlsSecondary) && pVertexInfo)
+        if ((tlsDepthStats || openSecondary(commandBuffer)) && pVertexInfo)
         {
             uint64_t verts = 0;
             auto*    p     = reinterpret_cast<const uint8_t*>(pVertexInfo);
@@ -2391,7 +2424,7 @@ namespace vkBasalt
                                                                uint32_t                         stride,
                                                                const int32_t*                   pVertexOffset)
     {
-        if ((tlsDepthStats || commandBuffer == tlsSecondary) && pIndexInfo)
+        if ((tlsDepthStats || openSecondary(commandBuffer)) && pIndexInfo)
         {
             uint64_t verts = 0;
             auto*    p     = reinterpret_cast<const uint8_t*>(pIndexInfo);
@@ -2446,18 +2479,18 @@ namespace vkBasalt
                                                             const VkClearRect*       pRects)
     {
         LogicalDevice* pLogicalDevice = deviceFor(commandBuffer);
-        if (commandBuffer == tlsSecondary)
+        if (auto* sd = openSecondary(commandBuffer))
         {
             for (uint32_t i = 0; i < attachmentCount; i++)
             {
                 if (pAttachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
                 {
-                    tlsSecondaryDraws.segs.emplace_back();
+                    sd->segs.emplace_back();
                     break;
                 }
             }
         }
-        else if (auto* st = tlsDepthStats.get())
+        else if (auto* st = commandBuffer == tlsStatsCmd ? tlsDepthStats.get() : nullptr)
         {
             bool  depthCleared = false;
             float clearDepth   = -1.0f;
