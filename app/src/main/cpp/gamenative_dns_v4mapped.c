@@ -29,7 +29,7 @@
 #include <unistd.h>
 
 #define DNS_LOG(format, ...) \
-    dprintf(STDERR_FILENO, "[GameNativeDNS] " format "\n", ##__VA_ARGS__)
+    dprintf(STDERR_FILENO, "[GameNativeDNS %d] " format "\n", (int)getpid(), ##__VA_ARGS__)
 
 typedef uint64_t android_net_handle_t;
 
@@ -678,8 +678,21 @@ static void hold_early_demonware(const struct sockaddr *addr)
     port = ntohs(addr->sa_family == AF_INET
                      ? ((const struct sockaddr_in *)addr)->sin_port
                      : ((const struct sockaddr_in6 *)addr)->sin6_port);
-    if (port != DEMONWARE_PORT || !__atomic_load_n(&demonware_looked_up, __ATOMIC_ACQUIRE))
+    if (port != DEMONWARE_PORT)
         return;
+    if (!__atomic_load_n(&demonware_looked_up, __ATOMIC_ACQUIRE))
+    {
+        /* The lookup went another way (or another library copy saw it): hold the first one. */
+        static int held_without_lookup;
+        if (__atomic_exchange_n(&held_without_lookup, 1, __ATOMIC_ACQ_REL))
+            return;
+        DNS_LOG("holding Demonware login %d ms (no lookup seen)", DEMONWARE_HOLD_MS);
+        wait.tv_sec = DEMONWARE_HOLD_MS / 1000;
+        wait.tv_nsec = 0;
+        while (nanosleep(&wait, &wait) != 0 && errno == EINTR)
+            ;
+        return;
+    }
     clock_gettime(CLOCK_MONOTONIC, &now);
     age_ms = (int64_t)(now.tv_sec - demonware_lookup.tv_sec) * 1000 +
              (now.tv_nsec - demonware_lookup.tv_nsec) / 1000000;
@@ -693,6 +706,109 @@ static void hold_early_demonware(const struct sockaddr *addr)
         ;
 }
 
+/*
+ * Traffic on Demonware sockets (bytes each way, errors), to see whether the
+ * login request goes out whole and what, if anything, the server answers
+ * before it resets the connection.
+ */
+#define DW_FDS 16
+static int dw_fds[DW_FDS];
+static int dw_count;
+static int dw_log_left = 200;
+
+static void track_demonware_fd(int fd, const struct sockaddr *addr)
+{
+    int i;
+
+    if (!addr || (addr->sa_family != AF_INET && addr->sa_family != AF_INET6))
+        return;
+    if (ntohs(addr->sa_family == AF_INET ? ((const struct sockaddr_in *)addr)->sin_port
+                                         : ((const struct sockaddr_in6 *)addr)->sin6_port) != DEMONWARE_PORT)
+        return;
+    for (i = 0; i < DW_FDS; i++)
+        if (__atomic_load_n(&dw_fds[i], __ATOMIC_RELAXED) == 0)
+        {
+            __atomic_store_n(&dw_fds[i], fd + 1, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&dw_count, 1, __ATOMIC_RELEASE);
+            return;
+        }
+}
+
+static int is_demonware_fd(int fd)
+{
+    int i;
+
+    if (!__atomic_load_n(&dw_count, __ATOMIC_ACQUIRE))
+        return 0;
+    for (i = 0; i < DW_FDS; i++)
+        if (__atomic_load_n(&dw_fds[i], __ATOMIC_RELAXED) == fd + 1)
+            return 1;
+    return 0;
+}
+
+static void untrack_demonware_fd(int fd)
+{
+    int i;
+
+    for (i = 0; i < DW_FDS; i++)
+        if (__atomic_load_n(&dw_fds[i], __ATOMIC_RELAXED) == fd + 1)
+        {
+            __atomic_store_n(&dw_fds[i], 0, __ATOMIC_RELAXED);
+            __atomic_sub_fetch(&dw_count, 1, __ATOMIC_RELEASE);
+        }
+}
+
+static void log_demonware_io(const char *op, int fd, ssize_t ret, int err)
+{
+    if (__atomic_sub_fetch(&dw_log_left, 1, __ATOMIC_RELAXED) < 0)
+        return;
+    if (ret < 0)
+        DNS_LOG("demonware %s(fd=%d) -> -1 %s", op, fd, strerror(err));
+    else
+        DNS_LOG("demonware %s(fd=%d) -> %zd bytes", op, fd, ret);
+}
+
+#define DW_IO_HOOK(name, ret_t, params, args, fdarg)                          \
+    ret_t name params                                                         \
+    {                                                                         \
+        static ret_t (*next) params;                                          \
+        ret_t ret;                                                            \
+        int saved;                                                            \
+        if (!next) next = dlsym(RTLD_NEXT, #name);                            \
+        if (!next) { errno = ENOSYS; return -1; }                             \
+        ret = next args;                                                      \
+        if (is_demonware_fd(fdarg))                                           \
+        {                                                                     \
+            saved = errno;                                                    \
+            if (!(ret < 0 && (saved == EAGAIN || saved == EWOULDBLOCK)))      \
+                log_demonware_io(#name, fdarg, (ssize_t)ret, saved);          \
+            errno = saved;                                                    \
+        }                                                                     \
+        return ret;                                                           \
+    }
+
+DW_IO_HOOK(send, ssize_t, (int fd, const void *buf, size_t len, int flags), (fd, buf, len, flags), fd)
+DW_IO_HOOK(recv, ssize_t, (int fd, void *buf, size_t len, int flags), (fd, buf, len, flags), fd)
+DW_IO_HOOK(sendto, ssize_t, (int fd, const void *buf, size_t len, int flags, const struct sockaddr *a, socklen_t al), (fd, buf, len, flags, a, al), fd)
+DW_IO_HOOK(recvfrom, ssize_t, (int fd, void *buf, size_t len, int flags, struct sockaddr *a, socklen_t *al), (fd, buf, len, flags, a, al), fd)
+DW_IO_HOOK(sendmsg, ssize_t, (int fd, const struct msghdr *m, int flags), (fd, m, flags), fd)
+DW_IO_HOOK(recvmsg, ssize_t, (int fd, struct msghdr *m, int flags), (fd, m, flags), fd)
+
+int close(int fd)
+{
+    static int (*next_close)(int);
+
+    if (!next_close) next_close = dlsym(RTLD_NEXT, "close");
+    if (!next_close) { errno = ENOSYS; return -1; }
+    if (is_demonware_fd(fd))
+    {
+        if (__atomic_sub_fetch(&dw_log_left, 1, __ATOMIC_RELAXED) >= 0)
+            DNS_LOG("demonware close(fd=%d)", fd);
+        untrack_demonware_fd(fd);
+    }
+    return next_close(fd);
+}
+
 int connect(int fd, const struct sockaddr *addr, socklen_t len)
 {
     char peer[INET6_ADDRSTRLEN + 16];
@@ -701,6 +817,7 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len)
 
     hold_early_demonware(addr);
     ret = real_connect(fd, addr, len);
+    track_demonware_fd(fd, addr);
     saved = errno;
     if (format_peer(addr, peer, sizeof(peer)) == 0 && socket_log_allowed())
     {
