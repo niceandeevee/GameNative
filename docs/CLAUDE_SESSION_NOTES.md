@@ -47,10 +47,9 @@ Short state so a lost conversation context costs one file read, not a transcript
   defines `RESHADE_DEPTH_INPUT_IS_REVERSED=0,MXAO_SMOOTHNORMALS=1`. Don't disable effects to "fix" bugs.
 - Depth fixes so far: #158 MSAA resolve (not BO2's issue), #159 refresh copy every frame, #160 frame map,
   #162 per-secondary draw counting (DXVK begins its upload buffer mid-secondary).
-- Connect problem: in the one working run the game did an api.steampowered lookup ~12 s after launch and
-  Steam fetched clientconfig right before launch; failing runs show neither. No GameNative-side cause found yet.
+- Connect problem: see Open items (home network blocks Demonware).
 
 ## Open items
 - BO2 depth effects: fixed (#169, reversed depth). Effects were too mild to see; #170 writes stronger values once (preset realistic-v2) for BO2 and PAYDAY.
 - Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
-- BO2 connect: Demonware auth (185.34.107.28:3074) gets "Connection reset by peer". #171 hold (5 s after lookup) did not log in the 23:35 export (old APK or other process?). #172: log lines carry pid, hold also applies with no lookup seen, and Demonware socket send/recv/close are logged. Host-tested with LD_PRELOAD (gcc, /etc/hosts entry).
+- BO2 connect: NOT an app bug. Only success was on mobile data (gethostname 192.0.0.2); every failure on home Wi-Fi 192.168.12.x (T-Mobile gateway): Demonware 185.34.107.28:3074 resets the TCP connection. Told user: Wi-Fi off / VPN (WARP). Timing holds (#168/#171/#172) were a wrong theory; harmless, left in.
