@@ -193,6 +193,8 @@ class VkBasaltEffectsTest {
                     "technique Glamarye_Fast_Effects_with_Fake_GI { pass { } }\ntechnique Glamarye_Fast_Effects_without_Fake_GI { pass { } }",
                 "1_OtisFX/DepthHaze.fx" to "technique DepthHaze { pass { } }",
                 "1_qUINT/qUINT_bloom.fx" to "technique Bloom { pass { } }",
+                "1_qUINT/qUINT_deband.fx" to "technique Debanding { pass { } }",
+                "1_qUINT/qUINT_dof.fx" to "technique ADOF { pass { } }",
                 "1_qUINT/qUINT_lightroom.fx" to "technique Lightroom { pass { } }",
                 "1_qUINT/qUINT_mxao.fx" to "technique MXAO { pass { } }",
                 "1_qUINT/qUINT_sharp.fx" to "technique DELC_Sharpen { pass { } }",
@@ -209,7 +211,7 @@ class VkBasaltEffectsTest {
             val opts = vkBasaltParse(VkBasaltEffects.buildConfig(all, preset, dirs, "None", 100, 100)!!)
             assertEquals(
                 "smaa:rs_user_0_daodan_removetint:rs_user_1_glamarye_glamayre_fast_effects_glamarye_fast_effects_with_fake_gi:" +
-                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
+                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_deband:rs_user_1_quint_quint_dof:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
                     "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr",
                 opts["effects"],
             )
@@ -333,6 +335,8 @@ class VkBasaltEffectsTest {
                     "technique Glamarye_Fast_Effects_with_Fake_GI { pass { } }\ntechnique Glamarye_Fast_Effects_without_Fake_GI { pass { } }",
                 "1_OtisFX/DepthHaze.fx" to "technique DepthHaze { pass { } }",
                 "1_qUINT/qUINT_bloom.fx" to "technique Bloom { pass { } }",
+                "1_qUINT/qUINT_deband.fx" to "technique Debanding { pass { } }",
+                "1_qUINT/qUINT_dof.fx" to "technique ADOF { pass { } }",
                 "1_qUINT/qUINT_lightroom.fx" to "technique Lightroom { pass { } }",
                 "1_qUINT/qUINT_mxao.fx" to "technique MXAO { pass { } }",
                 "1_qUINT/qUINT_sharp.fx" to "technique DELC_Sharpen { pass { } }",
@@ -346,7 +350,7 @@ class VkBasaltEffectsTest {
             val opts = vkBasaltParse(VkBasaltEffects.buildConfig(all, preset, dirs, "None", 100, 100)!!)
             assertEquals(
                 "smaa:rs_user_0_daodan_removetint:rs_user_1_glamarye_glamayre_fast_effects_glamarye_fast_effects_with_fake_gi:" +
-                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
+                    "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_deband:rs_user_1_quint_quint_dof:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
                     "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr",
                 opts["effects"],
             )
