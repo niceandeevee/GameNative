@@ -53,4 +53,4 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## Open items
 - BO2 depth effects: fixed (#169, reversed depth). Effects were too mild to see; #170 writes stronger values once (preset realistic-v2) for BO2 and PAYDAY.
 - Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
-- BO2 connect: Demonware auth (185.34.107.28:3074) resets when the game connects ~0.5 s after resolving it; the working run connected 3.5 s after. #168 timed from process start and never triggered (FEX/Wine start the process seconds earlier); #171 holds 3074 connects until 5 s after the first *.demonware.net lookup. Unproven theory: look for "holding Demonware" in the export.
+- BO2 connect: Demonware auth (185.34.107.28:3074) gets "Connection reset by peer". #171 hold (5 s after lookup) did not log in the 23:35 export (old APK or other process?). #172: log lines carry pid, hold also applies with no lookup seen, and Demonware socket send/recv/close are logged. Host-tested with LD_PRELOAD (gcc, /etc/hosts entry).
