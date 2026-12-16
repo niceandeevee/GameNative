@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -466,6 +467,7 @@ static int (*next_gethostbyname_r)(const char *, struct hostent *, char *,
 static int (*next_gethostbyname2_r)(const char *, int, struct hostent *, char *,
                                     size_t, struct hostent **, int *);
 static pthread_once_t hostent_once = PTHREAD_ONCE_INIT;
+static void note_demonware_lookup(const char *name);
 
 static void resolve_hostent_symbols(void)
 {
@@ -540,6 +542,7 @@ static int lookup_hostent(const char *name, int family, struct hostent *ret,
     int rc = -1, err = 0;
 
     pthread_once(&hostent_once, resolve_hostent_symbols);
+    note_demonware_lookup(name);
     *result = NULL;
     if (family == AF_INET && next_gethostbyname_r)
         rc = next_gethostbyname_r(name, ret, buf, buflen, result, &err);
@@ -639,19 +642,29 @@ static int socket_log_allowed(void)
 }
 
 /*
- * Black Ops II logs in to Demonware (TCP 3074) about 3 s after it starts.
- * When that happens before Steam has the session ready the server resets
- * the connection; runs that connected did so ~6 s in.  Hold Demonware
- * connections until 8 s after the process started (a one-off wait at the
- * main menu, not during loading).
+ * Black Ops II logs in to Demonware (TCP 3074) right after looking the host up.
+ * When it connected ~0.5 s after the lookup the server reset the connection;
+ * the run that got in connected 3.5 s after it.  Hold Demonware connections
+ * until 5 s after the process first resolved a *.demonware.net host.  (Timing
+ * from process start did not work: FEX and Wine start the process seconds
+ * before the game runs, so the hold never triggered.)
  */
 #define DEMONWARE_PORT 3074
-#define DEMONWARE_MIN_AGE_MS 8000
-static struct timespec process_start;
+#define DEMONWARE_HOLD_MS 5000
+static struct timespec demonware_lookup;
+static int demonware_looked_up;
 
-__attribute__((constructor)) static void note_process_start(void)
+static void note_demonware_lookup(const char *name)
 {
-    clock_gettime(CLOCK_MONOTONIC, &process_start);
+    size_t len, suffix = sizeof(".demonware.net") - 1;
+
+    if (!name || __atomic_load_n(&demonware_looked_up, __ATOMIC_ACQUIRE))
+        return;
+    len = strlen(name);
+    if (len <= suffix || strcasecmp(name + len - suffix, ".demonware.net") != 0)
+        return;
+    clock_gettime(CLOCK_MONOTONIC, &demonware_lookup);
+    __atomic_store_n(&demonware_looked_up, 1, __ATOMIC_RELEASE);
 }
 
 static void hold_early_demonware(const struct sockaddr *addr)
@@ -665,17 +678,17 @@ static void hold_early_demonware(const struct sockaddr *addr)
     port = ntohs(addr->sa_family == AF_INET
                      ? ((const struct sockaddr_in *)addr)->sin_port
                      : ((const struct sockaddr_in6 *)addr)->sin6_port);
-    if (port != DEMONWARE_PORT)
+    if (port != DEMONWARE_PORT || !__atomic_load_n(&demonware_looked_up, __ATOMIC_ACQUIRE))
         return;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    age_ms = (int64_t)(now.tv_sec - process_start.tv_sec) * 1000 +
-             (now.tv_nsec - process_start.tv_nsec) / 1000000;
-    if (age_ms >= DEMONWARE_MIN_AGE_MS)
+    age_ms = (int64_t)(now.tv_sec - demonware_lookup.tv_sec) * 1000 +
+             (now.tv_nsec - demonware_lookup.tv_nsec) / 1000000;
+    if (age_ms >= DEMONWARE_HOLD_MS)
         return;
-    DNS_LOG("holding Demonware login %lld ms (process %lld ms old)",
-            (long long)(DEMONWARE_MIN_AGE_MS - age_ms), (long long)age_ms);
-    wait.tv_sec = (DEMONWARE_MIN_AGE_MS - age_ms) / 1000;
-    wait.tv_nsec = ((DEMONWARE_MIN_AGE_MS - age_ms) % 1000) * 1000000;
+    DNS_LOG("holding Demonware login %lld ms (%lld ms after the lookup)",
+            (long long)(DEMONWARE_HOLD_MS - age_ms), (long long)age_ms);
+    wait.tv_sec = (DEMONWARE_HOLD_MS - age_ms) / 1000;
+    wait.tv_nsec = ((DEMONWARE_HOLD_MS - age_ms) % 1000) * 1000000;
     while (nanosleep(&wait, &wait) != 0 && errno == EINTR)
         ;
 }
