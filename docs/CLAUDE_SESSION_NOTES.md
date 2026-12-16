@@ -50,6 +50,6 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Connect problem: see Open items (home network blocks Demonware).
 
 ## Open items
-- BO2/PAYDAY effects: preset values written once per version by ReshadeSettingsPresetFix (realistic-v5: + qUINT deband, qUINT ADOF autofocus (radius 10, half res); + qUINT SSR, qUINT bloom (no adaptation), BO2 MXAO_ENABLE_IL=1, sharpen 0.5). Uniform names checked against public shader sources: RemoveTint=fUIStrength, DepthHaze=EffectStrength/FogStart/FogFactor, Glamarye=gi_strength. Menus blur: DepthHaze sees an empty (far) depth there.
+- BO2/PAYDAY effects: preset values written once per version by ReshadeSettingsPresetFix (realistic-v5: + qUINT deband, no DOF (user dislikes it); + qUINT SSR, qUINT bloom (no adaptation), BO2 MXAO_ENABLE_IL=1, sharpen 0.5). Uniform names checked against public shader sources: RemoveTint=fUIStrength, DepthHaze=EffectStrength/FogStart/FogFactor, Glamarye=gi_strength. Menus blur: DepthHaze sees an empty (far) depth there.
 - Current vkBasalt lib sha256: b3d408c7d27f8868e9a0359893ba4f5f84160b3e510c5e4a2466d4bcdf940230
 - BO2 connect: NOT an app bug. Only success was on mobile data (gethostname 192.0.0.2); every failure on home Wi-Fi 192.168.12.x (T-Mobile gateway): Demonware 185.34.107.28:3074 resets the TCP connection. Told user: Wi-Fi off / VPN (WARP). Timing holds (#168/#171/#172) were a wrong theory; harmless, left in.

@@ -82,10 +82,6 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     // qUINT bloom, without eye adaptation (adaptation darkened whole scenes in earlier tries)
     "BLOOM_INTENSITY" to "0.8",
     "BLOOM_ADAPT_STRENGTH" to "0.0",
-    // qUINT ADOF: camera depth of field, focused on the screen centre, soft and at half resolution
-    "bADOF_AutofocusEnable" to "1",
-    "fADOF_ShapeRadius" to "10.0",
-    "fADOF_RenderResolutionMult" to "0.5",
     // qUINT deband: smooths gradients (sky, fog) the 8-bit image bands
     // qUINT sharpen: 0.9 turned flat textures (pavement) into grain
     "SHARP_STRENGTH" to "0.5",
