@@ -35,7 +35,9 @@ import app.gamenative.data.LibraryItem
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.data.StoreDetailsRepository
 import app.gamenative.data.withoutTitleOnlyDescription
+import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.mods.ModContainerResolver
+import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.mods.NexusModManager
 import app.gamenative.ui.component.dialog.ContainerConfigDialog
 import app.gamenative.ui.component.dialog.ExportFilesDialog
@@ -1080,7 +1082,12 @@ abstract class BaseAppScreen {
 
         val onEditContainer: () -> Unit = {
             uiScope.launch {
-                containerData = withContext(Dispatchers.IO) { loadContainerData(context, libraryItem) }
+                containerData = withContext(Dispatchers.IO) {
+                    val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
+                    GameFileDetection.ensure(context, container)
+                    NeuralScalePayload.ensureForContainer(context, container)
+                    loadContainerData(context, libraryItem)
+                }
                 showConfigDialog = true
             }
         }

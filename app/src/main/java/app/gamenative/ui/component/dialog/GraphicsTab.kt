@@ -27,6 +27,7 @@ import app.gamenative.R
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.display.VkBasaltEffects
 import app.gamenative.neuralscale.NeuralscaleSettings
+import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.component.settings.SettingsListDropdownSearchable
 import app.gamenative.ui.component.settings.SettingsMultiListDropdown
@@ -697,7 +698,8 @@ private fun NeuralscaleRows(state: ContainerConfigState) {
         NeuralscaleSettings.BACKEND_NPU_LITE to stringResource(R.string.neuralscale_backend_npu),
         NeuralscaleSettings.BACKEND_NPU_FULL to stringResource(R.string.neuralscale_backend_npu_full),
     )
-    val nsOffered = remember(nsChoices, config.neuralscaleGameApis) {
+    val nsReady = NeuralScalePayload.ready.value
+    val nsOffered = remember(nsChoices, config.neuralscaleGameApis, nsReady) {
         nsChoices.filter {
             NeuralscaleSettings.offered(it.first, nsCtx.filesDir, config.neuralscaleGameApis)
         }

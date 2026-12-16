@@ -62,7 +62,9 @@ import app.gamenative.enums.PathType
 import app.gamenative.enums.SaveLocation
 import app.gamenative.enums.SyncResult
 import app.gamenative.events.AndroidEvent
+import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.gamefixes.GameFixesRegistry
+import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.SteamService
 import app.gamenative.service.download.SteamDownloadMode
@@ -1032,6 +1034,8 @@ fun PluviaMain(
                 }
                 containerConfigForDialog = withContext(Dispatchers.IO) {
                     val container = ContainerUtils.getOrCreateContainer(context, appId)
+                    GameFileDetection.ensure(context, container)
+                    NeuralScalePayload.ensureForContainer(context, container)
                     ContainerUtils.toContainerData(container)
                 }
             }
