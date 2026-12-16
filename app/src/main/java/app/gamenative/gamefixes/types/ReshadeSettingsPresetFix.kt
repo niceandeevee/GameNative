@@ -56,16 +56,26 @@ class ReshadeSettingsPresetFix(
 
 /**
  * Values for the realistic stack (SMAA, RemoveTint, Glamarye fake GI, DepthHaze, Lightroom, MXAO,
- * DELC sharpen) strong enough to see: the first values were so mild the result looked like the game
- * without effects.
+ * DELC sharpen) strong enough to see. Keys are the shaders' own uniform names: RemoveTint's strength
+ * is fUIStrength, while EffectStrength is DepthHaze's (v2 raised it to 0.7 believing it RemoveTint's,
+ * which blurred menus, where the depth buffer holds no scene and reads as far away).
  */
 val REALISTIC_EFFECT_VALUES = mapOf(
-    "EffectStrength" to "0.7",
-    "gi_strength" to "0.8",
-    "FogFactor" to "0.2",
-    "LIGHTROOM_GLOBAL_CONTRAST" to "0.15",
-    "LIGHTROOM_GLOBAL_VIBRANCE" to "0.15",
-    "MXAO_SSAO_AMOUNT" to "1.5",
+    // RemoveTint
+    "fUIStrength" to "0.8",
+    // Glamarye fake GI / bounce light
+    "gi_strength" to "1.0",
+    // DepthHaze: distance haze, kept mild and starting further out
+    "EffectStrength" to "0.35",
+    "FogStart" to "0.6",
+    "FogFactor" to "0.15",
+    // qUINT Lightroom
+    "LIGHTROOM_GLOBAL_CONTRAST" to "0.2",
+    "LIGHTROOM_GLOBAL_VIBRANCE" to "0.2",
+    // qUINT MXAO
+    "MXAO_SSAO_AMOUNT" to "2.0",
+    "MXAO_SAMPLE_RADIUS" to "2.5",
     "MXAO_GLOBAL_RENDER_SCALE" to "0.75",
-    "SHARP_STRENGTH" to "0.7",
+    // qUINT sharpen
+    "SHARP_STRENGTH" to "0.9",
 )
