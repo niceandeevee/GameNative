@@ -76,6 +76,22 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     "MXAO_SSAO_AMOUNT" to "2.0",
     "MXAO_SAMPLE_RADIUS" to "2.5",
     "MXAO_GLOBAL_RENDER_SCALE" to "0.75",
-    // qUINT sharpen
-    "SHARP_STRENGTH" to "0.9",
+    // qUINT SSR: reflections on floors and wet/shiny surfaces
+    "SSR_REFLECTION_INTENSITY" to "0.6",
+    "SSR_FRESNEL_EXP" to "4.0",
+    // qUINT bloom, without eye adaptation (adaptation darkened whole scenes in earlier tries)
+    "BLOOM_INTENSITY" to "0.8",
+    "BLOOM_ADAPT_STRENGTH" to "0.0",
+    // qUINT deband: smooths gradients (sky, fog) the 8-bit image bands
+    // qUINT sharpen: 0.9 turned flat textures (pavement) into grain
+    "SHARP_STRENGTH" to "0.5",
+    // DH_UBER_RT: screen-space ray-traced light bounce and AO; its own reflections off (qUINT SSR does them)
+    "bSSR" to "0",
+    "fGIRenderScale" to "0.333",
+)
+
+/** Black Ops II: the realistic values plus MXAO indirect lighting (colour bleeding; costs frame rate). */
+val COD_REALISTIC_EFFECT_VALUES = REALISTIC_EFFECT_VALUES + mapOf(
+    "reshadePreprocessorDefinitions" to "\"RESHADE_DEPTH_INPUT_IS_REVERSED=1,MXAO_SMOOTHNORMALS=1,MXAO_ENABLE_IL=1\"",
+    "MXAO_SSIL_AMOUNT" to "1.5",
 )

@@ -54,7 +54,7 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
         // In a match the scene depth clears to 0.0 every frame (reversed depth); the menus' buffer misled an earlier setup.
         ReshadeReversedDepthFix(),
-        ReshadeSettingsPresetFix("realistic-v3", REALISTIC_EFFECT_VALUES),
+        ReshadeSettingsPresetFix("realistic-v5", COD_REALISTIC_EFFECT_VALUES),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),
