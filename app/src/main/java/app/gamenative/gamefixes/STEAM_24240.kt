@@ -37,8 +37,8 @@ const val PDTH_REALISTIC_EFFECTS =
         "user/0_Daodan/RemoveTint.fx," +
         "user/1_Glamarye/Glamayre_Fast_Effects.fx#Glamarye_Fast_Effects_with_Fake_GI," +
         "user/1_OtisFX/DepthHaze.fx," +
-        "user/1_qUINT/qUINT_mxao.fx," +
-        "user/1_qUINT/qUINT_ssr.fx," +
         "user/1_qUINT/qUINT_bloom.fx," +
         "user/1_qUINT/qUINT_lightroom.fx," +
-        "user/1_qUINT/qUINT_sharp.fx"
+        "user/1_qUINT/qUINT_mxao.fx," +
+        "user/1_qUINT/qUINT_sharp.fx," +
+        "user/1_qUINT/qUINT_ssr.fx"
