@@ -151,4 +151,5 @@ const val COD_REALISTIC_EFFECTS =
         "user/1_qUINT/qUINT_lightroom.fx," +
         "user/1_qUINT/qUINT_mxao.fx," +
         "user/1_qUINT/qUINT_sharp.fx," +
-        "user/1_qUINT/qUINT_ssr.fx"
+        "user/1_qUINT/qUINT_ssr.fx," +
+        "user/2_Dh/dh_uber_rt.fx"

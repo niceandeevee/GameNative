@@ -198,6 +198,7 @@ class VkBasaltEffectsTest {
                 "1_qUINT/qUINT_mxao.fx" to "technique MXAO { pass { } }",
                 "1_qUINT/qUINT_sharp.fx" to "technique DELC_Sharpen { pass { } }",
                 "1_qUINT/qUINT_ssr.fx" to "technique SSR { pass { } }",
+                "2_Dh/dh_uber_rt.fx" to "technique DH_UBER_RT { pass { } }",
                 "2_prod80/PD80_02_Bloom.fx" to "technique prod80_02_Bloom { pass { } }",
                 "2_prod80/PD80_03_Filmic_Adaptation.fx" to "technique prod80_03_FilmicTonemap { pass { } }",
                 "2_prod80/PD80_04_Contrast_Brightness_Saturation.fx" to "technique T { pass { } }",
@@ -211,7 +212,7 @@ class VkBasaltEffectsTest {
             assertEquals(
                 "smaa:rs_user_0_daodan_removetint:rs_user_1_glamarye_glamayre_fast_effects_glamarye_fast_effects_with_fake_gi:" +
                     "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_deband:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
-                    "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr",
+                    "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr:rs_user_2_dh_dh_uber_rt",
                 opts["effects"],
             )
             assertEquals("on", opts["depthCapture"])
@@ -339,6 +340,7 @@ class VkBasaltEffectsTest {
                 "1_qUINT/qUINT_mxao.fx" to "technique MXAO { pass { } }",
                 "1_qUINT/qUINT_sharp.fx" to "technique DELC_Sharpen { pass { } }",
                 "1_qUINT/qUINT_ssr.fx" to "technique SSR { pass { } }",
+                "2_Dh/dh_uber_rt.fx" to "technique DH_UBER_RT { pass { } }",
                 "2_prod80/PD80_02_Bloom.fx" to "technique prod80_02_Bloom { pass { } }",
             )
             files.forEach { (path, text) -> File(dir, path).apply { parentFile!!.mkdirs() }.writeText(text) }
@@ -349,7 +351,7 @@ class VkBasaltEffectsTest {
             assertEquals(
                 "smaa:rs_user_0_daodan_removetint:rs_user_1_glamarye_glamayre_fast_effects_glamarye_fast_effects_with_fake_gi:" +
                     "rs_user_1_otisfx_depthhaze:rs_user_1_quint_quint_bloom:rs_user_1_quint_quint_deband:rs_user_1_quint_quint_lightroom:rs_user_1_quint_quint_mxao:" +
-                    "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr",
+                    "rs_user_1_quint_quint_sharp:rs_user_1_quint_quint_ssr:rs_user_2_dh_dh_uber_rt",
                 opts["effects"],
             )
             assertEquals("on", opts["depthCapture"])

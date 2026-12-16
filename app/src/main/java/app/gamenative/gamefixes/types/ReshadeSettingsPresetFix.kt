@@ -85,6 +85,9 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     // qUINT deband: smooths gradients (sky, fog) the 8-bit image bands
     // qUINT sharpen: 0.9 turned flat textures (pavement) into grain
     "SHARP_STRENGTH" to "0.5",
+    // DH_UBER_RT: screen-space ray-traced light bounce and AO; its own reflections off (qUINT SSR does them)
+    "bSSR" to "0",
+    "fGIRenderScale" to "0.333",
 )
 
 /** Black Ops II: the realistic values plus MXAO indirect lighting (colour bleeding; costs frame rate). */
