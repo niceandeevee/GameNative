@@ -5,8 +5,10 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.gamenative.ui.component.dialog.DialogDefaultFocus
 
-enum class DialogType(val icon: ImageVector? = null) {
+// defaultFocus: the button a controller user lands on. confirm only where it neither destroys nor overwrites data.
+enum class DialogType(val icon: ImageVector? = null, val defaultFocus: DialogDefaultFocus = DialogDefaultFocus.Dismiss) {
     CRASH,
     SYNC_CONFLICT,
     SYNC_FAIL,
@@ -19,20 +21,20 @@ enum class DialogType(val icon: ImageVector? = null) {
     ACCOUNT_SESSION_ACTIVE,
     APP_SESSION_SUSPENDED,
 
-    INSTALL_APP,
+    INSTALL_APP(defaultFocus = DialogDefaultFocus.Confirm),
     INSTALL_APP_PENDING,
     NOT_ENOUGH_SPACE,
     CANCEL_APP_DOWNLOAD,
     DELETE_APP,
-    INSTALL_IMAGEFS,
-    UPDATE_VERIFY_CONFIRM,
+    INSTALL_IMAGEFS(defaultFocus = DialogDefaultFocus.Confirm),
+    UPDATE_VERIFY_CONFIRM(defaultFocus = DialogDefaultFocus.Confirm),
     RESET_CONTAINER_CONFIRM,
     
     GAME_FEEDBACK,
-    SAVE_CONTAINER_CONFIG,
+    SAVE_CONTAINER_CONFIG(defaultFocus = DialogDefaultFocus.Confirm),
     EXECUTABLE_NOT_FOUND,
-    WORKSHOP_UPDATE_PROMPT,
-    STEAM_UPDATE_PROMPT,
+    WORKSHOP_UPDATE_PROMPT(defaultFocus = DialogDefaultFocus.Confirm),
+    STEAM_UPDATE_PROMPT(defaultFocus = DialogDefaultFocus.Confirm),
 
     NONE,
 

@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.settings
 
+import app.gamenative.ui.component.dialog.dialogScrollKeys
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,7 +26,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -40,14 +43,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -69,6 +69,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.gamenative.R
+import app.gamenative.ui.component.RingFilledTonalButton
+import app.gamenative.ui.component.RingIconButton
+import app.gamenative.ui.component.RingTextButton
+import app.gamenative.ui.component.focusOnOpen
+import app.gamenative.ui.component.focusRing
 import com.skydoves.landscapist.ImageOptions
 import com.skydoves.landscapist.coil.CoilImage
 import app.gamenative.data.GameSource
@@ -529,12 +534,19 @@ fun ContainerStorageManagerTransientUi(
         val entryName = entry.displayName.ifBlank {
             stringResource(R.string.container_storage_unknown_container)
         }
+        val removeScroll = rememberScrollState()
         AlertDialog(
             onDismissRequest = state::dismissRemove,
+            modifier = Modifier.dialogScrollKeys(removeScroll),
             title = { Text(stringResource(R.string.container_storage_remove_title)) },
-            text = { Text(stringResource(R.string.container_storage_remove_message, entryName)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.container_storage_remove_message, entryName),
+                    modifier = Modifier.verticalScroll(removeScroll),
+                )
+            },
             confirmButton = {
-                TextButton(onClick = state::confirmRemove) {
+                RingTextButton(onClick = state::confirmRemove) {
                     Text(
                         text = stringResource(R.string.container_storage_remove_button),
                         color = MaterialTheme.colorScheme.error,
@@ -542,7 +554,7 @@ fun ContainerStorageManagerTransientUi(
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissRemove) {
+                RingTextButton(onClick = state::dismissRemove) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -562,12 +574,12 @@ fun ContainerStorageManagerTransientUi(
                 )
             },
             confirmButton = {
-                TextButton(onClick = state::confirmFolderRemoval) {
+                RingTextButton(onClick = state::confirmFolderRemoval) {
                     Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissFolderRemoval) { Text(stringResource(R.string.cancel)) }
+                RingTextButton(onClick = state::dismissFolderRemoval) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -585,12 +597,12 @@ fun ContainerStorageManagerTransientUi(
                 )
             },
             confirmButton = {
-                TextButton(onClick = state::confirmRemovedFeatureCleanup) {
+                RingTextButton(onClick = state::confirmRemovedFeatureCleanup) {
                     Text(stringResource(R.string.app_files_leftovers_button), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissRemovedFeatureCleanup) { Text(stringResource(R.string.cancel)) }
+                RingTextButton(onClick = state::dismissRemovedFeatureCleanup) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -608,12 +620,12 @@ fun ContainerStorageManagerTransientUi(
                 )
             },
             confirmButton = {
-                TextButton(onClick = state::confirmAppFilesCleanup) {
+                RingTextButton(onClick = state::confirmAppFilesCleanup) {
                     Text(stringResource(R.string.app_files_cleanup_button), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissAppFilesCleanup) { Text(stringResource(R.string.cancel)) }
+                RingTextButton(onClick = state::dismissAppFilesCleanup) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -634,7 +646,7 @@ fun ContainerStorageManagerTransientUi(
                 )
             },
             confirmButton = {
-                TextButton(onClick = state::confirmRemoveLeftovers) {
+                RingTextButton(onClick = state::confirmRemoveLeftovers) {
                     Text(
                         text = stringResource(R.string.container_storage_remove_button),
                         color = MaterialTheme.colorScheme.error,
@@ -642,7 +654,7 @@ fun ContainerStorageManagerTransientUi(
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissRemoveLeftovers) {
+                RingTextButton(onClick = state::dismissRemoveLeftovers) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -679,7 +691,7 @@ fun ContainerStorageManagerTransientUi(
                 )
             },
             confirmButton = {
-                TextButton(onClick = state::confirmUninstall) {
+                RingTextButton(onClick = state::confirmUninstall) {
                     Text(
                         text = stringResource(R.string.container_storage_uninstall_button),
                         color = MaterialTheme.colorScheme.error,
@@ -687,7 +699,7 @@ fun ContainerStorageManagerTransientUi(
                 }
             },
             dismissButton = {
-                TextButton(onClick = state::dismissUninstall) {
+                RingTextButton(onClick = state::dismissUninstall) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -770,8 +782,9 @@ fun ContainerStorageManagerContent(
             }
 
             if (onDismissRequest != null) {
-                IconButton(
+                RingIconButton(
                     onClick = onDismissRequest,
+                    modifier = Modifier.focusOnOpen(),
                     enabled = !state.isMoving,
                 ) {
                     Icon(
@@ -1217,7 +1230,7 @@ private fun FolderSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (f.removable) {
-                IconButton(
+                RingIconButton(
                     onClick = { state.requestFolderRemoval(isProton, f) },
                     enabled = !state.isCleaningAppFiles && !state.isMoving && !state.isLoading,
                 ) {
@@ -1270,22 +1283,15 @@ private fun StorageArtworkButton(
                 },
                 shape = RoundedCornerShape(10.dp),
             )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) {
-                    accentColor.copy(alpha = 0.7f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                },
-                shape = RoundedCornerShape(10.dp),
-            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
             .selectable(
                 selected = isFocused,
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+            .focusRing(interactionSource, RoundedCornerShape(10.dp), width = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (imageUrl.isNotBlank()) {
@@ -1323,19 +1329,12 @@ private fun StorageActionButton(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val accentColor = PluviaTheme.colors.accentPurple
 
-    FilledTonalButton(
+    RingFilledTonalButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         interactionSource = interactionSource,
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) {
-                accentColor.copy(alpha = 0.7f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-            },
-        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = if (isFocused) accentColor.copy(alpha = 0.18f) else containerColor,
             contentColor = if (isFocused) accentColor else contentColor,

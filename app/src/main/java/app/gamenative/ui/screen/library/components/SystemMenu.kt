@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,7 +51,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -64,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +86,9 @@ import app.gamenative.data.SteamFriend
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
 import app.gamenative.service.SteamService
+import app.gamenative.ui.component.RingIconButton
+import app.gamenative.ui.component.focusOnNavigationKey
+import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.SteamIconImage
@@ -140,6 +142,7 @@ private fun SystemMenuItem(
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
             .background(backgroundColor)
+            .focusRing(interactionSource, RoundedCornerShape(16.dp), width = 2.dp)
             .focusRequester(focusRequester)
             .selectable(
                 selected = isFocused,
@@ -211,6 +214,7 @@ private fun StatusOption(
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
+            .focusRing(interactionSource, RoundedCornerShape(12.dp), width = 2.dp)
             .selectable(
                 selected = isFocused,
                 interactionSource = interactionSource,
@@ -268,6 +272,7 @@ fun SystemMenu(
     val firstItemFocusRequester = remember { FocusRequester() }
     val rotateFocusRequester = remember { FocusRequester() }
     val profileFocusRequester = remember { FocusRequester() }
+    val currentIsOpen by rememberUpdatedState(isOpen)
 
     var persona by remember { mutableStateOf<SteamFriend?>(null) }
     var selectedStatus by remember(persona) { mutableStateOf(persona?.state ?: EPersonaState.Online) }
@@ -322,7 +327,7 @@ fun SystemMenu(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().focusOnNavigationKey(firstItemFocusRequester, enabled = isOpen)) {
         // Backdrop
         AnimatedVisibility(
             visible = isOpen,
@@ -373,7 +378,8 @@ fun SystemMenu(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(24.dp),
+                        .padding(24.dp)
+                        .trapFocusWhile { currentIsOpen },
                 ) {
                     // Header with close button
                     Row(
@@ -394,7 +400,7 @@ fun SystemMenu(
                             val isAutoOrientation = !LauncherOrientation.isConcrete(
                                 LauncherOrientation.stored(),
                             )
-                            IconButton(
+                            RingIconButton(
                                 onClick = {
                                     PluviaApp.events.emit(AndroidEvent.RotateLauncherOrientation)
                                 },
@@ -417,7 +423,7 @@ fun SystemMenu(
                                     contentDescription = stringResource(R.string.toggle_orientation),
                                 )
                             }
-                            IconButton(onClick = onDismiss) {
+                            RingIconButton(onClick = onDismiss) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = stringResource(R.string.options_panel_close),
@@ -454,17 +460,7 @@ fun SystemMenu(
                                         MaterialTheme.colorScheme.surfaceContainerHigh
                                     },
                                 )
-                                .then(
-                                    if (isProfileFocused) {
-                                        Modifier.border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(16.dp),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
+                                .focusRing(profileInteractionSource, RoundedCornerShape(16.dp), width = 2.dp)
                                 .focusRequester(profileFocusRequester)
                                 .selectable(
                                     selected = isProfileFocused,
@@ -567,7 +563,6 @@ fun SystemMenu(
                                 onDownloadsClick()
                                 onDismiss()
                             },
-                            focusRequester = firstItemFocusRequester,
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))

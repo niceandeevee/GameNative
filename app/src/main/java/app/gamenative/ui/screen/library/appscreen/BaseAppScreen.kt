@@ -1,5 +1,9 @@
 package app.gamenative.ui.screen.library.appscreen
 
+import app.gamenative.ui.component.dialog.FocusAlertDialog
+import app.gamenative.ui.component.dialog.dialogScrollKeys
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,7 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.gamenative.ui.component.RingTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -24,6 +28,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +58,7 @@ import app.gamenative.ui.data.Achievement
 import app.gamenative.ui.data.GameDisplayInfo
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.screen.library.components.toggleFavorite
+import app.gamenative.ui.component.dialog.DialogDefaultFocus
 import app.gamenative.ui.util.ContainerConfigTransfer
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.BestConfigService
@@ -885,17 +891,21 @@ abstract class BaseAppScreen {
      * This is common behavior for all game sources.
      */
     protected fun resetContainerToDefaults(context: Context, libraryItem: LibraryItem) {
-        val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
-        val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
+        val appId = libraryItem.appId
+        // A game with no container yet gets one created here, and that waits on the network.
+        CoroutineScope(Dispatchers.IO).launch {
+            val container = ContainerUtils.getOrCreateContainer(context, appId)
+            val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
 
-        ContainerUtils.applyToContainer(context, libraryItem.appId, defaults)
-        // Put back the settings the game's fixes choose (real Steam, audio driver, DX wrapper...):
-        // plain defaults are often exactly what a fixed game fails on.
-        runCatching {
-            GameFixesRegistry.resetToGameDefaults(context, libraryItem.appId, ContainerUtils.getContainer(context, libraryItem.appId))
-        }.onFailure { Timber.w(it, "Failed to reapply game fixes after container reset") }
+            ContainerUtils.applyToContainer(context, appId, defaults)
+            // Put back the settings the game's fixes choose (real Steam, audio driver, DX wrapper...):
+            // plain defaults are often exactly what a fixed game fails on.
+            runCatching {
+                GameFixesRegistry.resetToGameDefaults(context, appId, ContainerUtils.getContainer(context, appId))
+            }.onFailure { Timber.w(it, "Failed to reapply game fixes after container reset") }
 
-        SnackbarManager.show("Container reset to defaults")
+            SnackbarManager.show("Container reset to defaults")
+        }
     }
 
     /**
@@ -911,7 +921,7 @@ abstract class BaseAppScreen {
                 Text(context.getString(R.string.steam_reset_container_message))
             },
             confirmButton = {
-                TextButton(onClick = onConfirm) {
+                RingTextButton(onClick = onConfirm) {
                     Text(
                         text = context.getString(R.string.base_app_reset_container_confirm),
                         color = MaterialTheme.colorScheme.error,
@@ -919,7 +929,7 @@ abstract class BaseAppScreen {
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismiss) {
+                RingTextButton(onClick = onDismiss) {
                     Text(context.getString(R.string.cancel))
                 }
             },
@@ -940,8 +950,8 @@ abstract class BaseAppScreen {
         onPlayWithDiagnostics: () -> Unit,
         exportFrontendLauncher: ActivityResultLauncher<String>,
         onOpenStorePage: (() -> Unit)?,
+        isInstalled: Boolean,
     ): List<AppMenuOption> {
-        val isInstalled = isInstalled(context, libraryItem)
         val menuOptions = mutableListOf<AppMenuOption>()
 
         // Always available: Edit Container
@@ -1424,6 +1434,7 @@ abstract class BaseAppScreen {
             onPlayWithDiagnostics,
             exportFrontendLauncher,
             onOpenStorePage,
+            isInstalledState,
         )
 
         // Get download info based on game source for progress tracking
@@ -1497,12 +1508,12 @@ abstract class BaseAppScreen {
                 title = { Text(stringResource(R.string.store_page_open_failed_title)) },
                 text = { Text(stringResource(R.string.store_page_open_failed_message)) },
                 confirmButton = {
-                    TextButton(onClick = { failedStorePageUrl = null }) {
+                    RingTextButton(onClick = { failedStorePageUrl = null }) {
                         Text(stringResource(R.string.ok))
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    RingTextButton(
                         onClick = {
                             val clipboard = context.getSystemService(ClipboardManager::class.java)
                             if (clipboard != null) {
@@ -1627,10 +1638,13 @@ abstract class BaseAppScreen {
         // missing components dialog — shown when config can't be applied
         val missingState = getMissingComponentsState(appId)
         if (missingState != null) {
-            AlertDialog(
+            val missingScroll = rememberScrollState()
+            FocusAlertDialog(
+                defaultFocus = DialogDefaultFocus.Confirm,
                 onDismissRequest = {
                     hideMissingComponentsDialog(appId)
                 },
+                modifier = Modifier.dialogScrollKeys(missingScroll),
                 title = { Text(stringResource(R.string.best_config_missing_components_title)) },
                 text = {
                     Text(
@@ -1638,10 +1652,11 @@ abstract class BaseAppScreen {
                             R.string.best_config_missing_components_message,
                             missingState.components.joinToString("\n"),
                         ),
+                        modifier = Modifier.verticalScroll(missingScroll),
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    RingTextButton(onClick = {
                         hideMissingComponentsDialog(appId)
                     }) {
                         Text(stringResource(R.string.ok))
@@ -1649,7 +1664,7 @@ abstract class BaseAppScreen {
                 },
                 dismissButton = if (missingState.onApplyAnyway != null) {
                     {
-                        TextButton(onClick = {
+                        RingTextButton(onClick = {
                             hideMissingComponentsDialog(appId)
                             missingState.onApplyAnyway.invoke()
                         }) {
