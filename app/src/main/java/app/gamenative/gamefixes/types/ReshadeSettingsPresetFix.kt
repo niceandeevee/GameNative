@@ -88,6 +88,10 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     // DH_UBER_RT: screen-space ray-traced light bounce and AO; its own reflections off (qUINT SSR does them)
     "bSSR" to "0",
     "fGIRenderScale" to "0.333",
+    // no motion vectors installed, so DH's own advice: 3 frames of temporal accumulation (16/10 smeared on movement)
+    "iGIFrameAccu" to "3",
+    "iAOFrameAccu" to "3",
+    "iSSRFrameAccu" to "3",
 )
 
 /** Black Ops II: the realistic values plus MXAO indirect lighting (colour bleeding; costs frame rate). */
