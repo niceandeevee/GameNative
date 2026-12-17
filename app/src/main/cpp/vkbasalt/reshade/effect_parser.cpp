@@ -893,6 +893,11 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 
 			std::vector<expression> parameters(arguments.size());
 
+			// GameNative: the arguments as written, before the cast to the parameter type below; copying an 'out'
+			// value back has to convert it to the argument's own type (an 'inout int' given a float stored an int
+			// into the float, invalid SPIR-V that Turnip refuses: DH_UBER_RT's 'hits')
+			const std::vector<expression> uncast_arguments = arguments;
+
 			// We need to allocate some temporary variables to pass in and load results from pointer parameters
 			for (size_t i = 0; i < arguments.size(); ++i)
 			{
@@ -946,7 +951,12 @@ bool reshadefx::parser::parse_expression_unary(expression &exp)
 			for (size_t i = 0; i < arguments.size(); ++i)
 				// Only do this for pointer parameters as discovered above
 				if (parameters[i].is_lvalue && parameters[i].type.has(type::q_out) && !parameters[i].type.is_sampler())
-					_codegen->emit_store(arguments[i], _codegen->emit_load(parameters[i]));
+				{
+					expression value;
+					value.reset_to_rvalue(parameters[i].location, _codegen->emit_load(parameters[i]), parameters[i].type);
+					value.add_cast_operation(uncast_arguments[i].type);
+					_codegen->emit_store(uncast_arguments[i], _codegen->emit_load(value));
+				}
 		}
 		else if (symbol.op == symbol_type::invalid)
 		{
