@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
+import app.gamenative.service.cloud.SaveUploadService
 import timber.log.Timber
 
 /**
@@ -28,6 +29,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 Timber.d("NotificationActionReceiver: Exit tapped, broadcasting EndProcess")
                 PluviaApp.events.emit(AndroidEvent.EndProcess)
             }
+            NotificationHelper.ACTION_CANCEL_SAVE_UPLOAD -> SaveUploadService.cancel(context)
         }
     }
 }

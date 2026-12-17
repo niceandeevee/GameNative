@@ -51,6 +51,8 @@ import app.gamenative.enums.PathType
 import app.gamenative.enums.SyncResult
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
+import app.gamenative.launch.BaseAppResolver
+import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
 import app.gamenative.service.SteamService.Companion.getAppDirPath
@@ -63,6 +65,7 @@ import app.gamenative.ui.data.AppMenuOption
 import app.gamenative.ui.data.GameDisplayInfo
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.enums.DialogType
+import app.gamenative.utils.CloudSaveBackupManager
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.SteamUtils
@@ -683,6 +686,14 @@ class SteamAppScreen : BaseAppScreen() {
         return libraryItem.gameSource == app.gamenative.data.GameSource.STEAM
     }
 
+    override suspend fun resolveSaveBackupTarget(context: Context, libraryItem: LibraryItem): SaveBackupTarget? {
+        if (libraryItem.gameSource != GameSource.STEAM) return null
+        return SaveBackupTarget(CloudSaveBackupManager.PROVIDER_STEAM, libraryItem.gameId.toString())
+    }
+
+    override fun isGameRunningForSaveRestore(libraryItem: LibraryItem): Boolean =
+        super.isGameRunningForSaveRestore(libraryItem) || ActiveGameRegistry.get()?.appId == libraryItem.gameId
+
     override suspend fun exportSaves(
         context: Context,
         libraryItem: LibraryItem,
@@ -1248,17 +1259,34 @@ class SteamAppScreen : BaseAppScreen() {
 
         // Uninstall confirmation dialog
         if (showUninstallDialog) {
+            // installed add-ons that run on this game stop working without it
+            val dependentNames by produceState(emptyList<String>(), gameId) {
+                value = withContext(Dispatchers.IO) {
+                    val appDao = SteamService.instance?.appDao ?: return@withContext emptyList<String>()
+                    val base = appDao.findApp(gameId) ?: return@withContext emptyList<String>()
+                    appDao.findAppsRequiringApp(gameId)
+                        .filter { BaseAppResolver.runsOn(it, base) && SteamService.isAppInstalled(it.id) }
+                        .map { it.name.ifBlank { it.id.toString() } }
+                }
+            }
             AlertDialog(
                 onDismissRequest = {
                     hideUninstallDialog(libraryItem.appId)
                 },
                 title = { Text(stringResource(R.string.steam_uninstall_game_title)) },
                 text = {
+                    val gameName = appInfo?.name ?: libraryItem.name
+                    val confirmation = stringResource(R.string.steam_uninstall_confirmation_message, gameName)
                     Text(
-                        text = stringResource(
-                            R.string.steam_uninstall_confirmation_message,
-                            appInfo?.name ?: libraryItem.name,
-                        ),
+                        text = if (dependentNames.isEmpty()) {
+                            confirmation
+                        } else {
+                            confirmation + "\n\n" + stringResource(
+                                R.string.base_game_uninstall_dependents,
+                                gameName,
+                                dependentNames.joinToString(", "),
+                            )
+                        },
                     )
                 },
                 confirmButton = {

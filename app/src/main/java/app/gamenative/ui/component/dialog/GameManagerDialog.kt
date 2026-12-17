@@ -92,6 +92,8 @@ fun GameManagerDialog(
     val allDownloadableApps = remember { mutableStateListOf<Pair<Int, DepotInfo>>() }
     val selectedAppIds = remember { mutableStateMapOf<Int, Boolean>() }
     val enabledAppIds = remember { mutableStateMapOf<Int, Boolean>() }
+    // Owned DLC with no download of its own: the content ships in the base game.
+    val includedDlcApps = remember { mutableStateListOf<Pair<Int, String>>() }
 
     val displayInfo = onGetDisplayInfo(context)
     val gameId = displayInfo.gameId
@@ -116,6 +118,7 @@ fun GameManagerDialog(
 
         downloadableDepots.clear()
         allDownloadableApps.clear()
+        includedDlcApps.clear()
 
         // Get Downloadable Depots
         val allPossibleDownloadableDepots = withContext(Dispatchers.IO) { SteamService.getDownloadableDepots(gameId) }
@@ -164,10 +167,24 @@ fun GameManagerDialog(
         allDownloadableApps.sortBy { it.first }
 
         // Add Base Game
-        val baseDepot = downloadableDepots.values.firstOrNull { it.dlcAppId == INVALID_APP_ID } ?: return@LaunchedEffect
-        allDownloadableApps.add(0, Pair(gameId, baseDepot))
-        selectedAppIds[gameId] = true
-        enabledAppIds[gameId] = false
+        val baseDepot = downloadableDepots.values.firstOrNull { it.dlcAppId == INVALID_APP_ID }
+        if (baseDepot != null) {
+            allDownloadableApps.add(0, Pair(gameId, baseDepot))
+            selectedAppIds[gameId] = true
+            enabledAppIds[gameId] = false
+        }
+
+        val included = withContext(Dispatchers.IO) {
+            val dlcIdsWithContent = SteamService.getAppDlc(gameId).values
+                .filter { it.manifests.isNotEmpty() || it.encryptedManifests.isNotEmpty() }
+                .map { it.dlcAppId }
+                .toSet()
+            SteamService.getHiddenDlcAppsOf(gameId).orEmpty()
+                .filter { it.id != gameId && it.id !in dlcIdsWithContent }
+                .map { Pair(it.id, it.name.ifBlank { "DLC ${it.id}" }) }
+        }
+        val listedAppIds = allDownloadableApps.map { it.first }.toSet()
+        includedDlcApps.addAll(included.filter { it.first !in listedAppIds }.sortedBy { it.first })
     }
 
     fun getDepotAppName(depotInfo: DepotInfo): String {
@@ -489,6 +506,34 @@ fun GameManagerDialog(
                                         // Toggle checkbox when ListItem is clicked
                                         selectedAppIds[dlcAppId] = !checked
                                     }
+                                )
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                )
+                            }
+
+                            includedDlcApps.forEach { (_, name) ->
+                                ListItem(
+                                    headlineContent = {
+                                        Column {
+                                            Text(text = name)
+                                            Text(
+                                                text = stringResource(R.string.steam_dlc_included_with_game),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                            )
+                                        }
+                                    },
+                                    trailingContent = {
+                                        Checkbox(
+                                            checked = true,
+                                            enabled = false,
+                                            onCheckedChange = null,
+                                        )
+                                    },
                                 )
 
                                 HorizontalDivider(
