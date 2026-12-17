@@ -996,7 +996,7 @@ object ContainerUtils {
                 gamescopeGuestGl = PrefManager.gamescopeGuestGl,
                 gamescopeForceGrabCursor = PrefManager.gamescopeForceGrabCursor,
                 neuralscaleBackend = PrefManager.neuralscaleBackend,
-                    neuralscaleSharpness = PrefManager.neuralscaleSharpness,
+                neuralscaleSharpness = PrefManager.neuralscaleSharpness,
                 neuralscaleSpoof = PrefManager.neuralscaleSpoof,
                 neuralscalePower = PrefManager.neuralscalePower,
                 neuralscaleUltraPerf = PrefManager.neuralscaleUltraPerf,
