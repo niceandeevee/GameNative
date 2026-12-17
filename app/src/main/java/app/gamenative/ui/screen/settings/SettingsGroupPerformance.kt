@@ -1,6 +1,11 @@
 package app.gamenative.ui.screen.settings
 
+import android.app.Activity
+import android.net.VpnService
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.ui.theme.settingsTileColorsAlt
+import app.gamenative.vpn.WarpVpn
 import com.alorma.compose.settings.ui.SettingsGroup
 import com.alorma.compose.settings.ui.SettingsSwitch
 
@@ -37,6 +43,29 @@ fun SettingsGroupPerformance() {
             onCheckedChange = {
                 fexCodeCacheEnabled = it
                 PrefManager.fexCodeCacheEnabled = it
+            },
+        )
+
+        val context = LocalContext.current
+        var gameVpn by rememberSaveable { mutableStateOf(PrefManager.gameVpn && WarpVpn.hasConsent(context)) }
+        val vpnConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val granted = result.resultCode == Activity.RESULT_OK
+            gameVpn = granted
+            PrefManager.gameVpn = granted
+        }
+        SettingsSwitch(
+            colors = settingsTileColorsAlt(),
+            state = gameVpn,
+            title = { Text(stringResource(R.string.settings_game_vpn_title)) },
+            subtitle = { Text(stringResource(R.string.settings_game_vpn_subtitle)) },
+            onCheckedChange = { on ->
+                val consent = if (on) VpnService.prepare(context) else null
+                if (consent != null) {
+                    vpnConsent.launch(consent)
+                } else {
+                    gameVpn = on
+                    PrefManager.gameVpn = on
+                }
             },
         )
     }

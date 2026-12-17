@@ -294,6 +294,22 @@ object PrefManager {
             setPref(GAMESCOPE_GUEST_GL, value)
         }
 
+    // Route the app's traffic through Cloudflare WARP while a game runs (app.gamenative.vpn.WarpVpn)
+    private val GAME_VPN = booleanPreferencesKey("gameVpn")
+    var gameVpn: Boolean
+        get() = getPref(GAME_VPN, false)
+        set(value) {
+            setPref(GAME_VPN, value)
+        }
+
+    // The registered WARP account (JSON: keys, addresses, endpoint); empty until first use
+    private val WARP_ACCOUNT = stringPreferencesKey("warpAccount")
+    var warpAccount: String
+        get() = getPref(WARP_ACCOUNT, "")
+        set(value) {
+            setPref(WARP_ACCOUNT, value)
+        }
+
     private val GAMESCOPE_FORCE_GRAB_CURSOR = booleanPreferencesKey("gamescopeForceGrabCursor")
     var gamescopeForceGrabCursor: Boolean
         get() = getPref(GAMESCOPE_FORCE_GRAB_CURSOR, false)
