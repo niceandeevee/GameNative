@@ -829,6 +829,11 @@ namespace vkBasalt
             VkPipeline pipeline;
             result = pLogicalDevice->vkd.CreateGraphicsPipelines(pLogicalDevice->device, VK_NULL_HANDLE, 1, &pipelineCreateInfo, nullptr, &pipeline);
             ASSERT_VULKAN(result);
+            // The driver can refuse a pass (Turnip returns OUT_OF_HOST_MEMORY for DH_UBER_RT's largest shaders);
+            // drawing with the unset handle crashed the game, so the whole effect is skipped instead.
+            if (result != VK_SUCCESS)
+                throw std::runtime_error("the driver could not build pass " + std::to_string(graphicsPipelines.size()) + " (" +
+                                         pass.ps_entry_point + "): VkResult " + std::to_string(result));
 
             graphicsPipelines.push_back(pipeline);
 
