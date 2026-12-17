@@ -118,3 +118,8 @@
 -keepclassmembers class com.winlator.container.Container {
     public java.lang.String getLanguage();
 }
+
+# WireGuard tunnel (in-app WARP VPN): JNI into libwg-go and the manifest-declared VpnService; the AAR ships no keep rules.
+-keep class com.wireguard.android.backend.** { *; }
+-keep class com.wireguard.config.** { *; }
+-keep class com.wireguard.crypto.** { *; }

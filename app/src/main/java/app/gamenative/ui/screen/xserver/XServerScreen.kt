@@ -158,6 +158,7 @@ import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
 import app.gamenative.utils.WineProcessSnapshotHelper
+import app.gamenative.vpn.WarpVpn
 import com.winlator.alsaserver.ALSAClient
 import com.winlator.container.Container
 import com.winlator.container.ContainerFiles
@@ -4701,6 +4702,19 @@ private fun setupXEnvironment(
         throw StaleLaunchException("Launch of $appId superseded before Wine started (exiting=${isExiting.get()})")
     }
     xServer.winHandler.start()
+    if (PrefManager.gameVpn && !bootToContainer) {
+        // before Wine starts, so the game's first connection already leaves through WARP
+        PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Connecting VPN…"))
+        if (!WarpVpn.start(context)) {
+            Timber.w("VPN: game starts without the VPN")
+            if (!WarpVpn.hasConsent(context)) {
+                PrefManager.gameVpn = false
+                PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("VPN permission lost: turn the VPN setting on again"))
+            }
+        }
+        // exit() may have run while the tunnel came up (its stop then had nothing to stop)
+        if (isExiting.get() || session != guestSession.get()) WarpVpn.stop()
+    }
     try {
         environment.startEnvironmentComponents()
         if (!bootToContainer) {
@@ -4709,6 +4723,7 @@ private fun setupXEnvironment(
     } catch (e: Exception) {
         Timber.e(e, "Failed to start environment components, cleaning up")
         runCatching { xServer.winHandler.stop() }
+        runCatching { WarpVpn.stop() }
         try {
             environment.stopEnvironmentComponents()
         } catch (cleanupEx: Exception) {

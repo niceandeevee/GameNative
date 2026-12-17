@@ -28,6 +28,7 @@ import app.gamenative.utils.PreInstallSteps
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.WineProcessSnapshotHelper
+import app.gamenative.vpn.WarpVpn
 import com.materialkolor.PaletteStyle
 import com.winlator.xserver.Window
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -607,6 +609,9 @@ class MainViewModel @Inject constructor(
             // backstop: a launch cancelled before it runs, or one that throws before the sync, must not
             // leave the delete waiting forever.
             closeSync.complete()
+            // the game VPN goes down only now: taking it down resets this app's sockets, and the exit's
+            // Steam notify and cloud-save sync above run over them
+            CoroutineScope(Dispatchers.IO).launch { WarpVpn.stop() }
         }
     }
 
