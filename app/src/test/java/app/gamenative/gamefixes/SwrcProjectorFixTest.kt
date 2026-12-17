@@ -18,11 +18,16 @@ class SwrcProjectorFixTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun retargetsTheNullCheckInAProjectorUpdate() {
+    fun retargetsTheNullCheckInAProjectorUpdate() = retargets("GameData/System/Engine.dll")
+
+    @Test
+    fun findsTheDllWhateverTheCaseOfItsFolders() = retargets("gamedata/system/engine.dll")
+
+    private fun retargets(onDisk: String) {
         val context: Context = ApplicationProvider.getApplicationContext()
         val container: Container = mockk(relaxed = true)
         val gameDir = temporary.newFolder()
-        val engine = File(gameDir, "GameData/System/Engine.dll").apply { parentFile!!.mkdirs() }
+        val engine = File(gameDir, onDisk).apply { parentFile!!.mkdirs() }
         val bytes = ByteArray(4_829_184)
         // AProjector::Update in the Steam build: test ecx,ecx / lea edi,[esi+0x38c] / je +8
         val site = byteArrayOf(0x85.toByte(), 0xC9.toByte(), 0x8D.toByte(), 0xBE.toByte(), 0x8C.toByte(), 0x03, 0x00, 0x00, 0x74, 0x08)
