@@ -813,7 +813,6 @@ private fun LibraryScreenContent(
     // Opens a Steam game's page from outside the library, e.g. a base game an add-on needs. The game may be
     // hidden by the current filter, so its card is built from the app row then.
     val openAppScope = rememberCoroutineScope()
-    val currentState by rememberUpdatedState(state)
     DisposableEffect(Unit) {
         val onOpenLibraryApp: (AndroidEvent.OpenLibraryApp) -> Unit = { event ->
             openAppScope.launch {
@@ -837,6 +836,7 @@ private fun LibraryScreenContent(
                         SteamService.getAppDownloadInfo(gameId) == null &&
                         !SteamService.hasPartialDownload(gameId)
                 }
+                lastFocusedAppId = appId
                 selectedAppId = appId
                 selectedLibraryItem = item
                 if (canInstall) SteamAppScreen.showGameManagerDialog(gameId, GameManagerDialogState(visible = true))
