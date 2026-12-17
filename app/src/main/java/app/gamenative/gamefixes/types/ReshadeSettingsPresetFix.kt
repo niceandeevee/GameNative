@@ -66,7 +66,7 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     // Glamarye fake GI / bounce light
     "gi_strength" to "1.0",
     // DepthHaze: distance haze, kept mild and starting further out
-    "EffectStrength" to "0.35",
+    "EffectStrength" to "0.2",
     "FogStart" to "0.6",
     "FogFactor" to "0.15",
     // qUINT Lightroom
@@ -80,7 +80,7 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     "SSR_REFLECTION_INTENSITY" to "0.6",
     "SSR_FRESNEL_EXP" to "4.0",
     // qUINT bloom, without eye adaptation (adaptation darkened whole scenes in earlier tries)
-    "BLOOM_INTENSITY" to "0.8",
+    "BLOOM_INTENSITY" to "0.5",
     "BLOOM_ADAPT_STRENGTH" to "0.0",
     // qUINT deband: smooths gradients (sky, fog) the 8-bit image bands
     // qUINT sharpen: 0.9 turned flat textures (pavement) into grain

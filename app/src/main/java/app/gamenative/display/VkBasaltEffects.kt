@@ -216,6 +216,27 @@ object VkBasaltEffects {
     }
 
     /**
+     * Shader packs written for ReShade's standard library (DH_UBER_RT: `#include "Reshade.fxh"`)
+     * expect that header next to them. Packs downloaded alone don't carry it, and the path is
+     * case-sensitive here, so the bundled header is put in the staged Shaders root under both
+     * spellings unless the user's own copy is there already.
+     */
+    private fun addStandardHeader(context: Context, shaders: File, report: StringBuilder) {
+        if (!shaders.isDirectory) return
+        val names = listOf("ReShade.fxh", "Reshade.fxh")
+        val own = names.map { File(shaders, it) }.firstOrNull { it.isFile && it.length() > 0 }
+        try {
+            val bytes = own?.readBytes() ?: context.assets.open("reshade/gamenative/ReShade.fxh").use { it.readBytes() }
+            for (name in names) {
+                val f = File(shaders, name)
+                if (!f.isFile || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
+            }
+        } catch (e: Exception) {
+            report.append("ReShade.fxh not staged: ").append(e.toString()).append('\n')
+        }
+    }
+
+    /**
      * vkBasalt's config reader drops spaces and tabs and ends the line at `#` outside double
      * quotes, so paths are quoted (a path cannot itself contain a quote here).
      */
@@ -287,6 +308,7 @@ object VkBasaltEffects {
             val report = StringBuilder()
             mirror(File(user, "Shaders"), File(userStage, "Shaders"), report)
             mirror(File(user, "Textures"), File(userStage, "Textures"), report)
+            addStandardHeader(context, File(userStage, "Shaders"), report)
             val notStaged = effects.filter { it.user && it.id in selected }
                 .map { it.id.removePrefix(USER_PREFIX).substringBefore('#') }
                 .filter { rel ->
