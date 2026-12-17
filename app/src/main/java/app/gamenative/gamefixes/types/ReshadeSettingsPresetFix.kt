@@ -92,6 +92,14 @@ val REALISTIC_EFFECT_VALUES = mapOf(
     "iGIFrameAccu" to "3",
     "iAOFrameAccu" to "3",
     "iSSRFrameAccu" to "3",
+    // DH stronger than its defaults (user saw little change): more bounced light and colour, deeper contact shadow
+    "fGIFinalMerging" to "1.6",
+    "fGIBounce" to "0.6",
+    "fGIDarkAmplify" to "0.3",
+    "fGILightMerging" to "0.3",
+    "fSaturationBoost" to "0.2",
+    "fAOMultiplier" to "1.5",
+    "fAOPow" to "1.3",
 )
 
 /** Black Ops II: the realistic values plus MXAO indirect lighting (colour bleeding; costs frame rate). */
