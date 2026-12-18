@@ -334,11 +334,23 @@ internal fun detectRefreshRateHz(context: Context, attachedView: View?): Int {
 private var panelRefreshListener: Pair<DisplayManager, DisplayManager.DisplayListener>? = null
 
 /**
+ * How long the panel must stay on a new rate before it is reported. Android moves the panel for a moment on
+ * layout changes (navigation bar hidden, Quick Menu opened): 60 -> 120 -> 60 Hz within ~40 ms. Reported at once,
+ * each step forced a gamescope modeset (output images reallocated, scan-out channel reconnected, framebuffers
+ * re-added), so a flip cost two of them and a run of flips (~85 in one session) cost CPU and GPU time and hitched.
+ */
+private const val PANEL_REFRESH_SETTLE_MS = 1000L
+private val panelRefreshHandler by lazy { Handler(Looper.getMainLooper()) }
+private var pendingPanelRefresh: Runnable? = null
+
+/**
  * Drops the panel-refresh listener. Both session-end paths call this — `exit()` for a finished
  * session and the view's `onRelease` for one disposed without it — so it has to tolerate a
  * second call and a listener another path has already dropped.
  */
 private fun releasePanelRefreshListener() {
+    pendingPanelRefresh?.let { panelRefreshHandler.removeCallbacks(it) }
+    pendingPanelRefresh = null
     panelRefreshListener?.let { (displayManager, listener) ->
         displayManager.unregisterDisplayListener(listener)
         panelRefreshListener = null
@@ -941,7 +953,16 @@ fun XServerScreen(
             override fun onDisplayAdded(displayId: Int) {}
             override fun onDisplayRemoved(displayId: Int) {}
             override fun onDisplayChanged(displayId: Int) {
-                refreshFpsLimit(ui.xServerView as? View, isX11Display = isX11Display)
+                // Report the rate once it has settled; a flip that returns to the advertised rate does nothing.
+                pendingPanelRefresh?.let { panelRefreshHandler.removeCallbacks(it) }
+                val refresh = Runnable {
+                    pendingPanelRefresh = null
+                    if (panelRefreshListener != null) {
+                        refreshFpsLimit(ui.xServerView as? View, isX11Display = isX11Display)
+                    }
+                }
+                pendingPanelRefresh = refresh
+                panelRefreshHandler.postDelayed(refresh, PANEL_REFRESH_SETTLE_MS)
             }
         }
         displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
