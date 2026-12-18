@@ -615,10 +615,18 @@ object FexCodeCaches {
         val file = resolveImageFile(container, path)
         val actual = file?.let { FexImageId.of(it, imageName(path)) }
         if (actual == fileId) return true
-        Timber.tag(TAG).w(
-            "Left out ${imageName(path)} (${fileIdHex(fileId)}): " +
-                (if (file == null) "no readable file at $path" else "the file at $path is ${actual?.let(::fileIdHex) ?: "not a PE image"}"),
-        )
+        if (file != null && actual != null) {
+            // expected: Wine ran its builtin under this path, or the file was replaced since the run; the
+            // check exists to keep a cache built from this file off the other image
+            Timber.tag(TAG).i(
+                "Left out ${imageName(path)} (${fileIdHex(fileId)}): the image FEX ran is not the file at $path (${fileIdHex(actual)})",
+            )
+        } else {
+            Timber.tag(TAG).w(
+                "Left out ${imageName(path)} (${fileIdHex(fileId)}): " +
+                    (if (file == null) "no readable file at $path" else "the file at $path is not a PE image"),
+            )
+        }
         return false
     }
 
