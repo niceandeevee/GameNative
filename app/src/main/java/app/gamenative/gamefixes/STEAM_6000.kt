@@ -58,6 +58,14 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
                 // Coronas trace line of sight every frame; projectors are the dynamic projected textures.
                 "Coronas" to "False",
                 "Projectors" to "False",
+                // GPU (chosen by the user, to leave room for vkBasalt/ReShade effects and the shared heat
+                // budget): no film grain, blur or bloom passes (BloomQuality 0 is the Lowest preset's value),
+                // normal mip selection instead of a -0.5 bias, double buffering.
+                "FilmGrain" to "0",
+                "BlurEnabled" to "False",
+                "BloomQuality" to "0",
+                "DefaultTexMipBias" to "0.0",
+                "UseTripleBuffering" to "False",
             ),
         ),
         // The 2005 engine does its math on the x87 FPU; FEX's reduced (64-bit) x87 precision is far faster than

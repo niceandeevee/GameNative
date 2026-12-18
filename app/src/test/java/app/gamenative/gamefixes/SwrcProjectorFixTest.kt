@@ -39,9 +39,9 @@ class SwrcProjectorFixTest {
         val gameDir = temporary.newFolder()
         val engine = File(gameDir, onDisk).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
         val ini = File(engine.parentFile, "System.ini").apply { writeText(
-            "[D3DDrv.D3DRenderDevice]\nReduceMouseLag=True\nUseTripleBuffering=True\nSuperHighDetailActors=True\nHighDetailActors=True\n" +
+            "[D3DDrv.D3DRenderDevice]\nReduceMouseLag=True\nUseTripleBuffering=True\nDefaultTexMipBias=-0.5\nDetailTexMipBias=0.8\nSuperHighDetailActors=True\nHighDetailActors=True\n" +
                 "[Engine.GameEngine]\nCacheSizeMegs=32\n[WinDrv.WindowsClient]\nShadows=True\nShadowsPerFrame=2\n" +
-                "DecoLayers=True\nDecals=True\nMinDesiredFrameRate=35.000000\nCoronas=True\nProjectors=True\n[ALAudio.ALAudioSubsystem]\nUseEAX=True\nUse3DSound=True\nChannels=32\nLowQualitySound=False\nDisablePitch=False\nDopplerFactor=1.0\n" +
+                "DecoLayers=True\nDecals=True\nMinDesiredFrameRate=35.000000\nCoronas=True\nProjectors=True\nFilmGrain=5\nBlurEnabled=True\nBloomQuality=1\nBloom=255\n[ALAudio.ALAudioSubsystem]\nUseEAX=True\nUse3DSound=True\nChannels=32\nLowQualitySound=False\nDisablePitch=False\nDopplerFactor=1.0\n" +
                 "[Engine.LevelInfo]\nMaxRagdolls=3\nPhysicsDetailLevel=PDL_Medium\n",
         ) }
         STEAM_Fix_6000.apply(context, "6000", gameDir.absolutePath, "A:\\", mockk<Container>(relaxed = true))
@@ -52,6 +52,8 @@ class SwrcProjectorFixTest {
             "Shadows=False", "ShadowsPerFrame=2", "DecoLayers=False", "SuperHighDetailActors=False",
             "\nHighDetailActors=False", "Decals=False", "MinDesiredFrameRate=55.000000",
             "LowQualitySound=True", "DisablePitch=True", "DopplerFactor=0.0", "Coronas=False", "Projectors=False",
+            "FilmGrain=0", "BlurEnabled=False", "BloomQuality=0", "Bloom=255", "DefaultTexMipBias=0.0",
+            "DetailTexMipBias=0.8", "UseTripleBuffering=False",
         )) assertTrue(line, ini.readText().contains(line))
         return engine.readBytes()
     }
