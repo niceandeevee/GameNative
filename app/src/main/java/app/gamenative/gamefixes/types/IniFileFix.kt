@@ -28,10 +28,7 @@ class IniFileFix(
         installPathWindows: String,
         container: Container,
     ): Boolean {
-        val iniFile = File(installPath, relativePath)
-        if (!iniFile.isFile) {
-            return false
-        }
+        val iniFile = resolveIgnoringCase(File(installPath), relativePath) ?: return false
 
         return runCatching {
             val original = iniFile.readText(StandardCharsets.UTF_8)
