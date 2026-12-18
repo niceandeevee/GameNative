@@ -28,7 +28,38 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
         // which under DXVK is a full queue flush and stops the CPU and GPU from overlapping.
         // CacheSizeMegs 32 -> 128: the engine's resource cache was sized for 2005 PCs; a small one makes it
         // reload resources from disk during a level (stutter).
-        IniFileFix("GameData/System/System.ini", mapOf("ReduceMouseLag" to "False", "CacheSizeMegs" to "128")),
+        // CPU (chosen by the user; the game is CPU-bound under FEX, GPU ~25% busy). Its 3D sound is mixed in
+        // software by Creative's generic OpenAL (DefOpenAL32.dll), emulated x86 like the rest of the 32-bit
+        // process: 16 voices instead of 32, no EAX reverb, no 3D positioning pass. Karma physics at low detail
+        // with at most 2 ragdolls; no dynamic character shadows (rendered per frame); no deco layers (grass)
+        // no (super-)high-detail effect actors and no decals (clipped against the world on the CPU). Shadows= also covers the quality presets, so picking one
+        // in the game's menu doesn't bring them back.
+        IniFileFix(
+            "GameData/System/System.ini",
+            mapOf(
+                "ReduceMouseLag" to "False",
+                "CacheSizeMegs" to "128",
+                "Channels" to "16",
+                "UseEAX" to "False",
+                "Use3DSound" to "False",
+                "PhysicsDetailLevel" to "PDL_Low",
+                "MaxRagdolls" to "2",
+                "Shadows" to "False",
+                "DecoLayers" to "False",
+                "SuperHighDetailActors" to "False",
+                "HighDetailActors" to "False",
+                "Decals" to "False",
+                // The engine sheds optional detail by itself below this rate (was 35).
+                "MinDesiredFrameRate" to "55.000000",
+                // Less software mixing: half-rate samples, no pitch shifting (no resampling), no Doppler.
+                "LowQualitySound" to "True",
+                "DisablePitch" to "True",
+                "DopplerFactor" to "0.0",
+                // Coronas trace line of sight every frame; projectors are the dynamic projected textures.
+                "Coronas" to "False",
+                "Projectors" to "False",
+            ),
+        ),
         // The 2005 engine does its math on the x87 FPU; FEX's reduced (64-bit) x87 precision is far faster than
         // full 80-bit emulation, and nothing in the game depends on the extra bits.
         ContainerSettingDefaultFix.x87Precision(FEXCorePreset.X87_REDUCED),
