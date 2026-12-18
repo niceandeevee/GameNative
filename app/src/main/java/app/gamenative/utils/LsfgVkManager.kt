@@ -530,8 +530,9 @@ object LsfgVkManager {
                 success = false
             }
         } else if (switchOn(container)) {
-            Timber.tag(TAG).w("LSFG enabled but Lossless.dll not found in Steam dir")
-            success = false
+            // frame generation is forced on in this build and needs the user's own Lossless Scaling;
+            // without it the game simply runs without frame generation, which is not a failed install
+            Timber.tag(TAG).i("Frame generation unavailable: Lossless Scaling is not installed in Steam")
         }
 
         return success
@@ -721,7 +722,7 @@ object LsfgVkManager {
             }
         }
 
-        Timber.tag(TAG).w("Lossless.dll not found in any Steam install path")
+        Timber.tag(TAG).d("Lossless.dll not found in any Steam install path")
         return null
     }
 

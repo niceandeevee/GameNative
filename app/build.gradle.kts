@@ -167,6 +167,8 @@ android {
 }
 
 dependencies {
+    // a logging provider for the SLF4J API that JavaSteam pulls in (else: "No SLF4J providers were found" on start)
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")
     implementation(libs.material)
 
     // Chrome Custom Tabs (Nexus / account sign-in)
