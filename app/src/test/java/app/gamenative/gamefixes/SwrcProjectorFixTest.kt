@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.winlator.container.Container
 import io.mockk.mockk
 import java.io.File
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -17,28 +18,54 @@ import org.robolectric.RobolectricTestRunner
 class SwrcProjectorFixTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test
-    fun retargetsTheNullCheckInAProjectorUpdate() = retargets("GameData/System/Engine.dll")
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
 
-    @Test
-    fun findsTheDllWhateverTheCaseOfItsFolders() = retargets("gamedata/system/engine.dll")
-
-    private fun retargets(onDisk: String) {
-        val context: Context = ApplicationProvider.getApplicationContext()
-        val container: Container = mockk(relaxed = true)
-        val gameDir = temporary.newFolder()
-        val engine = File(gameDir, onDisk).apply { parentFile!!.mkdirs() }
+    /** The Steam build's bytes at every patched place (the .text padding is zero). */
+    private fun steamEngine(): ByteArray {
         val bytes = ByteArray(4_829_184)
-        // AProjector::Update in the Steam build: test ecx,ecx / lea edi,[esi+0x38c] / je +8
-        val site = byteArrayOf(0x85.toByte(), 0xC9.toByte(), 0x8D.toByte(), 0xBE.toByte(), 0x8C.toByte(), 0x03, 0x00, 0x00, 0x74, 0x08)
-        site.copyInto(bytes, 0x1a14a3)
-        engine.writeBytes(bytes)
+        fun put(offset: Int, hex: String) = hex.chunked(2).forEachIndexed { i, b -> bytes[offset + i] = b.toInt(16).toByte() }
+        put(0x210, "8bea3400")
+        put(0x1a14a3, "85c98dbe8c0300007408")
+        put(0x1dbd6c, "8b3491dd4610")
+        put(0x1b1162, "dd4610dfe9")
+        put(0x1470b6, "8b349aff4e047514")
+        return bytes
+    }
 
-        assertTrue(STEAM_Fix_6000.apply(context, "6000", gameDir.absolutePath, "A:\\", container))
+    private fun apply(onDisk: String, bytes: ByteArray): ByteArray {
+        val gameDir = temporary.newFolder()
+        val engine = File(gameDir, onDisk).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+        assertTrue(STEAM_Fix_6000.apply(context, "6000", gameDir.absolutePath, "A:\\", mockk<Container>(relaxed = true)))
+        return engine.readBytes()
+    }
 
-        val patched = engine.readBytes()
-        assertEquals(0x1A.toByte(), patched[0x1a14ac]) // je now lands past the AddItem call (0x104a14c7)
-        assertEquals(0x74.toByte(), patched[0x1a14ab])
-        assertEquals(1, bytes.indices.count { bytes[it] != patched[it] })
+    private fun ByteArray.at(offset: Int, length: Int) = copyOfRange(offset, offset + length)
+
+    private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test
+    fun guardsEveryReaderOfTheProjectorList() {
+        val patched = apply("GameData/System/Engine.dll", steamEngine())
+        assertEquals(0x1A.toByte(), patched[0x1a14ac])
+        assertArrayEquals(hex("00f03400"), patched.at(0x210, 4))
+        // RenderLevel's load of the entry now jumps to its guard at 0x1064fb00
+        assertArrayEquals(hex("e98f3d170090"), patched.at(0x1dbd6c, 6))
+        assertArrayEquals(hex("8b349185f67408dd4610"), patched.at(0x34fb00, 10))
+        assertArrayEquals(hex("e9b9e91900"), patched.at(0x1b1162, 5))
+        assertArrayEquals(hex("e9858a2000909090"), patched.at(0x1470b6, 8))
+    }
+
+    @Test
+    fun finishesAFileThatOnlyHasTheFirstPatch() {
+        val bytes = steamEngine().also { it[0x1a14ac] = 0x1A }
+        val patched = apply("GameData/System/Engine.dll", bytes)
+        assertArrayEquals(hex("e98f3d170090"), patched.at(0x1dbd6c, 6))
+        assertArrayEquals(apply("GameData/System/Engine.dll", steamEngine()), patched)
+    }
+
+    @Test
+    fun findsTheDllWhateverTheCaseOfItsFolders() {
+        val patched = apply("gamedata/system/engine.dll", steamEngine())
+        assertArrayEquals(hex("e98f3d170090"), patched.at(0x1dbd6c, 6))
     }
 }

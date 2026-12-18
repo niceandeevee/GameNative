@@ -452,6 +452,11 @@ object FexCodeCaches {
         for (file in files) {
             try {
                 val info = if (file.length() <= MAX_MAP_BYTES) FexCodeMaps.readInfo(file) else null
+                if (info == null && file.length() == 0L) {
+                    // the process ended before FEX wrote any block: an empty map, nothing to merge
+                    Timber.tag(TAG).i("Code map ${file.name} is empty, nothing to merge")
+                    continue
+                }
                 if (info == null) {
                     Timber.tag(TAG).w("Ignoring unreadable code map ${file.name} (${file.length()} B)")
                     continue

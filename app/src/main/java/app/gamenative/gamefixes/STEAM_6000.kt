@@ -7,11 +7,15 @@ import app.gamenative.data.GameSource
  *
  * The first level crashed on its first frame with "General protection fault" in RenderLevel: a read
  * of address 0x10 at Engine.dll+0x1DBD6F, where RenderLevel walks ULevel's dynamic projector list
- * (ULevel+0x1108) and reads each entry's expiry time (FProjectorRenderInfo+0x10).
- * AProjector::Update adds the projector's RenderInfo to that list even when it is null, which it is
- * whenever AProjector::Attach returned early without creating one. The null entry then crashes the
- * renderer. Retargeting Update's existing null check (`test ecx,ecx / je`) past the AddItem call
- * keeps null entries out of the list. A projector with no render info has nothing to draw.
+ * (ULevel+0x1108) and reads each entry's expiry time (FProjectorRenderInfo+0x10). The list can hold
+ * null entries: AProjector::Update adds its RenderInfo even when AProjector::Attach never created
+ * one, and with that path closed the crash still happened, so null entries come in by other paths too.
+ *
+ * Every loop that reads that list now checks each entry: the two render loops drop a null entry from
+ * the list through their own remove-expired path (popping the two x87 constants they loaded first),
+ * and the level cleanup loop skips it. The checks live in the zero padding at the end of .text, whose
+ * VirtualSize is raised to the page end so the padding is part of the section. No patched byte is
+ * covered by a relocation, and the DLL loads at its preferred base.
  */
 val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -21,12 +25,25 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
             targetRelativePath = "GameData/System/Engine.dll",
             expectedFileLength = 4_829_184L,
             patches = listOf(
-                BinaryPatch(
-                    offset = 0x1a14a3L,
-                    original = byteArrayOf(0x85.toByte(), 0xC9.toByte(), 0x8D.toByte(), 0xBE.toByte(), 0x8C.toByte(), 0x03, 0x00, 0x00, 0x74, 0x08),
-                    replacement = byteArrayOf(0x85.toByte(), 0xC9.toByte(), 0x8D.toByte(), 0xBE.toByte(), 0x8C.toByte(), 0x03, 0x00, 0x00, 0x74, 0x1A),
-                ),
+                // AProjector::Update: skip AddItem when RenderInfo is null
+                BinaryPatch(offset = 0x1a14a3L, original = hex("85c98dbe8c0300007408"), replacement = hex("85c98dbe8c030000741a")),
+                // .text VirtualSize 0x34ea8b -> 0x34f000 so the guard code below lies inside the section
+                BinaryPatch(offset = 0x210L, original = hex("8bea3400"), replacement = hex("00f03400")),
+                // guard code: RenderLevel entry null -> drop it from the list
+                BinaryPatch(offset = 0x34fb00L, original = hex("000000000000000000000000000000000000000000000000"), replacement = hex("8b349185f67408dd4610e963c2e8ffddd8ddd8e9d9c2e8ff")),
+                // guard code: second projector render loop entry null -> drop it
+                BinaryPatch(offset = 0x34fb20L, original = hex("0000000000000000000000000000000000000000000000"), replacement = hex("85f6740add4610dfe9e93916e6ffddd8ddd8e97c16e6ff")),
+                // guard code: level cleanup entry null -> skip it
+                BinaryPatch(offset = 0x34fb40L, original = hex("00000000000000000000000000000000000000000000000000"), replacement = hex("8b349a85f60f848775dfffff4e040f857e75dfffe96575dfff")),
+                // RenderLevel (crash site 0x104DBD6F): jump to the guard
+                BinaryPatch(offset = 0x1dbd6cL, original = hex("8b3491dd4610"), replacement = hex("e98f3d170090")),
+                // second projector render loop: jump to the guard
+                BinaryPatch(offset = 0x1b1162L, original = hex("dd4610dfe9"), replacement = hex("e9b9e91900")),
+                // level cleanup refcount loop: jump to the guard
+                BinaryPatch(offset = 0x1470b6L, original = hex("8b349aff4e047514"), replacement = hex("e9858a2000909090")),
             ),
         ),
     ),
 )
+
+private fun hex(bytes: String): ByteArray = ByteArray(bytes.length / 2) { bytes.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
