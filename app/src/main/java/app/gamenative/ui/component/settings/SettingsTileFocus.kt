@@ -38,7 +38,7 @@ internal fun Modifier.settingsTileClickable(enabled: Boolean, onClick: () -> Uni
  * The content after it is grown back to the tile's full width, so layout and the touch target are unchanged.
  */
 @Composable
-private fun Modifier.settingsTileRing(interactionSource: MutableInteractionSource): Modifier =
+internal fun Modifier.settingsTileRing(interactionSource: MutableInteractionSource): Modifier =
     padding(horizontal = TileRingInset)
         .focusRing(interactionSource, RoundedCornerShape(8.dp), width = 2.dp)
         .outsetHorizontal(TileRingInset)

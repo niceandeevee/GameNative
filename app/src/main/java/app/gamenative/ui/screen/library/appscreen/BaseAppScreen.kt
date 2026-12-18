@@ -11,7 +11,6 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import app.gamenative.ui.component.RingTextButton
@@ -914,7 +913,7 @@ abstract class BaseAppScreen {
     @Composable
     protected fun ResetConfirmDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         val context = LocalContext.current
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(context.getString(R.string.base_app_reset_container_title)) },
             text = {
@@ -1503,7 +1502,7 @@ abstract class BaseAppScreen {
         )
 
         failedStorePageUrl?.let { url ->
-            AlertDialog(
+            FocusAlertDialog(
                 onDismissRequest = { failedStorePageUrl = null },
                 title = { Text(stringResource(R.string.store_page_open_failed_title)) },
                 text = { Text(stringResource(R.string.store_page_open_failed_message)) },

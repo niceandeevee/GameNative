@@ -1,7 +1,7 @@
 package app.gamenative.ui.screen.library.appscreen
 
 import android.content.Context
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.Text
 import app.gamenative.ui.component.RingTextButton
 import app.gamenative.ui.component.dialog.LoadingDialog
@@ -447,7 +447,7 @@ class CustomGameAppScreen : BaseAppScreen() {
 
         // Delete confirmation dialog
         if (showDeleteDialog) {
-            AlertDialog(
+            FocusAlertDialog(
                 onDismissRequest = {
                     hideDeleteDialog(libraryItem.appId)
                 },

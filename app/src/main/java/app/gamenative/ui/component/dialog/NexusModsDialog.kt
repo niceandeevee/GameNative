@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -555,7 +554,7 @@ private fun OverwriteConfirmDialog(
     onDismiss: () -> Unit,
 ) {
     val conflictScroll = rememberScrollState()
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.dialogScrollKeys(conflictScroll),
         title = { Text(title) },
@@ -4166,7 +4165,7 @@ fun NexusModsDialog(
     }
 
     pendingProfileDelete?.let { profile ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { pendingProfileDelete = null },
             title = { Text(stringResource(R.string.nexus_profile_delete_title)) },
             text = { Text(stringResource(R.string.nexus_profile_delete_message)) },

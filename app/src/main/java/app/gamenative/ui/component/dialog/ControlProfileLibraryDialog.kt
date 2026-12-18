@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -495,7 +494,7 @@ fun ControlProfileLibraryDialog(
     }
 
     deleteProfile?.let { profile ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { deleteProfile = null },
             title = { Text(stringResource(R.string.control_profile_delete_title)) },
             text = { Text(stringResource(R.string.control_profile_delete_message, profile.name)) },
@@ -544,7 +543,7 @@ fun ControlProfileLibraryDialog(
 
     failureMessage?.let { message ->
         val failureScroll = rememberScrollState()
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { failureMessage = null },
             modifier = Modifier.dialogScrollKeys(failureScroll),
             text = { Text(message, modifier = Modifier.verticalScroll(failureScroll)) },
@@ -836,7 +835,7 @@ private fun ProfileSectionDialog(
     onConfirm: (Set<ControlProfileSection>) -> Unit,
 ) {
     var sections by remember(action) { mutableStateOf(action.selected) }
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(action.title) },
         text = {

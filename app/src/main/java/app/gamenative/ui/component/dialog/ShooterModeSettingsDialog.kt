@@ -34,7 +34,7 @@ import app.gamenative.ui.theme.PluviaBackground
 import app.gamenative.ui.component.RingIconButton
 import app.gamenative.ui.component.focusOnOpen
 import app.gamenative.ui.theme.settingsTileColorsAlt
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 import java.util.Locale
 import kotlin.math.roundToInt
 

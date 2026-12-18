@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MenuAnchorType
@@ -166,7 +166,7 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(R.string.contents_manager), style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -334,7 +334,7 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
     if (showUntrustedConfirm && pendingProfile != null) {
         val untrustedScroll = rememberScrollState()
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showUntrustedConfirm = false },
             modifier = Modifier.dialogScrollKeys(untrustedScroll),
             title = { Text(stringResource(R.string.untrusted_files_detected)) },
@@ -374,7 +374,7 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
     // Delete confirmation
     deleteTarget?.let { target ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(stringResource(R.string.remove_content)) },
             text = { Text(stringResource(R.string.remove_content_confirmation, target.verName, target.verCode)) },

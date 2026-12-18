@@ -18,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -42,7 +42,7 @@ import app.gamenative.ui.component.RingIconButton
 import app.gamenative.ui.component.RingTextButton
 import app.gamenative.ui.theme.settingsTileColors
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsMenuLink
 import com.winlator.contents.AdrenotoolsManager
 import java.io.File
 import androidx.compose.material.icons.Icons
@@ -261,7 +261,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(R.string.driver_manager), style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -478,7 +478,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                     }
                     // Confirmation dialog for deletion
                     driverToDelete?.let { id ->
-                        AlertDialog(
+                        FocusAlertDialog(
                             onDismissRequest = { driverToDelete = null },
                             title = { Text(text = stringResource(R.string.confirm_delete)) },
                             text = { Text(text = stringResource(R.string.remove_driver_confirmation, id)) },

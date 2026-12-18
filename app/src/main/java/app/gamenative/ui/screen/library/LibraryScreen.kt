@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1294,7 +1294,7 @@ private fun LibraryScreenContent(
 
         // Pre-import dialog (modern add path)
         if (showModernImportDialog) {
-            AlertDialog(
+            FocusAlertDialog(
                 onDismissRequest = { showModernImportDialog = false },
                 title = { Text(stringResource(R.string.add_custom_game_dialog_title)) },
                 text = {
@@ -1329,7 +1329,7 @@ private fun LibraryScreenContent(
 
         // Import progress dialog (modern add path)
         if (importState.isImporting) {
-            AlertDialog(
+            FocusAlertDialog(
                 onDismissRequest = { },
                 title = { Text(stringResource(R.string.custom_game_importing)) },
                 text = {

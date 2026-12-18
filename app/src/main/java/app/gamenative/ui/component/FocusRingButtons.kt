@@ -45,7 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /*
- * Material controls with the shared focus ring (see focusRing), so the theme focus style applies. Same parameters
+ * Material controls with the shared focus ring (see focusRing). Same parameters
  * as the Material component, so a call site switches by name only; a passed interactionSource is shared with the
  * ring.
  */

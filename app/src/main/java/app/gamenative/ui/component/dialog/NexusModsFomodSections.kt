@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -391,7 +390,7 @@ internal fun FomodWizardDialog(
     }
 
     previewImage?.let { image ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { previewImage = null },
             title = {
                 Text(image.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -416,7 +415,7 @@ internal fun FomodWizardDialog(
 
     pendingResult?.let { result ->
         val summaryScroll = rememberScrollState()
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { pendingResult = null },
             modifier = Modifier.dialogScrollKeys(summaryScroll),
             title = { Text(stringResource(R.string.nexus_fomod_apply_choices_title)) },

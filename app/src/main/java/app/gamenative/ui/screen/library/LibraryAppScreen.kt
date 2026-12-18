@@ -90,7 +90,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1553,7 +1553,7 @@ fun GameMigrationDialog(
     movedFiles: Int,
     totalFiles: Int,
 ) {
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = {
             // We don't allow dismissal during move.
         },
@@ -1784,7 +1784,7 @@ private fun HiddenAchievementsSummary(count: Int, onClick: () -> Unit) {
 @Composable
 private fun AchievementDetailDialog(ach: Achievement, onDismiss: () -> Unit) {
     val detailScroll = rememberScrollState()
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.dialogScrollKeys(detailScroll),
         confirmButton = {
@@ -2093,7 +2093,7 @@ private fun AchievementsDialog(
     }
 
     if (showRevealConfirm) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showRevealConfirm = false },
             title = { Text(stringResource(R.string.achievements_reveal_title)) },
             text = { Text(stringResource(R.string.achievements_reveal_message)) },

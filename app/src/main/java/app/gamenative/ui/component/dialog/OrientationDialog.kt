@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +46,7 @@ fun OrientationDialog(
         onDismiss()
     }
 
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = {
             // Block dismissal unless there is one valid setting checked.
             if (currentSettings.isNotEmpty()) {

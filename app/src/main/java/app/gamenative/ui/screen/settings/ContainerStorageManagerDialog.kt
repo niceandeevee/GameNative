@@ -38,7 +38,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -535,7 +535,7 @@ fun ContainerStorageManagerTransientUi(
             stringResource(R.string.container_storage_unknown_container)
         }
         val removeScroll = rememberScrollState()
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissRemove,
             modifier = Modifier.dialogScrollKeys(removeScroll),
             title = { Text(stringResource(R.string.container_storage_remove_title)) },
@@ -562,7 +562,7 @@ fun ContainerStorageManagerTransientUi(
     }
 
     state.pendingFolderRemoval?.let { (isProton, folder) ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissFolderRemoval,
             title = { Text(stringResource(R.string.app_files_folder_remove_title, folder.name)) },
             text = {
@@ -585,7 +585,7 @@ fun ContainerStorageManagerTransientUi(
     }
 
     if (state.confirmRemovedFeatureCleanup) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissRemovedFeatureCleanup,
             title = { Text(stringResource(R.string.app_files_leftovers_title)) },
             text = {
@@ -608,7 +608,7 @@ fun ContainerStorageManagerTransientUi(
     }
 
     if (state.confirmAppFilesCleanup) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissAppFilesCleanup,
             title = { Text(stringResource(R.string.app_files_cleanup_title)) },
             text = {
@@ -632,7 +632,7 @@ fun ContainerStorageManagerTransientUi(
 
     if (state.pendingLeftoverRemoval.isNotEmpty()) {
         val targets = state.pendingLeftoverRemoval
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissRemoveLeftovers,
             title = { Text(stringResource(R.string.container_storage_leftovers_title)) },
             text = {
@@ -665,7 +665,7 @@ fun ContainerStorageManagerTransientUi(
         val entryName = entry.displayName.ifBlank {
             stringResource(R.string.container_storage_unknown_container)
         }
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = state::dismissUninstall,
             title = {
                 Text(

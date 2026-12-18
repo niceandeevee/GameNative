@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -52,7 +51,7 @@ import app.gamenative.ui.theme.PluviaSurface
 import app.gamenative.ui.theme.PluviaSurfaceElevated
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 import app.gamenative.ui.component.RingTextButton
 import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.component.ringClickable
@@ -402,7 +401,7 @@ fun CategorizedActionPicker(
     }
 
     if (showDialog) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showDialog = false },
             containerColor = PluviaBackground,
             title = { Text(dialogTitle) },

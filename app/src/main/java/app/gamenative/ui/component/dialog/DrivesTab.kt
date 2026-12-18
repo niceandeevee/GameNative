@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +35,7 @@ import app.gamenative.ui.component.settings.SettingsCenteredLabel
 import app.gamenative.ui.component.settings.SettingsTileActionFocus
 import app.gamenative.ui.theme.settingsTileColors
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsMenuLink
 import com.winlator.container.Container
 
 @Composable
@@ -117,7 +116,7 @@ fun DrivesTabContent(state: ContainerConfigState) {
     }
 
     if (state.showAddDriveDialog.value) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { state.showAddDriveDialog.value = false },
             title = { Text(text = stringResource(R.string.add_drive)) },
             text = {

@@ -21,7 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -565,7 +565,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(R.string.wine_proton_manager), style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -883,7 +883,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
     // Untrusted files confirmation
     if (showUntrustedConfirm && pendingProfile != null) {
         val untrustedScroll = rememberScrollState()
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showUntrustedConfirm = false },
             modifier = Modifier.dialogScrollKeys(untrustedScroll),
             title = { Text(stringResource(R.string.untrusted_files_detected)) },
@@ -933,7 +933,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
     // Delete confirmation
     deleteTarget?.let { target ->
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(stringResource(R.string.wine_proton_remove_title)) },
             text = {

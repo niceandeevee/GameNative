@@ -18,7 +18,7 @@ import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 import kotlin.math.roundToInt
 
 // Steam Controller (Triton) config is intentionally NOT here — it lives entirely in the in-game QuickMenu so it

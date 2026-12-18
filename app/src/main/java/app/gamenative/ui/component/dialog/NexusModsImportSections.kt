@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -143,7 +142,7 @@ internal fun LocalModReviewDialog(
     } else {
         fileCount
     }
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.local_mod_review_title)) },
         text = {

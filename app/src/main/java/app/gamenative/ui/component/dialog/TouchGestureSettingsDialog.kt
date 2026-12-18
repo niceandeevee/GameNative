@@ -58,7 +58,7 @@ import app.gamenative.ui.theme.PluviaBackground
 import app.gamenative.ui.theme.PluviaBorder
 import app.gamenative.ui.theme.PluviaSurface
 import app.gamenative.ui.theme.PluviaSurfaceElevated
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 import com.winlator.inputcontrols.Binding
 
 /**
@@ -870,7 +870,7 @@ private fun TouchActionComboPicker(
         }
         val canChooseMode = allowSequence && selectedActions.size > 1
 
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showDialog = false },
             containerColor = PluviaBackground,
             title = { Text(dialogTitle) },

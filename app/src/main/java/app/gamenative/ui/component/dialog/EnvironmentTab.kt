@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -38,7 +37,7 @@ import app.gamenative.ui.component.settings.SettingsEnvVars
 import app.gamenative.ui.component.settings.SettingsMultiListDropdown
 import app.gamenative.ui.theme.settingsTileColors
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsMenuLink
 import com.winlator.core.envvars.EnvVarInfo
 import com.winlator.core.envvars.EnvVars
 import com.winlator.core.envvars.EnvVarSelectionType
@@ -97,7 +96,7 @@ fun EnvironmentTabContent(state: ContainerConfigState) {
         var envVarName by rememberSaveable { mutableStateOf("") }
         var envVarValue by rememberSaveable { mutableStateOf("") }
         val config = state.config.value
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { state.showEnvVarCreateDialog.value = false },
             title = { Text(text = stringResource(R.string.new_environment_variable)) },
             text = {

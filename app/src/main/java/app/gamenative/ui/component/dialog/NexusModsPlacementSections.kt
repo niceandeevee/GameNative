@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.SnippetFolder
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -1929,7 +1928,7 @@ private fun ContainerDestinationPickerDialog(
 
     if (showNewFolderDialog && !readOnly) {
         val validDestination = validVirtualDestinationFolder(currentDir, newFolderName)
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
             title = { Text(stringResource(R.string.nexus_new_destination_folder)) },
             text = {

@@ -17,7 +17,7 @@ import app.gamenative.R
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import app.gamenative.vpn.WarpVpn
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 
 @Composable
 fun SettingsGroupPerformance() {

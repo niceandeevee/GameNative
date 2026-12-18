@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1395,7 +1394,7 @@ internal fun ExecutablePathDropdown(
     }
 
     if (showCustomPathDialog) {
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { showCustomPathDialog = false },
             title = { Text(stringResource(R.string.container_config_executable_path_custom)) },
             text = {
