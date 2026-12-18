@@ -5109,6 +5109,11 @@ class SteamService : Service(), IChallengeUrlChanged {
                 return null
             }
 
+            if (response?.result == EResult.Fail) {
+                // Steam answers Fail for a game that has no encrypted-ticket key, which most games do not use
+                Timber.i("App $appId has no encrypted app ticket (Steam answered Fail)")
+                return null
+            }
             if (response?.result != EResult.OK || response.encryptedAppTicket == null) {
                 Timber.w("Failed to get encrypted app ticket for app $appId: ${response?.result}")
                 return null

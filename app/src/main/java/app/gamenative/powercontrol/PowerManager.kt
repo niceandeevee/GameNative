@@ -510,7 +510,8 @@ object PowerManager {
      */
     fun stopAutoTuning() {
         if (clusterTuner == null && autoTuner == null) {
-            Timber.tag("PowerManager").w("Auto-tuning not initialized")
+            // stopping is called at every game exit, also when no tuner was started: nothing to stop is not a fault
+            Timber.tag("PowerManager").d("Auto-tuning was not running")
             return
         }
 

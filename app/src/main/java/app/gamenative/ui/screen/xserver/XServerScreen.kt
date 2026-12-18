@@ -4693,7 +4693,8 @@ private fun setupXEnvironment(
                 if (ticket != null) {
                     Timber.i("Successfully retrieved encrypted app ticket for app $gameIdForTicket")
                 } else {
-                    Timber.w("Failed to retrieve encrypted app ticket for app $gameIdForTicket")
+                    // SteamService already logged why (no ticket for this game, or the request failed)
+                    Timber.d("No encrypted app ticket for app $gameIdForTicket")
                 }
             } catch (e: Exception) {
                 Timber.e(e, "Error requesting encrypted app ticket for app $gameIdForTicket")
@@ -4778,7 +4779,8 @@ private fun setupXEnvironment(
                 configDirectory = configDirectory,
             ).also { it.start() }
         } else {
-            Timber.tag("achievements").w("Skipping achievement watcher, no steam_settings dir found for appId=$appId")
+            // only the Steam emulator writes steam_settings; under headless Steam, Steam itself records achievements
+            Timber.tag("achievements").i("No achievement watcher for appId=$appId: no steam_settings (not running on the Steam emulator)")
         }
     }
 

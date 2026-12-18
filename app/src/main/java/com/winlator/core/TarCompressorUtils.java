@@ -202,7 +202,8 @@ public abstract class TarCompressorUtils {
                     }
                 }
 
-                FileUtils.chmod(file, 0771);
+                // chmod follows symlinks, and a link's target may not be extracted yet (ENOENT); links carry no mode of their own
+                if (!entry.isSymbolicLink()) FileUtils.chmod(file, 0771);
             }
             return true;
         }
