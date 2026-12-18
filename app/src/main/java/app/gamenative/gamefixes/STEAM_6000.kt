@@ -32,6 +32,10 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
         // The 2005 engine does its math on the x87 FPU; FEX's reduced (64-bit) x87 precision is far faster than
         // full 80-bit emulation, and nothing in the game depends on the extra bits.
         ContainerSettingDefaultFix.x87Precision(FEXCorePreset.X87_REDUCED),
+        // TSO (x86 memory-ordering emulation) off: every guest load/store stops being an ordered ARM access.
+        // The game logic runs on one thread, so this is the largest FEX speedup for it. A rare hang or crash
+        // from its audio/streaming threads would point here; the user can switch the preset back.
+        ContainerSettingDefaultFix.fexCorePreset(FEXCorePreset.PERFORMANCE),
         BinaryPatchFix(
             targetRelativePath = "GameData/System/Engine.dll",
             expectedFileLength = 4_829_184L,
