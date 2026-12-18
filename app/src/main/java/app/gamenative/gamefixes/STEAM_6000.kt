@@ -16,7 +16,8 @@ import app.gamenative.data.GameSource
  * and the level cleanup loop skips it. The checks live in the zero padding at the end of .text, whose
  * VirtualSize is raised to the page end so the padding is part of the section. No patched byte is
  * covered by a relocation, and the DLL loads at its preferred base. The PE time stamp changes too, so
- * FEX does not reuse code it translated from the unpatched file.
+ * FEX does not reuse code it translated from the unpatched file. A render error that still happens no
+ * longer ends the game: RenderLevel's exception handlers skip the frame instead of rethrowing.
  */
 val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -40,6 +41,15 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
                 BinaryPatch(offset = 0x34fb20L, original = hex("0000000000000000000000000000000000000000000000"), replacement = hex("85f6740add4610dfe9e93916e6ffddd8ddd8e97c16e6ff")),
                 // guard code: level cleanup entry null -> skip it
                 BinaryPatch(offset = 0x34fb40L, original = hex("00000000000000000000000000000000000000000000000000"), replacement = hex("8b349a85f60f848775dfffff4e040f857e75dfffe96575dfff")),
+                // keep going after a render error: RenderLevel's catch(...) and catch(TCHAR*) handlers logged the
+                // error and rethrew it, which ended the game. Both now point at a handler (0x1064FB80) that drops
+                // the error and continues at code (0x1064FB60) that empties the x87 stack and leaves RenderLevel
+                // through its own epilogue; that frame is skipped and the game runs on. The handler finds the
+                // continuation PC-relatively, and the two table entries are relocated pointers, so a rebase stays right.
+                BinaryPatch(offset = 0x34fb60L, original = hex("00000000000000000000000000000000000000"), replacement = hex("0f775f5e5b8b4df464890d000000008be55dc3")),
+                BinaryPatch(offset = 0x34fb80L, original = hex("000000000000000000000000"), replacement = hex("e8000000005805dbffffffc3")),
+                BinaryPatch(offset = 0x3b5140L, original = hex("3ee44d10"), replacement = hex("80fb6410")),
+                BinaryPatch(offset = 0x3b5150L, original = hex("5be44d10"), replacement = hex("80fb6410")),
                 // RenderLevel (crash site 0x104DBD6F): jump to the guard
                 BinaryPatch(offset = 0x1dbd6cL, original = hex("8b3491dd4610"), replacement = hex("e98f3d170090")),
                 // second projector render loop: jump to the guard

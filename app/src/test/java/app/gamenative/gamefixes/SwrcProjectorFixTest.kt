@@ -30,6 +30,8 @@ class SwrcProjectorFixTest {
         put(0x1dbd6c, "8b3491dd4610")
         put(0x1b1162, "dd4610dfe9")
         put(0x1470b6, "8b349aff4e047514")
+        put(0x3b5140, "3ee44d10")
+        put(0x3b5150, "5be44d10")
         return bytes
     }
 
@@ -50,6 +52,9 @@ class SwrcProjectorFixTest {
         assertEquals(0x1A.toByte(), patched[0x1a14ac])
         assertArrayEquals(hex("00f03400"), patched.at(0x210, 4))
         assertArrayEquals(hex("be07f741"), patched.at(0x118, 4)) // new FEX image id
+        // both RenderLevel catch handlers point at the skip-the-frame handler
+        assertArrayEquals(hex("80fb6410"), patched.at(0x3b5140, 4))
+        assertArrayEquals(hex("80fb6410"), patched.at(0x3b5150, 4))
 
         // RenderLevel's load of the entry now jumps to its guard at 0x1064fb00
         assertArrayEquals(hex("e98f3d170090"), patched.at(0x1dbd6c, 6))
