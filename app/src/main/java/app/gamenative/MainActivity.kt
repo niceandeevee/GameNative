@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
+import app.gamenative.ui.component.LastInput
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -34,6 +35,7 @@ import coil.intercept.Interceptor
 import coil.request.CachePolicy
 import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
+import app.gamenative.data.GameSource
 import app.gamenative.events.AndroidEvent
 import app.gamenative.mods.NexusAuthManager
 import app.gamenative.mods.NexusDownloadLinkInbox
@@ -50,6 +52,8 @@ import app.gamenative.utils.AnimatedPngDecoder
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.IconDecoder
+import app.gamenative.service.cloud.PendingSaveUploads
+import app.gamenative.service.cloud.SaveUploadService
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.LauncherOrientation
 import app.gamenative.ui.util.SnackbarManager
@@ -72,6 +76,8 @@ import timber.log.Timber
 class MainActivity : ComponentActivity() {
     companion object {
         private val nxmIntentMutex = Mutex()
+
+        private const val IMAGE_LOAD_PARALLELISM = 16
 
         private var totalIndex = 0
 
@@ -240,6 +246,8 @@ class MainActivity : ComponentActivity() {
 
         handleLaunchIntent(intent)
 
+        SaveUploadService.resume(this)
+
         // Prevent device from sleeping while app is open
         AppUtils.keepScreenOn(this)
 
@@ -283,6 +291,9 @@ class MainActivity : ComponentActivity() {
                     .memoryCache(memoryCache)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .diskCache(diskCache)
+                    // Coil's default is Dispatchers.IO itself: a library full of slow image downloads took all
+                    // 64 of its threads, and every other IO call in the app waited behind them.
+                    .dispatcher(Dispatchers.IO.limitedParallelism(IMAGE_LOAD_PARALLELISM))
                     .components {
                         // serve cached images when device has no internet
                         add(Interceptor { chain ->
@@ -465,7 +476,9 @@ class MainActivity : ComponentActivity() {
             isChangingConfigurations,
         )
 
-        if (SteamService.isConnected && !SteamService.isLoggedIn && !isChangingConfigurations && !SteamService.keepAlive) {
+        if (SteamService.isConnected && !SteamService.isLoggedIn && !isChangingConfigurations && !SteamService.keepAlive &&
+            !PendingSaveUploads.has(GameSource.STEAM)
+        ) {
             Timber.i("Stopping Steam Service")
             SteamService.stop()
         }
@@ -615,6 +628,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Log.d("MainActivity$index", "dispatchKeyEvent(${event.keyCode}):\n$event")
+        LastInput.onKey(event)
 
         var eventDispatched = PluviaApp.events.emit(AndroidEvent.KeyEvent(event)) { keyEvent ->
             keyEvent.any { it }
@@ -642,12 +656,18 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent?): Boolean {
         // Log.d("MainActivity$index", "dispatchGenericMotionEvent(${ev?.deviceId}:${ev?.device?.name}):\n$ev")
+        ev?.let(LastInput::onMotion)
 
         val eventDispatched = PluviaApp.events.emit(AndroidEvent.MotionEvent(ev)) { event ->
             event.any { it }
         } == true
 
         return if (!eventDispatched) super.dispatchGenericMotionEvent(ev) else true
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        ev?.let(LastInput::onMotion)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

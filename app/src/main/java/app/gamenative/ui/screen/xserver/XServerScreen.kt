@@ -90,6 +90,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
+import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.data.GameSource
@@ -133,6 +134,7 @@ import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.downloader.CoreDriverDownloader
 import app.gamenative.utils.protonFixes.CommonControlsV6
 import app.gamenative.utils.CustomGameScanner
+import app.gamenative.utils.DotNetCoreDetector
 import app.gamenative.utils.LsfgQuickMenuHelper
 import app.gamenative.utils.LsfgVkManager
 import app.gamenative.utils.ManifestComponentHelper
@@ -154,6 +156,7 @@ import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.OpenALRedist
 import app.gamenative.utils.PhysXLayout
 import app.gamenative.utils.SteamUtils
+import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -2577,6 +2580,12 @@ fun XServerScreen(
                             }
                             if (NeuralscaleSettings.enabled(container)) {
                                 runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
+                                    .onSuccess { payloadDir ->
+                                        val filesDir = payloadDir.parentFile ?: context.filesDir
+                                        if (NeuralscaleSettings.isNpu(NeuralscaleSettings.effectiveBackend(container, filesDir))) {
+                                            NeuralScaleNpu.enable(payloadDir)
+                                        }
+                                    }
                                     .onFailure {
                                         Timber.w(
                                             it,
@@ -2668,6 +2677,8 @@ fun XServerScreen(
                             } catch (cleanupEx: Exception) {
                                 Timber.e(cleanupEx, "Error cleaning up environment after setup failure")
                             }
+                            runCatching { NeuralScaleNpu.endSession() }
+                                .onFailure { Timber.w(it, "Error releasing NPU session after setup failure") }
                             PluviaApp.xEnvironment = null
                             onGameLaunchError?.invoke("Failed to setup wine: ${e.message}")
                         } finally {
@@ -4384,6 +4395,13 @@ private fun setupXEnvironment(
         preInstallCommands.firstOrNull()?.executable ?: gameExecutable
     guestProgramLauncherComponent.isWoW64Mode = wow64Mode
     if (!container.isLaunchRealSteam) envVars.put("PROTON_DISABLE_LSTEAMCLIENT", "1")
+    if (!bootToContainer && !testGraphics) {
+        val installDir = container.drives?.let { ContainerUtils.getADrivePath(it) }?.let { File(it) }
+        if (installDir != null && runCatching { DotNetCoreDetector.isDotNetCore(installDir) }.getOrDefault(false)) {
+            Timber.i(".NET Core runtime found in $installDir, applying its runtime defaults")
+            DotNetCoreDetector.DEFAULT_ENV.forEach { (name, value) -> envVars.put(name, value) }
+        }
+    }
 
     envVars.putAll(container.envVars)
     if (container.isLoadMods && !bootToContainer && !testGraphics) ModDllOverrides.apply(container, envVars)
@@ -5580,6 +5598,9 @@ private suspend fun setupWineSystemFiles(
 
     // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
     CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+
+    // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
+    VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
 
     val effectiveStartupSelection = container.startupSelection
     // ":s2" versions the service list (winebth added), so existing prefixes apply it once.

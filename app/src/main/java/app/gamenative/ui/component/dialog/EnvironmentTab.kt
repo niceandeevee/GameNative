@@ -1,15 +1,20 @@
 package app.gamenative.ui.component.dialog
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,14 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.gamenative.R
 import app.gamenative.ui.component.NoExtractOutlinedTextField
+import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.component.settings.SettingsCenteredLabel
 import app.gamenative.ui.component.settings.SettingsEnvVars
 import app.gamenative.ui.component.settings.SettingsMultiListDropdown
 import app.gamenative.ui.theme.settingsTileColors
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsMenuLink
 import com.winlator.core.envvars.EnvVarInfo
 import com.winlator.core.envvars.EnvVars
 import com.winlator.core.envvars.EnvVarSelectionType
@@ -49,11 +56,14 @@ fun EnvironmentTabContent(state: ContainerConfigState) {
                 },
                 knownEnvVars = EnvVarInfo.KNOWN_ENV_VARS,
                 envVarAction = {
+                    val deleteInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = {
                             envVars.remove(it)
                             state.config.value = config.copy(envVars = envVars.toString())
                         },
+                        interactionSource = deleteInteraction,
+                        modifier = Modifier.focusRing(deleteInteraction, CircleShape, width = 2.dp),
                         content = {
                             Icon(Icons.Filled.Delete, contentDescription = "Delete variable")
                         },
@@ -86,12 +96,13 @@ fun EnvironmentTabContent(state: ContainerConfigState) {
         var envVarName by rememberSaveable { mutableStateOf("") }
         var envVarValue by rememberSaveable { mutableStateOf("") }
         val config = state.config.value
-        AlertDialog(
+        FocusAlertDialog(
             onDismissRequest = { state.showEnvVarCreateDialog.value = false },
             title = { Text(text = stringResource(R.string.new_environment_variable)) },
             text = {
                 var knownVarsMenuOpen by rememberSaveable { mutableStateOf(false) }
-                Column {
+                // room for the text fields' focus ring, which sits outside them and the scroll clips
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                     Row {
                         NoExtractOutlinedTextField(
                             value = envVarName,
@@ -207,14 +218,20 @@ fun EnvironmentTabContent(state: ContainerConfigState) {
                 }
             },
             dismissButton = {
+                val cancelInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = { state.showEnvVarCreateDialog.value = false },
+                    interactionSource = cancelInteraction,
+                    modifier = Modifier.focusRing(cancelInteraction, ButtonDefaults.textShape, width = 2.dp),
                     content = { Text(text = stringResource(R.string.cancel)) },
                 )
             },
             confirmButton = {
+                val okInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     enabled = envVarName.isNotEmpty(),
+                    interactionSource = okInteraction,
+                    modifier = Modifier.focusRing(okInteraction, ButtonDefaults.textShape, width = 2.dp),
                     onClick = {
                         val envVars = EnvVars(config.envVars)
                         envVars.put(envVarName, envVarValue)

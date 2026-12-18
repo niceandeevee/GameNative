@@ -9,6 +9,7 @@
     <string name="steam_2fa_use_guard_totp">Or use 2-factor auth code</string>
     <string name="steam_install_space_prompt">The app being installed has the following space requirements. Would you like to proceed?\n\n\tDownload Size: %1$s\n\tSize on Disk: %2$s\n\tAvailable Space: %3$s</string>
     <string name="steam_install_space">Download Size: %1$s\nSize on Disk: %2$s\nAvailable Space: %3$s</string>
+    <string name="steam_dlc_included_with_game">Included with the game</string>
     <string name="steam_install_not_enough_space">The app being installed needs %1$s of space but there is only %2$s left on this device</string>
     <string name="steam_cancel_download_message">Are you sure you want to cancel the download of the app?</string>
     <string name="steam_delete_download_message">Delete all downloaded data for this game?</string>
@@ -746,11 +747,6 @@
     <string name="neuralscale_npu_unavailable">This device cannot reach a Hexagon compute node, so the NPU options are hidden.</string>
     <string name="neuralscale_full_gpu_withdrawn">FSR 4.1 Full is withdrawn on this device, so FSR 4.1 Lite is used instead.</string>
     <string name="neuralscale_no_game_api">No DLSS, XeSS or FSR call found, so the native upscaler is not usable on this game.</string>
-    <string name="neuralscale_no_resolution">FSR 4 renders at a fixed %1$s, so it is not listed at this screen size.</string>
-    <string name="neuralscale_sync">NPU Sync</string>
-    <string name="neuralscale_sync_async">Async</string>
-    <string name="neuralscale_sync_sync">Sync</string>
-    <string name="neuralscale_sync_description">Waits for each AI inference instead of running one frame ahead.</string>
     <string name="neuralscale_sharpness">Sharpen</string>
     <string name="neuralscale_spoof">Reported GPU</string>
     <string name="neuralscale_spoof_off">Device (no spoof)</string>
@@ -1449,6 +1445,24 @@
     <string name="option_reset_drm">Reset DRM</string>
     <string name="option_import_saves">Import saves</string>
     <string name="option_export_saves">Export saves</string>
+    <string name="option_restore_save_backup">Restore save backup</string>
+    <string name="settings_group_cloud_saves">Cloud saves</string>
+    <string name="settings_save_backups_to_keep">Save backups to keep</string>
+    <string name="settings_save_backups_off">Off</string>
+    <string name="save_backup_restore_dialog_title">Restore a save backup</string>
+    <plurals name="save_backup_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="save_backup_before_sync">Local saves before cloud sync</string>
+    <string name="save_backup_size_and_count">%1$s · %2$s</string>
+    <string name="save_backup_before_restore">Before last restore</string>
+    <string name="save_backup_restore_confirm_title">Restore this backup?</string>
+    <string name="save_backup_restore_confirm_message">Your current saves will be replaced with the backup from %1$s. The current saves are backed up first, so you can undo this.</string>
+    <string name="save_backup_restore_button">Restore</string>
+    <string name="save_backup_game_running">Close the game before restoring a save backup</string>
+    <string name="save_backup_restored">Save backup restored</string>
+    <string name="save_backup_restore_failed">Could not restore the save backup</string>
     <string name="option_verify_files">Verify files</string>
     <string name="option_update">Update</string>
     <string name="option_move_to_external_storage">Move to external storage</string>
@@ -2215,4 +2229,14 @@
     <string name="gyro_degrees_per_second_value">%1$.1f°/s</string>
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
+    <string name="save_upload_waiting">Waiting for a connection to upload your save</string>
+    <string name="save_upload_uploading">Uploading your save</string>
+    <string name="save_upload_cancel">Cancel upload</string>
+    <string name="base_game_title">Base Game Needed</string>
+    <string name="base_game_not_installed_message">%1$s needs %2$s installed to run.</string>
+    <string name="base_game_not_owned_message">%1$s needs %2$s, which is not in your Steam library.</string>
+    <string name="base_game_install">Install %1$s</string>
+    <string name="base_game_launch_anyway">Launch anyway</string>
+    <string name="base_game_unknown_name">the base game (Steam app %1$d)</string>
+    <string name="base_game_uninstall_dependents">%1$s is needed by: %2$s. They will not start until you reinstall it.</string>
 </resources>

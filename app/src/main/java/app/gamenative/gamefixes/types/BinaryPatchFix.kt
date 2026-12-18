@@ -48,9 +48,9 @@ class BinaryPatchFix(
         installPathWindows: String,
         container: Container,
     ): Boolean {
-        val target = File(installPath, targetRelativePath)
         return try {
-            if (!target.isFile) return skipped(gameId, "'$targetRelativePath' is not in the game folder")
+            val target = resolveIgnoringCase(File(installPath), targetRelativePath)
+                ?: return skipped(gameId, "'$targetRelativePath' is not in the game folder $installPath")
             val length = target.length()
             if (expectedFileLength != null && length != expectedFileLength) {
                 return skipped(gameId, "'$targetRelativePath' is $length bytes, not the $expectedFileLength this patch is for")
@@ -83,6 +83,20 @@ class BinaryPatchFix(
         Timber.tag("GameFixes")
             .i("Patched '$targetRelativePath' at ${pending.joinToString { hex(it.offset) }} for game $gameId")
         return true
+    }
+
+    /** Finds [relativePath] under [root] matching each folder and file name without regard to case, as Windows does. */
+    private fun resolveIgnoringCase(root: File, relativePath: String): File? {
+        var current = root
+        for (segment in relativePath.split('/', '\\').filter { it.isNotEmpty() }) {
+            val exact = File(current, segment)
+            current = if (exact.exists()) {
+                exact
+            } else {
+                current.listFiles()?.firstOrNull { it.name.equals(segment, ignoreCase = true) } ?: return null
+            }
+        }
+        return current.takeIf { it.isFile }
     }
 
     private fun skipped(gameId: String, reason: String, error: Throwable? = null): Boolean {

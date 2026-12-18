@@ -324,13 +324,6 @@ object PrefManager {
             setPref(NEURALSCALE_BACKEND, value)
         }
 
-    private val NEURALSCALE_SYNC = stringPreferencesKey("neuralscaleSync")
-    var neuralscaleSync: String
-        get() = getPref(NEURALSCALE_SYNC, NeuralscaleSettings.SYNC_DEFAULT)
-        set(value) {
-            setPref(NEURALSCALE_SYNC, value)
-        }
-
     private val NEURALSCALE_SHARPNESS = intPreferencesKey("neuralscaleSharpness")
     var neuralscaleSharpness: Int
         get() = getPref(NEURALSCALE_SHARPNESS, NeuralscaleSettings.SHARPNESS_DEFAULT)
@@ -1003,6 +996,10 @@ object PrefManager {
             setPref(REFRESH_TOKEN_ENC, bytes)
         }
 
+    // Signed-in checks run during composition, and reading the token itself is a Keystore call.
+    val hasRefreshToken: Boolean
+        get() = getPref(REFRESH_TOKEN_ENC, ByteArray(0)).isNotEmpty()
+
     // Special: Because null value.
     private val CLIENT_ID = longPreferencesKey("client_id")
     var clientId: Long?
@@ -1339,6 +1336,13 @@ object PrefManager {
         get() = getPref(DOWNLOAD_SPEED, 24)
         set(value) {
             setPref(DOWNLOAD_SPEED, value)
+        }
+
+    private val SAVE_BACKUPS_TO_KEEP = intPreferencesKey("save_backups_to_keep")
+    var saveBackupsToKeep: Int
+        get() = getPref(SAVE_BACKUPS_TO_KEEP, 3)
+        set(value) {
+            setPref(SAVE_BACKUPS_TO_KEEP, value)
         }
 
     private val USE_EXTERNAL_STORAGE = booleanPreferencesKey("use_external_storage")

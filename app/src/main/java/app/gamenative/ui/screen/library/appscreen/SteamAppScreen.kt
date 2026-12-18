@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
+import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -30,7 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.gamenative.ui.component.RingTextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +51,8 @@ import app.gamenative.enums.PathType
 import app.gamenative.enums.SyncResult
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
+import app.gamenative.launch.BaseAppResolver
+import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
 import app.gamenative.service.SteamService.Companion.getAppDirPath
@@ -63,6 +65,7 @@ import app.gamenative.ui.data.AppMenuOption
 import app.gamenative.ui.data.GameDisplayInfo
 import app.gamenative.ui.enums.AppOptionMenuType
 import app.gamenative.ui.enums.DialogType
+import app.gamenative.utils.CloudSaveBackupManager
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.SteamUtils
@@ -683,6 +686,14 @@ class SteamAppScreen : BaseAppScreen() {
         return libraryItem.gameSource == app.gamenative.data.GameSource.STEAM
     }
 
+    override suspend fun resolveSaveBackupTarget(context: Context, libraryItem: LibraryItem): SaveBackupTarget? {
+        if (libraryItem.gameSource != GameSource.STEAM) return null
+        return SaveBackupTarget(CloudSaveBackupManager.PROVIDER_STEAM, libraryItem.gameId.toString())
+    }
+
+    override fun isGameRunningForSaveRestore(libraryItem: LibraryItem): Boolean =
+        super.isGameRunningForSaveRestore(libraryItem) || ActiveGameRegistry.get()?.appId == libraryItem.gameId
+
     override suspend fun exportSaves(
         context: Context,
         libraryItem: LibraryItem,
@@ -1243,26 +1254,44 @@ class SteamAppScreen : BaseAppScreen() {
                 dismissBtnText = installDialogState.dismissBtnText,
                 title = installDialogState.title,
                 message = installDialogState.message,
+                defaultFocus = installDialogState.type.defaultFocus,
             )
         }
 
         // Uninstall confirmation dialog
         if (showUninstallDialog) {
-            AlertDialog(
+            // installed add-ons that run on this game stop working without it
+            val dependentNames by produceState(emptyList<String>(), gameId) {
+                value = withContext(Dispatchers.IO) {
+                    val appDao = SteamService.instance?.appDao ?: return@withContext emptyList<String>()
+                    val base = appDao.findApp(gameId) ?: return@withContext emptyList<String>()
+                    appDao.findAppsRequiringApp(gameId)
+                        .filter { BaseAppResolver.runsOn(it, base) && SteamService.isAppInstalled(it.id) }
+                        .map { it.name.ifBlank { it.id.toString() } }
+                }
+            }
+            FocusAlertDialog(
                 onDismissRequest = {
                     hideUninstallDialog(libraryItem.appId)
                 },
                 title = { Text(stringResource(R.string.steam_uninstall_game_title)) },
                 text = {
+                    val gameName = appInfo?.name ?: libraryItem.name
+                    val confirmation = stringResource(R.string.steam_uninstall_confirmation_message, gameName)
                     Text(
-                        text = stringResource(
-                            R.string.steam_uninstall_confirmation_message,
-                            appInfo?.name ?: libraryItem.name,
-                        ),
+                        text = if (dependentNames.isEmpty()) {
+                            confirmation
+                        } else {
+                            confirmation + "\n\n" + stringResource(
+                                R.string.base_game_uninstall_dependents,
+                                gameName,
+                                dependentNames.joinToString(", "),
+                            )
+                        },
                     )
                 },
                 confirmButton = {
-                    TextButton(
+                    RingTextButton(
                         onClick = {
                             hideUninstallDialog(libraryItem.appId)
                             showDeletingDialog = true
@@ -1312,7 +1341,7 @@ class SteamAppScreen : BaseAppScreen() {
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = {
+                    RingTextButton(onClick = {
                         hideUninstallDialog(libraryItem.appId)
                     }) {
                         Text(stringResource(R.string.cancel))
@@ -1550,7 +1579,7 @@ private fun SteamChangeBranchDialog(
     var privateBranchPasswordChecking by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    AlertDialog(
+    FocusAlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(R.string.change_branch)) },
         text = {
@@ -1640,7 +1669,7 @@ private fun SteamChangeBranchDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            RingTextButton(
                 enabled = selectedBranch != currentBranch,
                 onClick = { onConfirm(selectedBranch) },
             ) {
@@ -1648,7 +1677,7 @@ private fun SteamChangeBranchDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismissRequest) {
+            RingTextButton(onClick = onDismissRequest) {
                 Text(stringResource(R.string.cancel))
             }
         },

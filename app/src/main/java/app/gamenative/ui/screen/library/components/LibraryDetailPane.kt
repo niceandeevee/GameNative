@@ -3,6 +3,7 @@ package app.gamenative.ui.screen.library.components
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,13 +43,16 @@ internal fun LibraryDetailPane(
                 onRefresh = {},
             )
         } else {
-            AppScreen(
-                libraryItem = libraryItem,
-                onClickPlay = onClickPlay,
-                onTestGraphics = onTestGraphics,
-                onPlayWithDiagnostics = onPlayWithDiagnostics,
-                onBack = onBack,
-            )
+            // a page opened over another one (a base game from its add-on) must not keep the other's state
+            key(libraryItem.appId) {
+                AppScreen(
+                    libraryItem = libraryItem,
+                    onClickPlay = onClickPlay,
+                    onTestGraphics = onTestGraphics,
+                    onPlayWithDiagnostics = onPlayWithDiagnostics,
+                    onBack = onBack,
+                )
+            }
         }
     }
 }

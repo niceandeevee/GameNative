@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +61,9 @@ import androidx.compose.ui.unit.sp
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.enums.AppTheme
+import app.gamenative.ui.component.FocusOnOpen
+import app.gamenative.ui.component.focusOnNavigationKey
+import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.theme.PluviaTheme
 import com.materialkolor.PaletteStyle
 
@@ -88,10 +93,14 @@ private fun SettingsScreenContent(
     onBack: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    val rowsFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    FocusOnOpen(rowsFocus, fallback = backFocus)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .focusOnNavigationKey(rowsFocus, fallback = backFocus)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -110,6 +119,7 @@ private fun SettingsScreenContent(
         ) {
             SettingsHeader(
                 onBack = onBack,
+                backFocus = backFocus,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
 
@@ -117,6 +127,7 @@ private fun SettingsScreenContent(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusRequester(rowsFocus)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -182,6 +193,7 @@ private fun SettingsScreenContent(
 @Composable
 private fun SettingsHeader(
     onBack: () -> Unit,
+    backFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -189,7 +201,7 @@ private fun SettingsHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        BackButton(onClick = onBack)
+        BackButton(onClick = onBack, modifier = Modifier.focusRequester(backFocus))
 
         // Title
         Column {
@@ -257,20 +269,10 @@ private fun BackButton(
             .scale(scale)
             .size(44.dp)
             .clip(CircleShape)
-            .background(
-                if (isFocused) {
-                    PluviaTheme.colors.accentCyan.copy(alpha = 0.2f)
-                } else {
-                    PluviaTheme.colors.surfaceElevated
-                },
-            )
+            .background(PluviaTheme.colors.surfaceElevated)
             .then(
                 if (isFocused) {
-                    Modifier.border(
-                        2.dp,
-                        PluviaTheme.colors.accentCyan.copy(alpha = 0.6f),
-                        CircleShape,
-                    )
+                    Modifier
                 } else {
                     Modifier.border(
                         1.dp,
@@ -279,6 +281,7 @@ private fun BackButton(
                     )
                 },
             )
+            .focusRing(interactionSource, CircleShape, width = 2.dp)
             .selectable(
                 selected = isFocused,
                 interactionSource = interactionSource,
@@ -290,7 +293,7 @@ private fun BackButton(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
             contentDescription = stringResource(R.string.back),
-            tint = if (isFocused) PluviaTheme.colors.accentCyan else Color.White.copy(alpha = 0.8f),
+            tint = Color.White.copy(alpha = 0.8f),
             modifier = Modifier.size(24.dp),
         )
     }

@@ -42,7 +42,7 @@ import app.gamenative.enums.AppTheme
 import app.gamenative.ui.component.dialog.SingleChoiceDialog
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsGroup
-import com.alorma.compose.settings.ui.SettingsSwitch
+import app.gamenative.ui.component.settings.SettingsSwitch
 import com.materialkolor.PaletteStyle
 import kotlinx.serialization.json.Json
 import androidx.compose.runtime.remember
@@ -60,7 +60,7 @@ import app.gamenative.ui.enums.LibraryTab
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.ImageView
 import app.gamenative.utils.IconSwitcher
-import com.alorma.compose.settings.ui.SettingsMenuLink
+import app.gamenative.ui.component.settings.SettingsMenuLink
 import androidx.compose.material3.Slider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -441,6 +441,29 @@ fun SettingsGroupInterface(
                 Text(text = steamRegionsList.getOrNull(selectedRegionIndex)?.second ?: stringResource(R.string.settings_region_default))
             },
             onClick = { openRegionDialog = true },
+        )
+    }
+
+    SettingsGroup(
+        modifier = Modifier.background(Color.Transparent),
+        title = { Text(text = stringResource(R.string.settings_group_cloud_saves)) },
+    ) {
+        val saveBackupValues = remember { listOf(0, 1, 3, 5, 10) }
+        val saveBackupLabels = saveBackupValues.map {
+            if (it == 0) stringResource(R.string.settings_save_backups_off) else it.toString()
+        }
+        var saveBackupIndex by rememberSaveable {
+            mutableStateOf(saveBackupValues.indexOf(PrefManager.saveBackupsToKeep).takeIf { it >= 0 } ?: 2)
+        }
+        SettingsListDropdown(
+            title = { Text(text = stringResource(R.string.settings_save_backups_to_keep)) },
+            items = saveBackupLabels,
+            value = saveBackupIndex,
+            onItemSelected = { idx ->
+                saveBackupIndex = idx
+                PrefManager.saveBackupsToKeep = saveBackupValues[idx]
+            },
+            colors = settingsTileColorsAlt(),
         )
     }
 

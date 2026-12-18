@@ -31,6 +31,7 @@ object PreInstallSteps {
         KnownInstallScriptStep,
         DotNetFramework40Step,
         DotNetFrameworkStep,
+        XnaRedistStep,
     )
 
     private var stepsProvider: () -> List<PreInstallStep> = { steps }
