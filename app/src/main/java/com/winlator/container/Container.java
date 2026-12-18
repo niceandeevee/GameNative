@@ -1284,23 +1284,33 @@ public class Container {
      * the upper half of the cores, as before.
      */
     public static String getFallbackCPUListWoW64() {
+        String fastCores = getCPUListOutsideSlowestCluster();
+        if (fastCores != null) return fastCores;
+        int numProcessors = Runtime.getRuntime().availableProcessors();
+        StringBuilder cpuList = new StringBuilder();
+        for (int i = numProcessors / 2; i < numProcessors; i++) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
+        return cpuList.toString();
+    }
+
+    /**
+     * The cores outside the slowest cluster, by each core's cpuinfo_max_freq (cores 2-7 on a Snapdragon 8 Gen 3),
+     * or null without frequency data or with a single cluster.
+     */
+    @androidx.annotation.Nullable
+    public static String getCPUListOutsideSlowestCluster() {
         int numProcessors = Runtime.getRuntime().availableProcessors();
         long[] maxFreq = new long[numProcessors];
         long lowest = Long.MAX_VALUE, highest = 0;
         for (int i = 0; i < numProcessors; i++) {
             maxFreq[i] = readCpuMaxFreq(i);
-            if (maxFreq[i] <= 0) { lowest = -1; break; }
+            if (maxFreq[i] <= 0) return null;
             lowest = Math.min(lowest, maxFreq[i]);
             highest = Math.max(highest, maxFreq[i]);
         }
+        if (highest <= lowest) return null;
         StringBuilder cpuList = new StringBuilder();
-        if (lowest > 0 && highest > lowest) {
-            for (int i = 0; i < numProcessors; i++) {
-                if (maxFreq[i] > lowest) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
-            }
-        }
-        if (cpuList.length() == 0) {
-            for (int i = numProcessors / 2; i < numProcessors; i++) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
+        for (int i = 0; i < numProcessors; i++) {
+            if (maxFreq[i] > lowest) cpuList.append(cpuList.length() > 0 ? "," : "").append(i);
         }
         return cpuList.toString();
     }

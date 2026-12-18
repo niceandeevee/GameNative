@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
+import com.winlator.container.Container
+import com.winlator.core.ProcessHelper
 import com.winlator.winhandler.OnGetProcessInfoListener
 import com.winlator.winhandler.ProcessInfo
 import com.winlator.winhandler.WinHandler
@@ -20,8 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - Gamescope sessions: game windows map on Xwayland, which this app never sees, so the list was
  *   never applied. [arm] waits for the session's first frame, then sends the list to every game
  *   process a few times over the first two minutes (a launcher often starts the game later).
- *   Only lists the user set are sent here: the default 32-bit list (the upper half of the cores)
- *   never applied under gamescope before and is not imposed now.
+ *   Lists the user set are sent as they are. With neither list set, 32-bit processes get the
+ *   cores outside the slowest cluster ([gamescopeMaskWoW64]): power control can't pin cores on
+ *   every phone (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the
+ *   efficiency cores. A game power control pins itself is still left to it.
  * - X11 with a Wine build that sets no _NET_WM_WOW64 (Proton 10 and later): the window cannot
  *   say whether its process is 32-bit, so [applyToWindowProcess] asks the winhandler.
  *
@@ -65,6 +69,22 @@ object ContainerAffinity {
             PluviaApp.events.once<AndroidEvent.GamescopeGameContent, Unit>(listener)
             Timber.tag(TAG).i("CPU list armed for the first frame (mask 0x%x, wow64 0x%x)", mask, maskWoW64)
         }
+    }
+
+    /**
+     * The 32-bit mask a gamescope session sends: the user's 32-bit list, or with no list set at all,
+     * the cores outside the slowest cluster (0 when there is no such split, which sends nothing).
+     */
+    fun gamescopeMaskWoW64(
+        explicitMask: Int,
+        explicitMaskWoW64: Int,
+        fastCores: () -> String? = { Container.getCPUListOutsideSlowestCluster() },
+    ): Int {
+        if (explicitMaskWoW64 != 0) return explicitMaskWoW64
+        // A main list the user set covers 32-bit processes too, as before.
+        if (explicitMask != 0) return 0
+        val list = fastCores() ?: return 0
+        return ProcessHelper.getAffinityMask(list).toShort().toInt() and 0xFFFF
     }
 
     /** Ends the session's pending work. Any thread. */

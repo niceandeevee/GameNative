@@ -2494,7 +2494,11 @@ fun XServerScreen(
                             val explicitMaskWoW64 = explicitAffinityMask(container.getCPUListWoW64(false), Container.getFallbackCPUListWoW64())
                             ui.win32AppWorkarounds?.setExplicitTaskAffinityMaskWoW64(explicitMaskWoW64)
                             if (isGamescopeSession) {
-                                ContainerAffinity.arm(getxServer().winHandler, explicitMask, explicitMaskWoW64)
+                                ContainerAffinity.arm(
+                                    getxServer().winHandler,
+                                    explicitMask,
+                                    ContainerAffinity.gamescopeMaskWoW64(explicitMask, explicitMaskWoW64),
+                                )
                             } else {
                                 ContainerAffinity.disarm()
                             }
