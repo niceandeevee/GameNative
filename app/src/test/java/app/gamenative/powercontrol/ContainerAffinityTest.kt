@@ -13,6 +13,23 @@ class ContainerAffinityTest {
         ProcessInfo(pid, name, 0, mask, wow64)
 
     @Test
+    fun gamescopeWoW64_defaultsToCoresOutsideSlowestCluster() {
+        assertEquals(0xFC, ContainerAffinity.gamescopeMaskWoW64(0, 0) { "2,3,4,5,6,7" })
+    }
+
+    @Test
+    fun gamescopeWoW64_userListsWin() {
+        assertEquals(0xF0, ContainerAffinity.gamescopeMaskWoW64(0, 0xF0) { "2,3,4,5,6,7" })
+        // A main list the user set keeps covering 32-bit processes.
+        assertEquals(0, ContainerAffinity.gamescopeMaskWoW64(0x3F, 0) { "2,3,4,5,6,7" })
+    }
+
+    @Test
+    fun gamescopeWoW64_nothingWithoutAClusterSplit() {
+        assertEquals(0, ContainerAffinity.gamescopeMaskWoW64(0, 0) { null })
+    }
+
+    @Test
     fun gamescope_wow64ProcessGetsWoW64List() {
         assertEquals(0xF0, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0xF0, null, false))
     }
