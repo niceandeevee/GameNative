@@ -38,7 +38,10 @@ class SwrcProjectorFixTest {
     private fun apply(onDisk: String, bytes: ByteArray): ByteArray {
         val gameDir = temporary.newFolder()
         val engine = File(gameDir, onDisk).apply { parentFile!!.mkdirs(); writeBytes(bytes) }
-        assertTrue(STEAM_Fix_6000.apply(context, "6000", gameDir.absolutePath, "A:\\", mockk<Container>(relaxed = true)))
+        val ini = File(engine.parentFile, "System.ini").apply { writeText("[D3DDrv.D3DRenderDevice]\nReduceMouseLag=True\nUseTripleBuffering=True\n[Engine.GameEngine]\nCacheSizeMegs=32\n") }
+        STEAM_Fix_6000.apply(context, "6000", gameDir.absolutePath, "A:\\", mockk<Container>(relaxed = true))
+        assertTrue(ini.readText().contains("ReduceMouseLag=False"))
+        assertTrue(ini.readText().contains("CacheSizeMegs=128"))
         return engine.readBytes()
     }
 

@@ -1,6 +1,7 @@
 package app.gamenative.gamefixes
 
 import app.gamenative.data.GameSource
+import com.winlator.fexcore.FEXCorePreset
 
 /**
  * STAR WARS Republic Commando (Steam)
@@ -23,6 +24,14 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
     gameId = "6000",
     fixes = listOf(
+        // Performance. ReduceMouseLag makes D3DDrv wait for the GPU to finish every frame (a locked back buffer),
+        // which under DXVK is a full queue flush and stops the CPU and GPU from overlapping.
+        // CacheSizeMegs 32 -> 128: the engine's resource cache was sized for 2005 PCs; a small one makes it
+        // reload resources from disk during a level (stutter).
+        IniFileFix("GameData/System/System.ini", mapOf("ReduceMouseLag" to "False", "CacheSizeMegs" to "128")),
+        // The 2005 engine does its math on the x87 FPU; FEX's reduced (64-bit) x87 precision is far faster than
+        // full 80-bit emulation, and nothing in the game depends on the extra bits.
+        ContainerSettingDefaultFix.x87Precision(FEXCorePreset.X87_REDUCED),
         BinaryPatchFix(
             targetRelativePath = "GameData/System/Engine.dll",
             expectedFileLength = 4_829_184L,

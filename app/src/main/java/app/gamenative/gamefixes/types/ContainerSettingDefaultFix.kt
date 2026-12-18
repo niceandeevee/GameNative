@@ -50,6 +50,11 @@ class ContainerSettingDefaultFix(
             "displayServer", value, { it.displayServer }, { c, v -> c.displayServer = v },
         )
 
+        /** FEX x87 precision for this container: "reduced", "full", or the preset's (FEXCorePreset.X87_*). */
+        fun x87Precision(value: String) = ContainerSettingDefaultFix(
+            "fexcoreX87Precision", value, { it.fexCoreX87Precision }, { c, v -> c.fexCoreX87Precision = v },
+        )
+
         fun audioDriver(value: String) = ContainerSettingDefaultFix(
             "audioDriver", value, { it.audioDriver }, { c, v -> c.audioDriver = v },
         )
