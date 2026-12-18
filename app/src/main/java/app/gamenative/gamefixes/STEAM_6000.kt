@@ -15,7 +15,8 @@ import app.gamenative.data.GameSource
  * the list through their own remove-expired path (popping the two x87 constants they loaded first),
  * and the level cleanup loop skips it. The checks live in the zero padding at the end of .text, whose
  * VirtualSize is raised to the page end so the padding is part of the section. No patched byte is
- * covered by a relocation, and the DLL loads at its preferred base.
+ * covered by a relocation, and the DLL loads at its preferred base. The PE time stamp changes too, so
+ * FEX does not reuse code it translated from the unpatched file.
  */
 val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
     gameSource = GameSource.STEAM,
@@ -25,6 +26,10 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
             targetRelativePath = "GameData/System/Engine.dll",
             expectedFileLength = 4_829_184L,
             patches = listOf(
+                // PE TimeDateStamp 0x41F707BD -> 0x41F707BE. FEX keys its translated-code caches by file name,
+                // SizeOfImage and TimeDateStamp, so without a new stamp it kept running its cached translation
+                // of the unpatched code (the crash stayed at 0x104DBD6F, inside the patched jump).
+                BinaryPatch(offset = 0x118L, original = hex("bd07f741"), replacement = hex("be07f741")),
                 // AProjector::Update: skip AddItem when RenderInfo is null
                 BinaryPatch(offset = 0x1a14a3L, original = hex("85c98dbe8c0300007408"), replacement = hex("85c98dbe8c030000741a")),
                 // .text VirtualSize 0x34ea8b -> 0x34f000 so the guard code below lies inside the section
