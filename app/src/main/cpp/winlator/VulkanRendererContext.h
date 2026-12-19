@@ -223,6 +223,8 @@ private:
         bool                 isAHB          = false;
         bool                 needsTransition = false;
         AHardwareBuffer*     ahb            = nullptr;
+        // deleteQueue only: the last submit serial that may still reference this texture.
+        uint64_t             retireAfter    = 0;
     };
 
     struct RenderEntry { int64_t id; int x, y; };
@@ -365,6 +367,10 @@ private:
     std::vector<VkFence>     inFlightFences;
     std::vector<VkFence>     imgInFlight;
     uint32_t                 currentFrame = 0;
+    // Serial of the last successful frame submit, and the serial each in-flight slot's fence was submitted
+    // with: deleteQueue entries are freed only once every frame up to their retireAfter has completed.
+    std::atomic<uint64_t>    submitSerial{0};
+    uint64_t                 slotSerial[MAX_FRAMES_IN_FLIGHT]{};
 
     VkCompositeTarget composite[VK_MAX_COMPOSITE_TARGETS]{};
     uint32_t          compositeCount = 0;

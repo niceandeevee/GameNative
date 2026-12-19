@@ -88,6 +88,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
+import app.gamenative.display.SessionWindowHints
+import app.gamenative.display.physicalRefreshRate
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
 import app.gamenative.neuralscale.NeuralScaleNpu
@@ -322,8 +324,7 @@ internal fun detectRefreshRateHz(context: Context, attachedView: View?): Int {
     val display = attachedView?.display
         ?: context.display
         ?: ContextCompat.getSystemService(context, DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
-    return display?.refreshRate
-        ?.takeIf { it.isFinite() && it > 0f }
+    return display?.physicalRefreshRate()
         ?.roundToInt()
         ?.coerceAtLeast(5)
         ?: DEFAULT_FPS_LIMITER_MAX_HZ
@@ -619,6 +620,7 @@ fun XServerScreen(
     onGameLaunchError: ((String) -> Unit)? = null,
 ) {
     Timber.i("Starting up XServerScreen")
+    remember { PluviaApp.awaitSystemLibraries() }
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -669,12 +671,14 @@ fun XServerScreen(
             false,
             observer,
         )
+        SessionWindowHints.apply(activity)
 
         onDispose {
             contentResolver.unregisterContentObserver(observer)
             BrightnessManager.clearDisplayBrightnessOverride(activity)
             // The rest of the app runs at the system's refresh choice again.
             GamescopePanelMode.clear(activity)
+            SessionWindowHints.restore(activity)
         }
     }
 
@@ -959,13 +963,22 @@ fun XServerScreen(
                     pendingPanelRefresh = null
                     if (panelRefreshListener != null) {
                         refreshFpsLimit(ui.xServerView as? View, isX11Display = isX11Display)
+                        SessionWindowHints.updateExternalDisplay(activity)
                     }
                 }
                 pendingPanelRefresh = refresh
                 panelRefreshHandler.postDelayed(refresh, PANEL_REFRESH_SETTLE_MS)
             }
         }
-        displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        // Android 16+ can report refresh-rate changes as their own event; ask for them along with mode changes.
+        val registered = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && runCatching {
+            displayManager.registerDisplayListener(
+                ContextCompat.getMainExecutor(context),
+                DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or DisplayManager.EVENT_TYPE_DISPLAY_REFRESH_RATE,
+                listener,
+            )
+        }.onFailure { Timber.w(it, "Display listener with refresh-rate events unavailable") }.isSuccess
+        if (!registered) displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         panelRefreshListener = displayManager to listener
     }
 
@@ -1378,9 +1391,9 @@ fun XServerScreen(
                         (anchor.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
 
                     if (isExternalDisplaySession) {
-                        ui.imeInputReceiver?.showKeyboard() ?: forceShowIme(imm)
+                        ui.imeInputReceiver?.showKeyboard() ?: forceShowIme(imm, anchor)
                     } else {
-                        forceShowIme(imm)
+                        forceShowIme(imm, anchor)
                     }
                 }
                 if (Build.VERSION.SDK_INT > 29) {
@@ -2235,15 +2248,14 @@ fun XServerScreen(
                 applyMouseCursorVisibility()
                 renderer.setOnFrameRenderedListener {
                     if (shouldTrackDisplayedFrames.get()) {
-                        val frameTime = SystemClock.elapsedRealtime()
-                        (context as? Activity)?.runOnUiThread {
-                            ui.frameRating?.update(frameTime)
-                        }
+                        // FrameRating.update is thread-safe and posts its own text refresh; no main-thread hop per frame.
+                        ui.frameRating?.update(SystemClock.elapsedRealtime())
                     }
                 }
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.setMoveCursorToTouchpoint(PrefManager.getBoolean("move_cursor_to_touchpoint", false))
+                SessionWindowHints.requestUnbufferedInput(PluviaApp.touchpadView)
 
                 // Wire keyboard toggle callback for gesture "Show Keyboard" action.
                 // Mirrors the QuickMenuAction.KEYBOARD external-display routing
@@ -2258,9 +2270,9 @@ fun XServerScreen(
                             (anchor.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY
                         if (isExternalDisplaySession) {
                             ui.imeInputReceiver?.showKeyboard()
-                                ?: forceShowIme(imm)
+                                ?: forceShowIme(imm, anchor)
                         } else {
-                            forceShowIme(imm)
+                            forceShowIme(imm, anchor)
                         }
                     }
                 }
@@ -2394,10 +2406,7 @@ fun XServerScreen(
                                 refreshFrameRatingTracking("content-update")
                             }
                             if (window.id == frameRatingWindowId) {
-                                val frameTime = SystemClock.elapsedRealtime()
-                                (context as? Activity)?.runOnUiThread {
-                                    ui.frameRating?.update(frameTime)
-                                }
+                                ui.frameRating?.update(SystemClock.elapsedRealtime())
                             }
                         }
 
@@ -2490,7 +2499,7 @@ fun XServerScreen(
                             ui.win32AppWorkarounds?.setTaskAffinityMasks(taskAffinityMask, taskAffinityMaskWoW64)
                             // A list counts as set only when it differs from the default, so a container
                             // saved with the defaults keeps today's behaviour.
-                            val explicitMask = explicitAffinityMask(container.getCPUList(false), Container.getFallbackCPUList())
+                            val explicitMask = explicitAffinityMask(container.getCPUList(false), Container.getFallbackCPUList(), Container.getAllCPUList())
                             val explicitMaskWoW64 = explicitAffinityMask(container.getCPUListWoW64(false), Container.getFallbackCPUListWoW64())
                             ui.win32AppWorkarounds?.setExplicitTaskAffinityMaskWoW64(explicitMaskWoW64)
                             if (isGamescopeSession) {
@@ -2777,6 +2786,7 @@ fun XServerScreen(
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
                 setGyroSettings(GyroSettings.fromContainer(container))
+                SessionWindowHints.requestUnbufferedInput(this)
                 setGyroOverlaySuppressed(gyroOverlaySuppressed)
 
                 // Load profile for this container
@@ -3373,11 +3383,25 @@ fun XServerScreen(
  * limit — its FocusRequester/effect locals tripped a runtime VerifyError when inlined there. */
 
 // The game surface is not a text editor, so showSoftInput() would not open the IME; only the
-// legacy forced toggle does.
+// legacy forced toggle does. The toggle stays the first try (it also hides an open keyboard); if it
+// was meant to open the keyboard and nothing appeared, ask through the window insets API instead.
 @Suppress("DEPRECATION")
-private fun forceShowIme(imm: InputMethodManager) {
+private fun forceShowIme(imm: InputMethodManager, anchor: View) {
+    val wasVisible = ViewCompat.getRootWindowInsets(anchor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
     imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+    if (wasVisible || Build.VERSION.SDK_INT < 30) return
+    anchor.postDelayed({
+        if (anchor.windowToken == null) return@postDelayed
+        val visible = ViewCompat.getRootWindowInsets(anchor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (!visible) {
+            val target = anchor.rootView?.findFocus() ?: anchor
+            runCatching { target.windowInsetsController?.show(WindowInsets.Type.ime()) }
+                .onFailure { Timber.w(it, "IME show via insets failed") }
+        }
+    }, IME_SHOW_FALLBACK_DELAY_MS)
 }
+
+private const val IME_SHOW_FALLBACK_DELAY_MS = 300L
 
 @Composable
 private fun ManualResumeOverlay(onResume: () -> Unit) {
@@ -3970,10 +3994,10 @@ fun getAvailableControlProfiles(context: Context): List<String> {
 }
 
 /** The mask of a CPU list the user set, or 0 when it is unset or the same as the default. */
-internal fun explicitAffinityMask(cpuList: String?, fallback: String): Int {
+internal fun explicitAffinityMask(cpuList: String?, vararg defaults: String): Int {
     if (cpuList.isNullOrEmpty()) return 0
     val mask = ProcessHelper.getAffinityMask(cpuList).toShort().toInt() and 0xFFFF
-    return if (mask == (ProcessHelper.getAffinityMask(fallback).toShort().toInt() and 0xFFFF)) 0 else mask
+    return if (defaults.any { mask == (ProcessHelper.getAffinityMask(it).toShort().toInt() and 0xFFFF) }) 0 else mask
 }
 
 /**
@@ -5540,105 +5564,136 @@ private suspend fun setupWineSystemFiles(
         container.putExtra("wincomponents", WinComponentInstall.appliedValue(wincomponents, previousWinComponents, failedWinComponents))
         containerDataChanged = true
     }
-    // Native XAudio only helps if Microsoft's DLLs really are in the prefix: verify them each launch,
-    // repair from DirectX cabinets on disk, and re-assert the DLL overrides and COM registration.
-    NativeXAudioRepair.beginLog(context, container.id)
-    runCatching {
-        val prefix = File(imageFs.rootDir, ImageFs.WINEPREFIX)
-        NativeXAudioRepair.log(context, "prefix ${prefix.absolutePath} -> ${prefix.canonicalPath}")
-        NativeXAudioRepair.log(context, "wincomponents $wincomponents")
-        NativeXAudioRepair.log(context, "WINEDLLOVERRIDES=${envVars.get("WINEDLLOVERRIDES")} container env: ${container.envVars}")
-        if (KeyValueSet(wincomponents).firstOrNull { it[0] == "xaudio" }?.get(1) == "1") {
-            val gameDir = PreInstallSteps.getGameDir(container)
-            val roots = listOfNotNull(gameDir, gameDir?.parentFile?.let { File(it, "Steamworks Shared") })
-            val windows = File(prefix, "drive_c/windows")
-            if (!NativeXAudioRepair.ensure(context, windows, roots)) {
-                // No usable cabinet: lay the hosted component archive down again (cached after the first download)
-                val archive = WinComponentDownloader.ensureWinComponentAvailable(context, "xaudio") { }
-                NativeXAudioRepair.log(context, "re-extracting xaudio component archive: ${archive?.absolutePath ?: "unavailable"}")
-                if (archive != null) {
-                    TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, archive, windows, null)
-                    NativeXAudioRepair.ensure(context, windows, emptyList())
+    // The system.reg edits below share one editor per hive: each editor used to read (and, on a change,
+    // rewrite) the multi-MB hive by itself. Nothing between here and the end of this function edits
+    // system.reg any other way, so holding the edits until close() changes nothing else.
+    val prefixSystemReg = File(imageFs.rootDir, ImageFs.WINEPREFIX + "/system.reg")
+    val containerSystemReg = File(container.rootDir, ".wine/system.reg")
+    // Normally the same file (the active-container link); kept apart if not, as the edits always were.
+    val sameSystemReg = runCatching { prefixSystemReg.canonicalPath == containerSystemReg.canonicalPath }.getOrDefault(false)
+    val containerSystemRegExisted = containerSystemReg.isFile
+    val prefixRegEditor = WineRegistryEditor(prefixSystemReg)
+    val containerRegEditor = if (sameSystemReg) prefixRegEditor else WineRegistryEditor(containerSystemReg)
+    try {
+        // Native XAudio only helps if Microsoft's DLLs really are in the prefix: verify them each launch,
+        // repair from DirectX cabinets on disk, and re-assert the DLL overrides and COM registration.
+        NativeXAudioRepair.beginLog(context, container.id)
+        runCatching {
+            val prefix = File(imageFs.rootDir, ImageFs.WINEPREFIX)
+            NativeXAudioRepair.log(context, "prefix ${prefix.absolutePath} -> ${prefix.canonicalPath}")
+            NativeXAudioRepair.log(context, "wincomponents $wincomponents")
+            NativeXAudioRepair.log(context, "WINEDLLOVERRIDES=${envVars.get("WINEDLLOVERRIDES")} container env: ${container.envVars}")
+            if (KeyValueSet(wincomponents).firstOrNull { it[0] == "xaudio" }?.get(1) == "1") {
+                val gameDir = PreInstallSteps.getGameDir(container)
+                val steamworksShared = gameDir?.parentFile?.let { File(it, "Steamworks Shared") }
+                val roots = listOfNotNull(gameDir, steamworksShared)
+                val windows = File(prefix, "drive_c/windows")
+                // The check reads every DLL and, when one is missing, walks the game and Steamworks Shared trees for
+                // cabinets. Skip it while the DLLs it left last time are untouched and those folders haven't changed
+                // (a folder's mtime moves when an install adds or removes entries in it) and Wine is the same.
+                fun dirState(dir: File?) = if (dir == null) "none" else "${dir.path}:${dir.isDirectory}:${dir.lastModified()}"
+                val xaudioSignature = listOf("xaudio-v1", windows.path, container.wineVersion, imgVersion, dirState(gameDir), dirState(steamworksShared)).joinToString("|")
+                val ran = ExtractionFingerprint.runIfChanged(container, "xaudio-native", xaudioSignature) { recorder ->
+                    var native = NativeXAudioRepair.ensure(context, windows, roots)
+                    if (!native) {
+                        // No usable cabinet: lay the hosted component archive down again (cached after the first download)
+                        // Rare path (no cabinet found); the fingerprint lambda is not a coroutine, so block for the download here.
+                        val archive = kotlinx.coroutines.runBlocking { WinComponentDownloader.ensureWinComponentAvailable(context, "xaudio") { } }
+                        NativeXAudioRepair.log(context, "re-extracting xaudio component archive: ${archive?.absolutePath ?: "unavailable"}")
+                        if (archive != null) {
+                            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, archive, windows, null)
+                            native = NativeXAudioRepair.ensure(context, windows, emptyList())
+                        }
+                    }
+                    // Only a good result is recorded, so a launch that couldn't make the DLLs native checks again.
+                    recorder.files += NativeXAudioRepair.dllFiles(windows)
+                    native
+                }
+                if (ran) NativeXAudioRepair.log(context, "XAudio DLLs native (checked, or unchanged since the last check)")
+                WineUtils.overrideWinComponentDlls(context, container, "xaudio", true)
+                WineUtils.setWinComponentRegistryKeys(prefixRegEditor, "xaudio", true, hasBuiltinWmDecoderDlls(imageFs))
+            }
+        }.onFailure { NativeXAudioRepair.log(context, "XAudio check failed: $it") }
+
+        // every launch, not only on a wincomponents change: containers made before the Wine 10 CLSID fix still
+        // carry the winegstreamer.dll value, and a Wine version change moves the right DLL under the same toggle
+        WineUtils.setWinComponentRegistryKeys(
+            prefixRegEditor,
+            "wmdecoder",
+            KeyValueSet(wincomponents).firstOrNull { it[0] == "wmdecoder" }?.get(1) == "1",
+            hasBuiltinWmDecoderDlls(imageFs),
+        )
+
+        OpenALRedist.applyForLaunch(container)
+        // OpenAL audio: extract native DLLs if WINEDLLOVERRIDES mentions openal32 or soft_oal
+        val dllOverrides = EnvVars(container.envVars).get("WINEDLLOVERRIDES")
+        val needsOpenalDlls = dllOverrides.contains("openal32") || dllOverrides.contains("soft_oal")
+        val openalState = if (needsOpenalDlls) "yes" else "no"
+        if (openalState != container.getExtra("openal_dlls") || firstTimeBoot) {
+            if (needsOpenalDlls) {
+                val windowsDir = File(imageFs.rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
+
+                // Download or use cached/bundled openal component
+                val openalFile = WinComponentDownloader.ensureWinComponentAvailable(context, "openal") { progress ->
+                    Timber.d("Downloading openal component: ${(progress * 100).toInt()}%")
+                }
+
+                if (openalFile == null) {
+                    // Legacy variant: use bundled asset
+                    TarCompressorUtils.extract(
+                        TarCompressorUtils.Type.ZSTD, context.assets,
+                        "wincomponents/openal.tzst", windowsDir, onExtractFileListener,
+                    )
+                } else {
+                    // Modern variant: use downloaded file
+                    TarCompressorUtils.extract(
+                        TarCompressorUtils.Type.ZSTD, openalFile,
+                        windowsDir, onExtractFileListener,
+                    )
                 }
             }
-            WineUtils.overrideWinComponentDlls(context, container, "xaudio", true)
-            WineUtils.setWinComponentRegistryKeys(File(prefix, "system.reg"), "xaudio", true, hasBuiltinWmDecoderDlls(imageFs))
+            container.putExtra("openal_dlls", openalState)
+            containerDataChanged = true
         }
-    }.onFailure { NativeXAudioRepair.log(context, "XAudio check failed: $it") }
 
-    // every launch, not only on a wincomponents change: containers made before the Wine 10 CLSID fix still
-    // carry the winegstreamer.dll value, and a Wine version change moves the right DLL under the same toggle
-    WineUtils.setWinComponentRegistryKeys(
-        File(imageFs.rootDir, ImageFs.WINEPREFIX + "/system.reg"),
-        "wmdecoder",
-        KeyValueSet(wincomponents).firstOrNull { it[0] == "wmdecoder" }?.get(1) == "1",
-        hasBuiltinWmDecoderDlls(imageFs),
-    )
-
-    OpenALRedist.applyForLaunch(container)
-    // OpenAL audio: extract native DLLs if WINEDLLOVERRIDES mentions openal32 or soft_oal
-    val dllOverrides = EnvVars(container.envVars).get("WINEDLLOVERRIDES")
-    val needsOpenalDlls = dllOverrides.contains("openal32") || dllOverrides.contains("soft_oal")
-    val openalState = if (needsOpenalDlls) "yes" else "no"
-    if (openalState != container.getExtra("openal_dlls") || firstTimeBoot) {
-        if (needsOpenalDlls) {
-            val windowsDir = File(imageFs.rootDir, ImageFs.WINEPREFIX + "/drive_c/windows")
-
-            // Download or use cached/bundled openal component
-            val openalFile = WinComponentDownloader.ensureWinComponentAvailable(context, "openal") { progress ->
-                Timber.d("Downloading openal component: ${(progress * 100).toInt()}%")
-            }
-
-            if (openalFile == null) {
-                // Legacy variant: use bundled asset
-                TarCompressorUtils.extract(
-                    TarCompressorUtils.Type.ZSTD, context.assets,
-                    "wincomponents/openal.tzst", windowsDir, onExtractFileListener,
-                )
-            } else {
-                // Modern variant: use downloaded file
-                TarCompressorUtils.extract(
-                    TarCompressorUtils.Type.ZSTD, openalFile,
-                    windowsDir, onExtractFileListener,
-                )
-            }
+        if (container.isLaunchRealSteam) {
+            extractSteamFiles(context, container, onExtractFileListener)
         }
-        container.putExtra("openal_dlls", openalState)
-        containerDataChanged = true
+
+        // Scrub files the removed bionic Steam client may have left: the Wine-side
+        // lsteamclient.dll comes from Proton's own tree, and the native
+        // libsteamclient.so must not be present.
+        cleanupBionicSteamAssets(imageFs)
+
+        // Better to directly update registry on every launch, no need to rely on container `desktopTheme` value
+        val desktopTheme = if (gameSession) WineThemeManager.GAME_SESSION_THEME else WineThemeManager.DEFAULT_DESKTOP_THEME
+        WineThemeManager.apply(context, WineThemeManager.ThemeInfo(desktopTheme), screenInfo, !gameSession)
+
+        WineStartMenuCreator.create(context, container)
+        WineUtils.createDosdevicesSymlinks(context, container)
+
+        // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
+        CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
+
+        // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
+        VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
+
+        val effectiveStartupSelection = container.startupSelection
+        // ":s2" versions the service list (winebth added), so existing prefixes apply it once.
+        val startupSelection = "$effectiveStartupSelection:s2"
+        if (startupSelection != container.getExtra("startupSelection")) {
+            WineUtils.changeServicesStatus(containerRegEditor, effectiveStartupSelection != Container.STARTUP_SELECTION_NORMAL)
+            container.putExtra("startupSelection", startupSelection)
+            containerDataChanged = true
+        }
+
+        // As before, only a hive that already existed is checked.
+        if (containerSystemRegExisted) runCatching { WineUtils.ensureBluetoothServiceDisabled(containerRegEditor) }
+    } finally {
+        // One write per hive, and only when an edit changed something.
+        prefixRegEditor.close()
+        if (!sameSystemReg) containerRegEditor.close()
     }
-
-    if (container.isLaunchRealSteam) {
-        extractSteamFiles(context, container, onExtractFileListener)
-    }
-
-    // Scrub files the removed bionic Steam client may have left: the Wine-side
-    // lsteamclient.dll comes from Proton's own tree, and the native
-    // libsteamclient.so must not be present.
-    cleanupBionicSteamAssets(imageFs)
-
-    // Better to directly update registry on every launch, no need to rely on container `desktopTheme` value
-    val desktopTheme = if (gameSession) WineThemeManager.GAME_SESSION_THEME else WineThemeManager.DEFAULT_DESKTOP_THEME
-    WineThemeManager.apply(context, WineThemeManager.ThemeInfo(desktopTheme), screenInfo, !gameSession)
-
-    WineStartMenuCreator.create(context, container)
-    WineUtils.createDosdevicesSymlinks(context, container)
-
-    // Wine 11 moved TaskDialog (ordinals 344/345) into the Common-Controls 6.0 SxS assembly; heal prefixes that lack it.
-    CommonControlsV6.ensureInstalled(context, container, xServerState.value.wineInfo)
-
-    // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
-    VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
-
-    val effectiveStartupSelection = container.startupSelection
-    // ":s2" versions the service list (winebth added), so existing prefixes apply it once.
-    val startupSelection = "$effectiveStartupSelection:s2"
-    if (startupSelection != container.getExtra("startupSelection")) {
-        WineUtils.changeServicesStatus(container, effectiveStartupSelection != Container.STARTUP_SELECTION_NORMAL)
-        container.putExtra("startupSelection", startupSelection)
-        containerDataChanged = true
-    }
-
-    runCatching { WineUtils.ensureBluetoothServiceDisabled(container) }
     runCatching { WineUtils.removeStaleRegistrySaveTemp(container) }
         .onFailure { Timber.w(it, "Could not check the winebth service") }
 

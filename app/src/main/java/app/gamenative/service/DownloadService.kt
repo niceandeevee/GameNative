@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 object DownloadService {
     @Volatile private var lastUpdateTime: Long = 0
@@ -25,9 +27,26 @@ object DownloadService {
             field = value
         }
 
-    // All mounted install target volumes (SD cards, USB, and adopted primary storage), discovered at init
-    var externalVolumePaths: List<String> = emptyList()
-        private set
+    // All mounted install target volumes (SD cards, USB, and adopted primary storage), discovered at init.
+    // Found off the main thread at app start; a read before that finishes waits for it.
+    @Volatile private var externalVolumePathsValue: List<String> = emptyList()
+    @Volatile private var externalVolumesReady: CountDownLatch? = null
+
+    val externalVolumePaths: List<String>
+        get() {
+            externalVolumesReady?.let { latch ->
+                try {
+                    if (!latch.await(VOLUME_SCAN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                        Timber.w("External volume scan still running, using the volumes found so far")
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            return externalVolumePathsValue
+        }
+
+    private const val VOLUME_SCAN_WAIT_SECONDS = 15L
 
     fun populateDownloadService(context: Context) {
         baseDataDirPath = context.dataDir.path
@@ -36,13 +55,26 @@ object DownloadService {
         val extFiles = context.getExternalFilesDir(null)
         baseExternalAppDirPath = extFiles?.parentFile?.path ?: ""
 
-        val appFilesDirs = StorageUtils.getExternalInstallTargets(context)
-        // both layouts per volume: legacy Android/data (existing installs) + public root (new installs)
-        externalVolumePaths = appFilesDirs
-            .flatMap { dir -> listOfNotNull(dir.absolutePath, StorageUtils.publicInstallRoot(dir)?.absolutePath) }
-            .distinct()
-
+        // Only rewrites the pref when it still names an Android/data path, so after the first run this is a string check
         migrateExternalStoragePath()
+
+        // The volume walk touches every mounted volume (and may create dirs on them); keep it off the main thread
+        val latch = CountDownLatch(1)
+        externalVolumesReady = latch
+        val appContext = context.applicationContext ?: context
+        Thread({
+            try {
+                val appFilesDirs = StorageUtils.getExternalInstallTargets(appContext)
+                // both layouts per volume: legacy Android/data (existing installs) + public root (new installs)
+                externalVolumePathsValue = appFilesDirs
+                    .flatMap { dir -> listOfNotNull(dir.absolutePath, StorageUtils.publicInstallRoot(dir)?.absolutePath) }
+                    .distinct()
+            } catch (e: Exception) {
+                Timber.e(e, "External volume scan failed")
+            } finally {
+                latch.countDown()
+            }
+        }, "external-volume-scan").start()
     }
 
     // Android/data paths pay a ~1000x FUSE metadata penalty (MediaProvider disables kernel

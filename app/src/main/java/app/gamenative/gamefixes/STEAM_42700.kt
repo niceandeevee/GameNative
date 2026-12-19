@@ -88,7 +88,9 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
             // re-applies once, and every Wine change re-applies it, so a pinned version undid the player's pick.
             mapOf("async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
         ),
-        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0")),
+        // FEX keeps the x86 code it translates in %LOCALAPPDATA%\fex-emu\DiskCache (in the prefix) and reuses it on
+        // the next launch, so startup and loads don't translate the same code again (set only when the user hasn't).
+        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0", "FEX_DISKCACHE" to "1")),
         // An earlier build set d3d9.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
@@ -102,6 +104,8 @@ val STEAM_Fix_42700: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.gamescopeForceGrabCursor(true),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
+        // D3D9 depth is not reversed, so the plain values without the reversed-depth define.
+        ReshadeSettingsPresetFix("realistic-v8", REALISTIC_EFFECT_VALUES),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),

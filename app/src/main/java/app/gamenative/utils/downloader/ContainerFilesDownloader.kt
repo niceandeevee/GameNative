@@ -38,6 +38,8 @@ object ContainerFilesDownloader {
     internal fun getCacheFile(cacheDir: File, component: ContainerFileComponent): File =
         File(cacheDir, component.name)
 
+    // The manifest carries no size or checksum, so only a non-empty file can be checked here; callers delete a
+    // cached archive that fails to extract, so a truncated one is downloaded again on the next try.
     internal fun isReusableCacheFile(file: File): Boolean = file.isFile && file.length() > 0
 
     internal fun removeObsoleteCachedArchives(cacheDir: File, currentFileNames: Set<String>) {
@@ -69,8 +71,17 @@ object ContainerFilesDownloader {
         componentId: String,
         onProgress: (Float) -> Unit = {}
     ): File? = withContext(Dispatchers.IO) {
+        ensureComponentAvailable(context, loadContainerFilesManifest(context), componentId, onProgress)
+    }
+
+    /** Same as above with the manifest already parsed (the preload reads it once for every component). */
+    private suspend fun ensureComponentAvailable(
+        context: Context,
+        manifest: ContainerFilesManifest,
+        componentId: String,
+        onProgress: (Float) -> Unit,
+    ): File? {
         // Validate component exists in manifest first (for both legacy and modern variants)
-        val manifest = loadContainerFilesManifest(context)
         val component = manifest.components.find { it.id == componentId }
             ?: throw Exception("Container file $componentId not found in $CONTAINER_FILES_MANIFEST_FILE")
 
@@ -82,7 +93,7 @@ object ContainerFilesDownloader {
         val destFile = getCacheFile(cacheDir, component)
         if (isReusableCacheFile(destFile)) {
             Timber.d("Using cached container file: $componentId at ${destFile.absolutePath}")
-            return@withContext destFile
+            return destFile
         }
 
         // Download from server using local manifest
@@ -104,7 +115,7 @@ object ContainerFilesDownloader {
             throw e
         }
 
-        return@withContext destFile
+        return destFile
     }
 
     /**
@@ -154,7 +165,7 @@ object ContainerFilesDownloader {
 
             manifest.components.forEach { component ->
                 try {
-                    ensureContainerFileAvailable(context, component.id) { progress ->
+                    ensureComponentAvailable(context, manifest, component.id) { progress ->
                         // Silent download, no UI updates
                         if (progress >= 1.0f) {
                             Timber.d("Preloaded container file: ${component.id}")

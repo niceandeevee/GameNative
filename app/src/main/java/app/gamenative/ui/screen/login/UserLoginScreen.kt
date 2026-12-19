@@ -584,7 +584,10 @@ private fun CredentialsForm(
                     imeAction = ImeAction.Next,
                 ),
                 keyboardActions = KeyboardActions(
-                    onNext = { passwordFocusRequester.requestFocus() },
+                    onNext = {
+                        passwordFocusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
                 ),
                 shape = RoundedCornerShape(8.dp),
                 colors = OutlinedTextFieldDefaults.colors(

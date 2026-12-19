@@ -328,6 +328,7 @@ struct vrend_context *vrend_lookup_renderer_ctx(struct virgl_client *client, uin
 int vrend_renderer_create_fence(struct virgl_client *client, int client_fence_id, uint32_t ctx_id);
 
 void vrend_renderer_check_fences(struct virgl_client *client);
+void vrend_renderer_wait_oldest_fence(struct virgl_client *client, uint64_t timeout_ns);
 
 bool vrend_hw_switch_context(struct vrend_context *ctx, bool now);
 uint32_t vrend_renderer_object_insert(struct vrend_context *ctx, void *data,

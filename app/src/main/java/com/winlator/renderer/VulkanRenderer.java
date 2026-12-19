@@ -237,7 +237,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                                         .setVisibility(scanoutCursorSC, true)
                                         .apply();
                                     applyScanoutFrameRateHint();
-                                    applyScanoutSwapTransform();
                                     synchronized (lock) {
                                         if (nativeHandle != 0) {
                                             nativeSetScanoutWindow(nativeHandle, scanoutGameSurface, scanoutCursorSurface);
@@ -306,28 +305,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         if (scanoutCursorSurface != null) { scanoutCursorSurface.release(); scanoutCursorSurface = null; }
         if (scanoutGameSC        != null) { scanoutGameSC.release();        scanoutGameSC        = null; }
         if (scanoutCursorSC      != null) { scanoutCursorSC.release();      scanoutCursorSC      = null; }
-    }
-
-    private void applyScanoutSwapTransform() {
-        if (scanoutGameSC == null || android.os.Build.VERSION.SDK_INT < 29) return;
-        try {
-            android.view.SurfaceControl.Transaction txn = new android.view.SurfaceControl.Transaction();
-            float[] matrix = pendingSwapRB
-                ? new float[]{0f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 0f}
-                : new float[]{1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f};
-            float[] translation = new float[]{0f, 0f, 0f};
-            java.lang.reflect.Method setColorTransform = android.view.SurfaceControl.Transaction.class.getMethod(
-                "setColorTransform",
-                android.view.SurfaceControl.class,
-                float[].class,
-                float[].class
-            );
-            setColorTransform.invoke(txn, scanoutGameSC, matrix, translation);
-            txn.apply();
-            txn.close();
-        } catch (Exception e) {
-            android.util.Log.w("VulkanRenderer", "Scanout color transform unavailable: " + e);
-        }
     }
 
     private void updateTransform() {
@@ -725,7 +702,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                         .setVisibility(scanoutCursorSC, true);
                     scTxn.apply();
                     applyScanoutFrameRateHint();
-                    applyScanoutSwapTransform();
                     synchronized (lock) {
                         if (nativeHandle != 0) {
                             nativeSetScanoutWindow(nativeHandle,
@@ -783,7 +759,13 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     public void setSwapRB(boolean enabled) {
         pendingSwapRB = enabled;
+        boolean wasRequireCompositor = effectsRequireCompositor;
+        effectsRequireCompositor = computeEffectsRequireCompositor();
         synchronized (lock) { if (nativeHandle != 0) nativeSetSwapRB(nativeHandle, enabled); }
+        if (nativeMode && wasRequireCompositor != effectsRequireCompositor) {
+            if (effectsRequireCompositor) tearDownScanout();
+            else establishScanout();
+        }
     }
 
     public void setEffect(int effectId, float sharpness) {
@@ -834,7 +816,10 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             || pendingBrightness != 0.0f
             || pendingContrast != 0.0f
             || Math.abs(pendingGamma - 1.0f) > 1e-3f
-            || pendingFilterMode != 0;
+            || pendingFilterMode != 0
+            // Scan-out hands the game's buffer to the system compositor unchanged; only the compositor path can
+            // swap red and blue (the swizzle in the native renderer).
+            || pendingSwapRB;
     }
 
     private void applyFrameGenerationSettingsLocked() {
@@ -991,10 +976,21 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 : xServerView.getDisplay() != null
                     ? xServerView.getDisplay().getRefreshRate() : 60f;
             new android.view.SurfaceControl.Transaction()
-                .setFrameRate(scanoutGameSC, targetFps,
-                    android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                .setFrameRate(scanoutGameSC, targetFps, frameRateCompatibility(limit))
                 .apply();
         }
+    }
+
+    /**
+     * A capped game produces frames at exactly the cap, like a video: FIXED_SOURCE tells the compositor to pick a
+     * panel rate the cap divides evenly (60 or 120 for a 60 cap) instead of the nearest one, so each frame stays
+     * on screen for the same number of refreshes. Uncapped content keeps the default. The 3-argument
+     * setFrameRate switches modes only if the switch is seamless, so no mode change blanks the screen.
+     */
+    private static int frameRateCompatibility(int fpsCap) {
+        return fpsCap > 0
+            ? android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+            : android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
     }
     public int getRefreshRateLimit() { return refreshRateLimit; }
     public void setRefreshRateLimit(int limit) {
@@ -1004,6 +1000,13 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     private void applyScanoutFrameRateHint() {
         if (android.os.Build.VERSION.SDK_INT < 30 || scanoutGameSC == null) return;
+        // A scan-out layer made after the cap was set gets the cap's rate, as setFpsLimit would have given it.
+        if (fpsLimit > 0) {
+            new android.view.SurfaceControl.Transaction()
+                .setFrameRate(scanoutGameSC, (float)fpsLimit, frameRateCompatibility(fpsLimit))
+                .apply();
+            return;
+        }
         float targetFps = refreshRateLimit > 0 ? (float)refreshRateLimit
             : xServerView.getDisplay() != null
                 ? xServerView.getDisplay().getRefreshRate() : 60f;

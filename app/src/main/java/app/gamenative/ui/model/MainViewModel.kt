@@ -23,6 +23,7 @@ import app.gamenative.ui.data.MainState
 import app.gamenative.ui.enums.ConnectionState
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.GameStateHints
 import app.gamenative.utils.PreInstallSteps
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.SteamUtils
@@ -342,6 +343,7 @@ class MainViewModel @Inject constructor(
 
     fun setShowBootingSplash(value: Boolean) {
         PluviaApp.isBootingSplashShowing = value
+        GameStateHints.set(appContext, if (value) GameStateHints.Phase.LOADING else GameStateHints.Phase.PLAYING)
         if (value) {
             _state.update { it.copy(showBootingSplash = true) }
         } else {
@@ -583,6 +585,7 @@ class MainViewModel @Inject constructor(
                 bootingSplashTimeoutJob?.cancel()
                 bootingSplashTimeoutJob = null
                 setShowBootingSplash(false)
+                GameStateHints.set(appContext, GameStateHints.Phase.NONE)
                 PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 // Check if we have a temporary override before doing anything
                 val hadTemporaryOverride = IntentLaunchManager.hasTemporaryOverride(appId)
@@ -765,6 +768,7 @@ class MainViewModel @Inject constructor(
             bootingSplashTimeoutJob?.cancel()
             bootingSplashTimeoutJob = null
             setShowBootingSplash(false)
+            GameStateHints.set(appContext, GameStateHints.Phase.NONE)
             PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
 
             // You could also show an error dialog here if needed
@@ -783,6 +787,7 @@ class MainViewModel @Inject constructor(
             bootingSplashTimeoutJob?.cancel()
             bootingSplashTimeoutJob = null
             setShowBootingSplash(false)
+            GameStateHints.set(appContext, GameStateHints.Phase.NONE)
             PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
             PluviaApp.events.emit(SteamEvent.ForceCloseApp)
         }

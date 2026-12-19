@@ -14,7 +14,9 @@ public class Client {
     private Object tag;
     protected Thread pollThread;
     protected int shutdownFd;
-    protected boolean connected;
+    protected volatile boolean connected;
+    // Set once by XConnectorEpoll.killConnection (under the client's lock) so teardown runs exactly once.
+    protected boolean killed;
     protected java.util.concurrent.ScheduledFuture<?> pauseTask;
     protected long pauseDeadlineNs;
     protected int pacedSupersedes;

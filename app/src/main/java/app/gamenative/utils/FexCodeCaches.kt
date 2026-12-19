@@ -125,7 +125,16 @@ object FexCodeCaches {
 
     private class Outcome(val images: Int, val produced: Int, val ended: String?)
 
-    private val afterSessionMode = Mode(false, { stopReason }, { _, _, _, _ -> })
+    // Set while the app is in the background: the compile after a session stops (or does not start) then,
+    // and the build before the next launch picks up the images it left.
+    @Volatile
+    private var appInBackground = false
+
+    private val afterSessionMode = Mode(
+        false,
+        { stopReason ?: if (appInBackground) "the app went to the background" else null },
+        { _, _, _, _ -> },
+    )
 
     private fun fexDir(container: Container) = File(container.rootDir, FEX_DIR)
     private fun cacheDir(container: Container) = File(fexDir(container), "cache")
@@ -210,6 +219,28 @@ object FexCodeCaches {
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not stop the code cache compile")
         }
+    }
+
+    /**
+     * Called when the app goes to the background: a compile running after a session stops at its next
+     * check and kills its Wine processes; its unfinished images stay pending for the build before the
+     * next launch. The build before a launch is not affected. Returns at once; never throws.
+     */
+    @JvmStatic
+    fun onAppBackgrounded() {
+        appInBackground = true
+        try {
+            val running = synchronized(lock) { job?.isActive == true && !jobBeforeLaunch }
+            if (running) Timber.tag(TAG).i("Stopping the code cache compile: the app went to the background")
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not stop the code cache compile")
+        }
+    }
+
+    /** Called when the app is back in front. A compile stopped in the background is not restarted here. */
+    @JvmStatic
+    fun onAppForegrounded() {
+        appInBackground = false
     }
 
     /**

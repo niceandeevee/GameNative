@@ -418,6 +418,8 @@ public class ContainerManager {
             } else {
                 Log.d("Extraction", "Using downloaded file for container_pattern_gamenative: " + componentFile.getAbsolutePath());
                 result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, componentFile, containerDir, onExtractFileListener);
+                // The cache is only checked for a non-empty file: drop one that doesn't extract so it is downloaded again.
+                if (!result && componentFile.delete()) Log.w("Extraction", "Deleted cached " + componentFile.getName() + " after a failed extract");
             }
 
             if (result) {
@@ -461,6 +463,7 @@ public class ContainerManager {
                 } else {
                     Log.d("Extraction", "Using downloaded file for " + containerPatternId + ": " + componentFile.getAbsolutePath());
                     result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, componentFile, containerDir, onExtractFileListener);
+                    if (!result && componentFile.delete()) Log.w("Extraction", "Deleted cached " + componentFile.getName() + " after a failed extract");
                 }
             } catch (Exception e) {
                 Log.w("Extraction", "Failed to download/extract " + containerPatternId + ": " + e.getMessage() + ", trying prefix pack");

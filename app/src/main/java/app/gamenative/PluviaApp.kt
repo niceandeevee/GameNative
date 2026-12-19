@@ -55,7 +55,16 @@ class PluviaApp : Application() {
         super.onCreate()
         instance = this
 
-        preloadSystemLibraries()
+        // Off the main thread; XServerScreen and the lsfg library load wait for it before any game native code runs
+        Thread({
+            try {
+                preloadSystemLibraries()
+            } catch (e: Throwable) {
+                Timber.w(e, "[PluviaApp]: system library preload failed")
+            } finally {
+                systemLibrariesLoaded.countDown()
+            }
+        }, "preload-system-libs").start()
 
         // Allows to find resource streams not closed within GameNative and JavaSteam
         if (BuildConfig.DEBUG) {
@@ -80,6 +89,7 @@ class PluviaApp : Application() {
         appScope.launch {
             try {
                 AppExitRecorder.record(applicationContext)
+                AppExitRecorder.recordStart(applicationContext)
             } catch (e: Throwable) {
                 Timber.w(e, "[PluviaApp]: exit record failed")
             }
@@ -132,6 +142,23 @@ class PluviaApp : Application() {
         internal var onDestinationChangedListener: NavChangedListener? = null
 
         private lateinit var instance: PluviaApp
+
+        private val systemLibrariesLoaded = java.util.concurrent.CountDownLatch(1)
+
+        /**
+         * Waits (at most a few seconds) for the startup preload of the system libjpeg. Call before
+         * native code that may dlopen libraries needing it. Returns at once when no app instance
+         * started the preload (unit tests).
+         */
+        @JvmStatic
+        fun awaitSystemLibraries() {
+            if (!::instance.isInitialized) return
+            try {
+                systemLibrariesLoaded.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
 
         /** The app's native library dir, or null before the application object exists. */
         internal fun nativeLibraryDir(): String? =

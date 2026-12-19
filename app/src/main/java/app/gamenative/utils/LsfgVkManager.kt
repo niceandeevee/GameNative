@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
 import app.gamenative.display.GameNativeDrm
+import app.gamenative.display.physicalRefreshRate
 import app.gamenative.service.SteamService
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
@@ -349,7 +350,7 @@ object LsfgVkManager {
 
     private fun displayRefreshRate(context: Context): Float = runCatching {
         (context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
-            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.physicalRefreshRate()
     }.getOrNull()?.takeIf { it > 1f } ?: 60f
 
     /**

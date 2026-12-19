@@ -97,6 +97,9 @@ public class WinHandler {
     private final int[] rumbleDeviceIds = new int[MAX_PLAYERS];
     private final long[] controllerRumbleAppliedMs = new long[MAX_PLAYERS];
     private final int[] controllerRumbleAmplitude = new int[MAX_PLAYERS];
+    // Per-motor amplitudes (0 = motor off) replayed by the keepalive on dual-motor controllers.
+    private final int[] controllerRumbleLowAmplitude = new int[MAX_PLAYERS];
+    private final int[] controllerRumbleHighAmplitude = new int[MAX_PLAYERS];
     private final Object rumbleLock = new Object();
     private Thread rumbleKeepaliveThread;
     private volatile int vibrationIntensity = 100;
@@ -979,7 +982,8 @@ public class WinHandler {
             DatagramSocket datagramSocket = new DatagramSocket((SocketAddress) null);
             this.socket = datagramSocket;
             datagramSocket.setReuseAddress(true);
-            this.socket.bind(new InetSocketAddress((InetAddress) null, SERVER_PORT));
+            // Loopback only: winhandler.exe runs on this device, so the port need not be reachable over Wi-Fi.
+            this.socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), SERVER_PORT));
             Log.i(TAG, "WinHandler bound to " + this.socket.getLocalSocketAddress());
         } catch (IOException e) {
             Log.e(TAG, "WinHandler bind failed", e);
@@ -1105,6 +1109,51 @@ public class WinHandler {
         return legacyDeviceVibrator(device);
     }
 
+    /**
+     * Drives a controller's two rumble motors separately (low-frequency motor = first vibrator,
+     * high-frequency = second) when Android exposes both, instead of one motor at the stronger of
+     * the two strengths. Returns false when the device has fewer than two vibrators or the call
+     * fails, so the caller falls back to the single-vibrator path.
+     */
+    private static boolean vibrateControllerMotors(InputDevice device, int lowAmplitude, int highAmplitude) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return false;
+        if (lowAmplitude <= 0 && highAmplitude <= 0) return false;
+        try {
+            android.os.VibratorManager manager = device.getVibratorManager();
+            int[] ids = manager.getVibratorIds();
+            if (ids == null || ids.length < 2) return false;
+            android.os.CombinedVibration.ParallelCombination combination = android.os.CombinedVibration.startParallel();
+            if (lowAmplitude > 0) {
+                combination.addVibrator(ids[0], VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, Math.min(255, lowAmplitude)));
+            }
+            if (highAmplitude > 0) {
+                combination.addVibrator(ids[1], VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, Math.min(255, highAmplitude)));
+            }
+            // A new request replaces the device's whole previous one, so a motor left out stops.
+            manager.vibrate(combination.combine());
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static void cancelControllerMotors(InputDevice device) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return;
+        try {
+            device.getVibratorManager().cancel();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Raw XInput motor strength (0..65535) scaled like the combined amplitude; 0 stays 0. */
+    private int motorAmplitude(int unsignedStrength) {
+        if (unsignedStrength == 0) return 0;
+        int amplitude = Math.round((float) unsignedStrength / 65535.0f * 254.0f) + 1;
+        if (amplitude > 255) amplitude = 255;
+        amplitude = amplitude * vibrationIntensity / 100;
+        return amplitude <= 1 ? 0 : amplitude;
+    }
+
     @SuppressWarnings("deprecation")
     private static Vibrator legacyDeviceVibrator(InputDevice device) {
         return device.getVibrator();
@@ -1126,6 +1175,10 @@ public class WinHandler {
     private void rearmControllerVibration(int slot) {
         controllerRumbleAppliedMs[slot] = 0;
         InputDevice device = InputDevice.getDevice(rumbleDeviceIds[slot]);
+        if (device != null && vibrateControllerMotors(device, controllerRumbleLowAmplitude[slot], controllerRumbleHighAmplitude[slot])) {
+            controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+            return;
+        }
         Vibrator controllerVibrator = device != null ? deviceVibrator(device) : null;
         if (controllerVibrator != null && controllerVibrator.hasVibrator()) {
             controllerVibrator.vibrate(VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, controllerRumbleAmplitude[slot]));
@@ -1187,10 +1240,23 @@ public class WinHandler {
         // --- Step 2: Attempt to vibrate the physical controller first ---
         InputDevice device = InputDevice.getDevice(deviceId);
         if (device != null) {
+            int lowAmplitude = motorAmplitude(unsignedLowFreq);
+            int highAmplitude = motorAmplitude(unsignedHighFreq);
+            if (vibrateControllerMotors(device, lowAmplitude, highAmplitude)) {
+                controllerRumbleAmplitude[slot] = amplitude;
+                controllerRumbleLowAmplitude[slot] = lowAmplitude;
+                controllerRumbleHighAmplitude[slot] = highAmplitude;
+                controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+                controllerVibrated = true;
+            }
+        }
+        if (device != null && !controllerVibrated) {
             Vibrator controllerVibrator = deviceVibrator(device);
             if (controllerVibrator != null && controllerVibrator.hasVibrator()) {
                 controllerVibrator.vibrate(VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, amplitude));
                 controllerRumbleAmplitude[slot] = amplitude;
+                controllerRumbleLowAmplitude[slot] = 0;
+                controllerRumbleHighAmplitude[slot] = 0;
                 controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
                 controllerVibrated = true;
             }
@@ -1244,6 +1310,8 @@ public class WinHandler {
             if (vibrator != null && vibrator.hasVibrator()) {
                 vibrator.cancel();
             }
+            // Both motors of a dual-motor controller.
+            cancelControllerMotors(device);
         }
         // Always attempt to stop the phone's vibration
         Vibrator phoneVibrator = phoneVibrator(activity);

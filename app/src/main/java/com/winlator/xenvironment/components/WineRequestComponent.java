@@ -42,12 +42,17 @@ public class WineRequestComponent extends EnvironmentComponent {
             try {
                 serverSocket = new ServerSocket(20000, 50, InetAddress.getLocalHost());
                 while (isRunning) {
-                    Socket socket = serverSocket.accept();
-                    DataInputStream inputStream = new DataInputStream(socket.getInputStream());
-                    DataOutputStream outputStream = new DataOutputStream(socket.getOutputStream());
-                    int requestCode = inputStream.readInt();
-                    handleRequest(inputStream, outputStream, requestCode);
-                    socket.close();
+                    // One bad or stalled client must not end the accept loop for the rest of the session.
+                    try (Socket socket = serverSocket.accept()) {
+                        socket.setSoTimeout(10000);
+                        DataInputStream inputStream = new DataInputStream(socket.getInputStream());
+                        DataOutputStream outputStream = new DataOutputStream(socket.getOutputStream());
+                        int requestCode = inputStream.readInt();
+                        handleRequest(inputStream, outputStream, requestCode);
+                    } catch (Exception e) {
+                        if (!isRunning || serverSocket.isClosed()) break;
+                        Log.w("WineRequestComponent", "Dropped a bad request: " + e);
+                    }
                 }
             } catch (IOException e) {
             }
@@ -85,6 +90,9 @@ public class WineRequestComponent extends EnvironmentComponent {
         Context context = environment.getContext();
 
         int messageLength = inputStream.readInt();
+        if (messageLength <= 0 || messageLength > 65536) {
+            throw new IOException("Invalid OPEN_URL length " + messageLength);
+        }
         byte[] data = new byte[messageLength];
         inputStream.readFully(data);
         String url = new String(data, "UTF-8");
@@ -93,7 +101,12 @@ public class WineRequestComponent extends EnvironmentComponent {
             Log.d("WineRequestComponent", "Received request code OPEN_URL with url " + url.substring(0, Math.min(url.length(), 20)));
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+            try {
+                context.startActivity(intent);
+            } catch (Exception e) {
+                // No app handles the link (ActivityNotFoundException) or the start was refused.
+                Log.w("WineRequestComponent", "Could not open the link: " + e);
+            }
         }
     }
 

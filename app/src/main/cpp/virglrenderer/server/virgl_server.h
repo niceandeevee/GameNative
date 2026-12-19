@@ -66,6 +66,9 @@ struct virgl_client {
    struct vrend_decode_ctx *dec_ctx[VREND_MAX_CTX];
    struct vrend_blitter_ctx *vrend_blit_ctx;
    bool initialized;
+   /* Command buffer reused across SUBMIT_CMD requests, grown as needed; freed with the client. */
+   uint32_t *cmd_buf;
+   size_t cmd_buf_cap;
 };
 
 extern struct jni_info jni_info;

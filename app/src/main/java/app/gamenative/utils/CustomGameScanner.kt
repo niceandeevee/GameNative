@@ -566,20 +566,50 @@ object CustomGameScanner {
         val q = query.trim()
         val existingAppIds = mutableSetOf<String>()
 
-        for (folderPath in candidateFolders()) {
+        for ((folderPath, item) in scannedFolders()) {
             // Filter by query if provided
             if (q.isNotEmpty()) {
                 val folderName = File(folderPath).name
                 if (!folderName.contains(q, ignoreCase = true)) continue
             }
 
-            val item = createLibraryItemFromFolder(folderPath)
             if (item != null && existingAppIds.add(item.appId)) {
                 items.add(item.copy(index = indexCounter++))
             }
         }
 
         return items
+    }
+
+    /**
+     * What the folder scan depends on: each scan root's mtime (changes when a game folder is
+     * added, removed or renamed in it), the manual folder list with each folder's mtime, and the
+     * Steam-import inputs.
+     */
+    private data class ScanKey(
+        val roots: List<Pair<String, Long>>,
+        val manualFolders: List<Pair<String, Long>>,
+        val importAsSteam: Boolean,
+        val steamServiceIdentity: Int,
+    )
+
+    @Volatile
+    private var scanCache: Pair<ScanKey, List<Pair<String, LibraryItem?>>>? = null
+
+    /** Folder → library item for every candidate folder; rescanned only when [ScanKey] changes. */
+    private fun scannedFolders(): List<Pair<String, LibraryItem?>> {
+        val key = ScanKey(
+            roots = scanRootPaths.map { it to File(it).lastModified() },
+            manualFolders = PrefManager.customGameManualFolders.map { it to File(it).lastModified() },
+            importAsSteam = PrefManager.importCustomGameAsSteamGame,
+            // identity only, so the cache never keeps an old service alive
+            steamServiceIdentity = System.identityHashCode(SteamService.instance),
+        )
+        scanCache?.let { (cachedKey, cached) -> if (cachedKey == key) return cached }
+
+        val result = candidateFolders().map { it to createLibraryItemFromFolder(it) }
+        scanCache = key to result
+        return result
     }
 
     private const val PRIMARY_EMULATED_PREFIX = "/storage/emulated/"
@@ -644,10 +674,19 @@ object CustomGameScanner {
         return folders
     }
 
+    // One long-lived scope for background icon work (not a new scope per call).
+    private val iconScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+    )
+
+    // Folders whose icon check already ran this session (cleared by invalidateCache).
+    private val iconCheckedFolders: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     private fun handleCustomGameDetection(folder: File, appId: String, idPart: Int) {
         CustomGameCache.addEntry(idPart, folder.absolutePath)
 
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        if (!iconCheckedFolders.add(folder.absolutePath)) return
+        iconScope.launch {
             try {
                 val hasExtractedIcon = folder.listFiles { file ->
                     file.isFile && file.name.endsWith(".extracted.ico", ignoreCase = true)
@@ -771,6 +810,8 @@ object CustomGameScanner {
      */
     fun invalidateCache() {
         CustomGameCache.invalidate()
+        scanCache = null
+        iconCheckedFolders.clear()
     }
 
     /**

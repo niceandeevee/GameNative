@@ -66,24 +66,37 @@ public abstract class ImageFsInstaller {
         for (String version : versions) {
             File outFile = new File(rootDir, "/opt/" + version);
             outFile.mkdirs();
-            TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, assetManager, version + ".txz", outFile);
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, assetManager, version + ".txz", outFile)) {
+                Log.e("ImageFsInstaller", "Failed to extract " + version + ".txz from assets");
+            }
         }
     }
 
-    public static void installWineFromDownloads(final Context context) {
+    /**
+     * Returns false if a downloaded Wine archive failed to extract; that archive is deleted so the next
+     * attempt downloads it again. A version that was never downloaded is skipped as before.
+     */
+    public static boolean installWineFromDownloads(final Context context) {
         String[] versions = context.getResources().getStringArray(R.array.bionic_wine_entries);
         File rootDir = ImageFs.find(context).getRootDir();
         ImageFs imageFs = ImageFs.find(context);
+        boolean ok = true;
         for (String version : versions) {
             File downloaded = new File(imageFs.getFilesDir(), version + ".txz");
+            if (!downloaded.isFile()) continue;
             File outFile = new File(rootDir, "/opt/" + version);
             outFile.mkdirs();
-            TarCompressorUtils.extract(
+            if (!TarCompressorUtils.extract(
                 TarCompressorUtils.Type.XZ,
                 downloaded,
                 outFile
-            );
+            )) {
+                Log.e("ImageFsInstaller", "Failed to extract " + downloaded.getName() + "; deleting it so it is downloaded again");
+                downloaded.delete();
+                ok = false;
+            }
         }
+        return ok;
     }
 
     // The bionic preloads ship as flat assets (src/modern/assets/); copy them next to the
@@ -198,13 +211,18 @@ public abstract class ImageFsInstaller {
                 Log.d("ImageFsInstaller", "Successfully installed system files");
                 ContainerManager containerManager = new ContainerManager(context);
 
-                installWineFromDownloads(context);
-                installGuestLibs(context);
-                imageFs.createImgVersionFile(LATEST_VERSION);
-                resetContainerImgVersions(context);
+                // The version file marks the install complete, so it is written only when every part extracted.
+                success = installWineFromDownloads(context);
+                success &= installGuestLibs(context);
+                if (success) {
+                    imageFs.createImgVersionFile(LATEST_VERSION);
+                    resetContainerImgVersions(context);
 
-                // Clear Steam DLL markers for all games
-                clearSteamDllMarkers(context, containerManager);
+                    // Clear Steam DLL markers for all games
+                    clearSteamDllMarkers(context, containerManager);
+                } else {
+                    Log.e("ImageFsInstaller", "Failed to install Wine or guest libraries; not marking the image installed");
+                }
             }
             else {
                 Log.e("ImageFsInstaller", "Failed to install system files");
@@ -218,17 +236,20 @@ public abstract class ImageFsInstaller {
         });
     }
 
-    private static void installGuestLibs(Context ctx) {
+    private static boolean installGuestLibs(Context ctx) {
         final String ASSET_TAR = "redirect.tzst";          // ➊  add this to assets/
         File imagefs = new File(ctx.getFilesDir(), "imagefs");
         // ➋  Unpack straight into imagefs, preserving relative paths.
         try (InputStream in  = ctx.getAssets().open(ASSET_TAR)) {
-            TarCompressorUtils.extract(
+            if (!TarCompressorUtils.extract(
                     TarCompressorUtils.Type.ZSTD,      // you said .tzst
-                    in, imagefs);                      // helper already exists in the project
+                    in, imagefs)) {                    // helper already exists in the project
+                Log.e("ImageFsInstaller", "redirect deploy failed: could not extract " + ASSET_TAR);
+                return false;
+            }
         } catch (IOException e) {
             Log.e("ImageFsInstaller", "redirect deploy failed", e);
-            return;
+            return false;
         }
 
         // ➌  Make sure the new libs are world-readable / executable
@@ -251,20 +272,26 @@ public abstract class ImageFsInstaller {
             );
 
             if (extrasFile != null && extrasFile.exists()) {
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, extrasFile, imagefs);
+                if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, extrasFile, imagefs)) {
+                    // The cache is only checked for a non-empty file, so a truncated download would be reused forever.
+                    Log.e("ImageFsInstaller", "Failed to extract extras.tzst; deleting the cached file so it is downloaded again");
+                    extrasFile.delete();
+                    return false;
+                }
             } else {
                 Log.e("ImageFsInstaller", "Failed to download extras.tzst");
-                return;
+                return false;
             }
         } catch (Exception e) {
             Log.e("ImageFsInstaller", "extras download/extract failed", e);
-            return;
+            return false;
         }
 
         // ➌  Make sure the new libs are world-readable / executable
         chmod(new File(imagefs, "generate_interfaces_file.exe"));
         chmod(new File(imagefs, "Steamless/Steamless.CLI.exe"));
         chmod(new File(imagefs, "opt/mono-gecko-offline/wine-mono-11.0.0-x86.msi"));
+        return true;
     }
 
     private static void chmod(File f) { if (f.exists()) FileUtils.chmod(f, 0755);}
@@ -370,7 +397,11 @@ public abstract class ImageFsInstaller {
 
             File containerPatternDir = new File(context.getCacheDir(), "container_pattern_gamenative");
             FileUtils.delete(containerPatternDir);
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, assetManager, "container_pattern_gamenative.tzst", containerPatternDir);
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, assetManager, "container_pattern_gamenative.tzst", containerPatternDir)) {
+                Log.e("ImageFsInstaller", "Failed to extract container_pattern_gamenative.tzst");
+                FileUtils.delete(containerPatternDir);
+                return;
+            }
 
             File containerSystem32Dir = new File(containerPatternDir, ".wine/drive_c/windows/system32");
             File containerSysWoW64Dir = new File(containerPatternDir, ".wine/drive_c/windows/syswow64");
@@ -423,7 +454,12 @@ public abstract class ImageFsInstaller {
 
                 File outputFile = new File(context.getCacheDir(), "container_pattern_gamenative.tzst");
                 FileUtils.delete(outputFile);
-                TarCompressorUtils.compress(TarCompressorUtils.Type.ZSTD, new File(containerPatternDir, ".wine"), outputFile, 22);
+                File commonDllsFile = new File(context.getCacheDir(), "common_dlls.json");
+                if (!TarCompressorUtils.compress(TarCompressorUtils.Type.ZSTD, new File(containerPatternDir, ".wine"), outputFile, 22)) {
+                    // compress() already removed the partial archive; the DLL list belongs to it.
+                    Log.e("ImageFsInstaller", "Failed to compress container_pattern_gamenative.tzst");
+                    FileUtils.delete(commonDllsFile);
+                }
 
                 FileUtils.delete(containerPatternDir);
                 // preloaderDialog.closeOnUiThread();

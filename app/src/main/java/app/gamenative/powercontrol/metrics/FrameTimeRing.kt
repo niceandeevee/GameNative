@@ -20,9 +20,27 @@ object FrameTimeRing {
     @Volatile
     private var recording = false
 
+    @Volatile
+    private var producerThread: Thread? = null
+
+    /**
+     * Kernel thread id of the thread that last recorded a frame (the present/publish thread),
+     * 0 before the first frame. Read by [app.gamenative.powercontrol.AdpfHintSession].
+     */
+    @Volatile
+    var producerTid: Int = 0
+        private set
+
     @JvmStatic
     fun record() {
         if (!recording) return
+        // The tid is looked up only when the recording thread changes, so the steady state
+        // stays a reference compare.
+        val thread = Thread.currentThread()
+        if (thread !== producerThread) {
+            producerThread = thread
+            producerTid = android.os.Process.myTid()
+        }
         val index = writeIndex.getAndIncrement()
         timestampsNs[(index and MASK).toInt()] = System.nanoTime()
     }
@@ -35,6 +53,8 @@ object FrameTimeRing {
 
     fun stop() {
         recording = false
+        producerThread = null
+        producerTid = 0
     }
 
     fun isRecording(): Boolean = recording

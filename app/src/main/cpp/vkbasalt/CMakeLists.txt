@@ -2,6 +2,11 @@
 # Built as its own layer so it never clashes with the vkBasalt in the extra_libs package.
 cmake_minimum_required(VERSION 3.18)
 
+# CPU tuning (cpu.cmake) and full LTO for release builds, like GameNative's other native libraries.
+if (ANDROID)
+    include(${CMAKE_CURRENT_LIST_DIR}/../lto.cmake)
+endif ()
+
 file(GLOB VKBASALT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.c ${CMAKE_CURRENT_SOURCE_DIR}/reshade/*.cpp)
 
 add_library(vkbasalt_gn SHARED ${VKBASALT_SOURCES})

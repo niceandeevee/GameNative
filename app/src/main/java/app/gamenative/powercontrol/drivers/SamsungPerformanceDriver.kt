@@ -32,6 +32,14 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
          * Check if device is a Samsung device
          * This is a quick check before attempting SDK initialization
          */
+        /** One line on whether the Samsung boost works, for crash and debug reports; null until the driver starts. */
+        @Volatile
+        var boostStatus: String? = null
+            private set
+
+        @Volatile
+        private var rejectionLogged = false
+
         fun isSamsungDevice(): Boolean {
             return android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
         }
@@ -69,14 +77,17 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             SPerf.setDebugModeEnabled(false)
             if (!SPerf.initialize(context)) {
                 Timber.tag(TAG).w("Samsung Performance SDK not available: boost library did not load")
+                boostStatus = "unavailable (boost library did not load)"
                 null
             } else {
                 PerformanceManager.getInstance().also { pm ->
                     if (pm == null) {
                         Timber.tag(TAG).w("Samsung Performance SDK not available: no PerformanceManager")
+                        boostStatus = "unavailable (no PerformanceManager)"
                     } else {
                         isSamsungSdkAvailable = true
                         boostTimeoutMs = readMaxTimeout()
+                        boostStatus = "SDK ${SPerf.getVersionName()} ready"
                         Timber.tag(TAG).i(
                             "Samsung Performance SDK ${SPerf.getVersionName()} initialized; boost timeout " +
                                 (if (boostTimeoutMs == TIMEOUT_INF) "unlimited" else "${boostTimeoutMs}ms (refreshed)"),
@@ -86,6 +97,7 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
             }
         } catch (e: Throwable) {
             Timber.tag(TAG).w("Samsung Performance SDK not available: ${e.message}")
+            boostStatus = "unavailable (${e.javaClass.simpleName}: ${e.message})"
             null
         }
     }
@@ -129,6 +141,13 @@ class SamsungPerformanceDriver(private val context: Context) : PerformanceDriver
     /** Sends a boost request; the SDK reports failure as a negative return code rather than an exception. */
     private fun requestBoost(params: CustomParams) {
         val result = performanceManager?.start(params) ?: error("Performance Manager unavailable")
+        if (result < 0) {
+            boostStatus = "boost requests rejected (code $result)"
+            if (!rejectionLogged) {
+                rejectionLogged = true
+                Timber.tag(TAG).w("Samsung boost rejected by the system (code %d); CPU/GPU boosts are off", result)
+            }
+        }
         check(result >= 0) { "boost request rejected (code $result)" }
     }
 

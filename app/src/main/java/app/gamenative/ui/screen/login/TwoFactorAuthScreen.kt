@@ -132,6 +132,8 @@ private fun TwoFactorTextField(
 
     LaunchedEffect(true) {
         focusRequester.requestFocus()
+        // Focus alone no longer opens the keyboard on newer Android versions
+        keyboardController?.show()
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {

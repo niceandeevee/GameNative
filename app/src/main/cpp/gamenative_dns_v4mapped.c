@@ -43,7 +43,45 @@ typedef uint64_t android_net_handle_t;
  */
 static int (*res_network_query_fn)(unsigned, const char *, int, int, uint32_t);
 static int (*res_network_result_fn)(int, int *, uint8_t *, size_t);
+/*
+ * Fallback when libnetd_client.so (a non-NDK platform library) cannot be
+ * opened: the public NDK resolver in libandroid.so (API 29).  It is only
+ * dlopen()ed in that case because of the linking problems described above.
+ */
+static int (*ndk_res_nquery_fn)(uint64_t, const char *, int, int, uint32_t);
+static int (*ndk_res_nresult_fn)(int, int *, uint8_t *, size_t);
 static pthread_once_t android_resolver_once = PTHREAD_ONCE_INIT;
+
+int android_res_nquery(uint64_t network, const char *dname,
+                       int ns_class, int ns_type, uint32_t flags);
+int android_res_nresult(int fd, int *rcode, uint8_t *answer, size_t anslen);
+
+static void resolve_ndk_resolver(void)
+{
+    void *handle = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    void *query, *result;
+
+    if (!handle)
+    {
+        DNS_LOG("dlopen(libandroid.so) failed: %s", dlerror());
+        return;
+    }
+
+    /* dlsym() on the handle searches libandroid and its dependencies, not this
+     * preloaded shim; still refuse our own exports to rule out recursion. */
+    query = dlsym(handle, "android_res_nquery");
+    result = dlsym(handle, "android_res_nresult");
+    if (!query || !result ||
+        query == (void *)android_res_nquery || result == (void *)android_res_nresult)
+    {
+        DNS_LOG("libandroid.so resolver symbols are unavailable");
+        dlclose(handle);
+        return;
+    }
+    ndk_res_nquery_fn = query;
+    ndk_res_nresult_fn = result;
+    DNS_LOG("using libandroid.so resolver fallback");
+}
 
 static void resolve_android_resolver(void)
 {
@@ -52,13 +90,26 @@ static void resolve_android_resolver(void)
     if (!handle)
     {
         DNS_LOG("dlopen(libnetd_client.so) failed: %s", dlerror());
+        resolve_ndk_resolver();
         return;
     }
 
     res_network_query_fn = dlsym(handle, "resNetworkQuery");
     res_network_result_fn = dlsym(handle, "resNetworkResult");
     if (!res_network_query_fn || !res_network_result_fn)
+    {
         DNS_LOG("Android async resolver symbols are unavailable");
+        res_network_query_fn = NULL;
+        res_network_result_fn = NULL;
+        resolve_ndk_resolver();
+    }
+}
+
+static int android_resolver_available(void)
+{
+    pthread_once(&android_resolver_once, resolve_android_resolver);
+    return (res_network_query_fn && res_network_result_fn) ||
+           (ndk_res_nquery_fn && ndk_res_nresult_fn);
 }
 
 /*
@@ -71,7 +122,11 @@ int android_res_nquery(android_net_handle_t network, const char *dname,
                        int ns_class, int ns_type, uint32_t flags)
 {
     pthread_once(&android_resolver_once, resolve_android_resolver);
-    if (!res_network_query_fn) return -ENOSYS;
+    if (!res_network_query_fn)
+    {
+        if (ndk_res_nquery_fn) return ndk_res_nquery_fn(network, dname, ns_class, ns_type, flags);
+        return -ENOSYS;
+    }
     if (network && (uint32_t)network != 0xcafed00d) return -ENONET;
     return res_network_query_fn((unsigned)(network >> 32), dname, ns_class,
                                 ns_type, flags);
@@ -80,7 +135,11 @@ int android_res_nquery(android_net_handle_t network, const char *dname,
 int android_res_nresult(int fd, int *rcode, uint8_t *answer, size_t anslen)
 {
     pthread_once(&android_resolver_once, resolve_android_resolver);
-    if (!res_network_result_fn) return -ENOSYS;
+    if (!res_network_result_fn)
+    {
+        if (ndk_res_nresult_fn) return ndk_res_nresult_fn(fd, rcode, answer, anslen);
+        return -ENOSYS;
+    }
     return res_network_result_fn(fd, rcode, answer, anslen);
 }
 
@@ -106,8 +165,7 @@ int res_query(const char *name, int dns_class, int type,
     struct pollfd query_poll;
     int fd, poll_result, rcode = 0, result;
 
-    pthread_once(&android_resolver_once, resolve_android_resolver);
-    if (!res_network_query_fn || !res_network_result_fn)
+    if (!android_resolver_available())
     {
         h_errno = NO_RECOVERY;
         errno = ENOSYS;

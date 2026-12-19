@@ -1275,7 +1275,7 @@ private fun Preview_ContainerConfigDialog() {
             fexcoreVersion = DefaultVersion.FEXCORE,
             fexcoreTSOMode = "Fast",
             fexcoreX87Mode = "Fast",
-            fexcoreMultiBlock = "Disabled",
+            fexcoreMultiBlock = "Enabled",
             language = "english",
         )
         ContainerConfigDialog(

@@ -44,6 +44,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
+import app.gamenative.data.SteamApp
 import app.gamenative.enums.LoginResult
 import app.gamenative.data.StoreGameDetails
 import app.gamenative.enums.Marker
@@ -238,9 +239,31 @@ class SteamAppScreen : BaseAppScreen() {
         libraryItem: LibraryItem,
     ): GameDisplayInfo {
         val gameId = libraryItem.gameId
-        val appInfo = remember(libraryItem.appId) {
-            SteamService.getAppInfoOf(gameId)
-        } ?: return GameDisplayInfo(
+        // Bumped on install-status events so the IO load below re-runs.
+        var installStatusVersion by remember(libraryItem.appId) { mutableIntStateOf(0) }
+        DisposableEffect(gameId) {
+            val listener: (AndroidEvent.LibraryInstallStatusChanged) -> Unit = { event ->
+                if (event.appId == gameId) installStatusVersion++
+            }
+            PluviaApp.events.on<AndroidEvent.LibraryInstallStatusChanged, Unit>(listener)
+            onDispose {
+                PluviaApp.events.off<AndroidEvent.LibraryInstallStatusChanged, Unit>(listener)
+            }
+        }
+        // App row, install state, dir and its mtime: loaded together on IO instead of
+        // several blocking DB lookups during composition.
+        val loaded by produceState<DisplayLoad?>(initialValue = null, libraryItem.appId, installStatusVersion) {
+            value = withContext(Dispatchers.IO) {
+                val app = SteamService.getAppInfoOfSuspend(gameId) ?: return@withContext null
+                val installedApp = SteamService.getInstalledAppSuspend(gameId)
+                val dirPath = SteamService.getAppDirPath(app, installedApp)
+                val installed = MarkerUtils.hasMarker(dirPath, Marker.DOWNLOAD_COMPLETE_MARKER)
+                val dir = File(dirPath)
+                val lastModified = if (installed && dir.exists()) dir.lastModified() else null
+                DisplayLoad(app, installed, dirPath, lastModified)
+            }
+        }
+        val appInfo = loaded?.app ?: return GameDisplayInfo(
             name = libraryItem.name,
             developer = "",
             releaseDate = 0L,
@@ -251,21 +274,7 @@ class SteamAppScreen : BaseAppScreen() {
             storePageTarget = StorePageResolver.steam(gameId),
         )
 
-        var isInstalled by remember(libraryItem.appId) {
-            mutableStateOf(SteamService.isAppInstalled(gameId))
-        }
-
-        DisposableEffect(gameId) {
-            val listener: (AndroidEvent.LibraryInstallStatusChanged) -> Unit = { event ->
-                if (event.appId == gameId) {
-                    isInstalled = SteamService.isAppInstalled(gameId)
-                }
-            }
-            PluviaApp.events.on<AndroidEvent.LibraryInstallStatusChanged, Unit>(listener)
-            onDispose {
-                PluviaApp.events.off<AndroidEvent.LibraryInstallStatusChanged, Unit>(listener)
-            }
-        }
+        val isInstalled = loaded?.isInstalled == true
 
         // Get hero image URL
         val heroImageUrl = remember(appInfo.id) {
@@ -282,13 +291,7 @@ class SteamAppScreen : BaseAppScreen() {
         }
 
         // Get install location
-        val installLocation = remember(isInstalled, gameId) {
-            if (isInstalled) {
-                getAppDirPath(gameId)
-            } else {
-                null
-            }
-        }
+        val installLocation = if (isInstalled) loaded?.dirPath else null
 
         // Get size on disk (async, will update via state)
         var sizeOnDisk by remember { mutableStateOf<String?>(null) }
@@ -317,15 +320,10 @@ class SteamAppScreen : BaseAppScreen() {
         }
 
         // Get last played text
-        val lastPlayedText = remember(isInstalled, gameId) {
-            if (isInstalled) {
-                val path = getAppDirPath(gameId)
-                val file = File(path)
-                if (file.exists()) {
-                    SteamUtils.fromSteamTime((file.lastModified() / 1000).toInt())
-                } else {
-                    context.getString(R.string.steam_never)
-                }
+        val dirLastModified = loaded?.dirLastModified
+        val lastPlayedText = remember(isInstalled, dirLastModified) {
+            if (isInstalled && dirLastModified != null) {
+                SteamUtils.fromSteamTime((dirLastModified / 1000).toInt())
             } else {
                 context.getString(R.string.steam_never)
             }
@@ -364,6 +362,45 @@ class SteamAppScreen : BaseAppScreen() {
             ),
             storePageTarget = StorePageResolver.steam(gameId),
         )
+    }
+
+    private data class DisplayLoad(
+        val app: SteamApp,
+        val isInstalled: Boolean,
+        val dirPath: String,
+        val dirLastModified: Long?,
+    )
+
+    // First frame: in-memory values only (list's install state, live download job). The real
+    // values come from loadInstallFlags right after.
+    override fun initialInstallFlags(context: Context, libraryItem: LibraryItem): BaseAppScreen.InstallFlags =
+        BaseAppScreen.InstallFlags(
+            isInstalled = libraryItem.isInstallComplete,
+            isValidToDownload = false,
+            isDownloading = isDownloading(context, libraryItem),
+            downloadProgress = getDownloadProgress(context, libraryItem),
+            hasPartialDownload = false,
+            hasLeftoverInstall = false,
+        )
+
+    // One steam_app + one app_info read on IO; every flag is derived from them (same results as
+    // the individual isInstalled / isValidToDownload / hasPartialDownload / hasLeftoverInstall).
+    override suspend fun loadInstallFlags(context: Context, libraryItem: LibraryItem): BaseAppScreen.InstallFlags {
+        val gameId = libraryItem.gameId
+        return withContext(Dispatchers.IO) {
+            val app = SteamService.getAppInfoOfSuspend(gameId)
+            val installedApp = SteamService.getInstalledAppSuspend(gameId)
+            val dirPath = SteamService.getAppDirPath(app, installedApp)
+            val installed = MarkerUtils.hasMarker(dirPath, Marker.DOWNLOAD_COMPLETE_MARKER)
+            BaseAppScreen.InstallFlags(
+                isInstalled = installed,
+                isValidToDownload = app?.depots?.isNotEmpty() == true,
+                isDownloading = isDownloading(context, libraryItem),
+                downloadProgress = getDownloadProgress(context, libraryItem),
+                hasPartialDownload = SteamService.hasPartialDownloadSuspend(gameId, dirPath),
+                hasLeftoverInstall = installedApp != null && !installed,
+            )
+        }
     }
 
     override fun isInstalled(context: Context, libraryItem: LibraryItem): Boolean {

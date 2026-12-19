@@ -107,28 +107,39 @@ object PrefManager {
         }
     }
 
+    private val initialized = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Called from several entry points (Application, activities, services). Only the first call does the work:
+     * every later call used to queue removal writes that dropped the in-memory snapshot, so reads went back
+     * to blocking on disk during startup. The one-time migration of old plain-text keys runs off the main
+     * thread and only writes when an old key is actually present.
+     */
     fun init(context: Context) {
         dataStore = context.datastore
-        scope.launch { refreshSnapshot() }
+        if (!initialized.compareAndSet(false, true)) return
+        scope.launch {
+            refreshSnapshot()
 
-        // Note: Should remove after a few release versions. we've moved to encrypted values.
-        val oldPassword = stringPreferencesKey("password")
-        removePref(oldPassword)
+            // Note: Should remove after a few release versions. we've moved to encrypted values.
+            val oldPassword = stringPreferencesKey("password")
+            if (getPref(oldPassword, "").isNotEmpty()) removePref(oldPassword)
 
-        val oldAccessToken = stringPreferencesKey("access_token")
-        val oldRefreshToken = stringPreferencesKey("refresh_token")
-        getPref(oldAccessToken, "").let {
-            if (it.isNotEmpty()) {
-                Timber.i("Converting old access token to encrypted")
-                accessToken = it
-                removePref(oldAccessToken)
+            val oldAccessToken = stringPreferencesKey("access_token")
+            val oldRefreshToken = stringPreferencesKey("refresh_token")
+            getPref(oldAccessToken, "").let {
+                if (it.isNotEmpty()) {
+                    Timber.i("Converting old access token to encrypted")
+                    accessToken = it
+                    removePref(oldAccessToken)
+                }
             }
-        }
-        getPref(oldRefreshToken, "").let {
-            if (it.isNotEmpty()) {
-                Timber.i("Converting old refresh token to encrypted")
-                refreshToken = it
-                removePref(oldRefreshToken)
+            getPref(oldRefreshToken, "").let {
+                if (it.isNotEmpty()) {
+                    Timber.i("Converting old refresh token to encrypted")
+                    refreshToken = it
+                    removePref(oldRefreshToken)
+                }
             }
         }
     }
@@ -442,7 +453,7 @@ object PrefManager {
 
     private val FEXCORE_MULTIBLOCK = stringPreferencesKey("fexcore_multiblock")
     var fexcoreMultiBlock: String
-        get() = getPref(FEXCORE_MULTIBLOCK, "Disabled")
+        get() = getPref(FEXCORE_MULTIBLOCK, "Enabled")
         set(value) {
             setPref(FEXCORE_MULTIBLOCK, value)
         }
@@ -821,7 +832,7 @@ object PrefManager {
 
     private val STRICT_SHADER_MATH = booleanPreferencesKey("strictShaderMath")
     var strictShaderMath: Boolean
-        get() = getPref(STRICT_SHADER_MATH, true)
+        get() = getPref(STRICT_SHADER_MATH, false)
         set(value) {
             setPref(STRICT_SHADER_MATH, value)
         }

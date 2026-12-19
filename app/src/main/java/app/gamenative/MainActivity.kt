@@ -51,6 +51,7 @@ import app.gamenative.ui.util.SnackbarHostController
 import app.gamenative.utils.AnimatedPngDecoder
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.IconDecoder
 import app.gamenative.service.cloud.PendingSaveUploads
 import app.gamenative.service.cloud.SaveUploadService
@@ -60,6 +61,8 @@ import app.gamenative.ui.util.SnackbarManager
 import com.skydoves.landscapist.coil.LocalCoilImageLoader
 import com.winlator.core.AppUtils
 import com.winlator.inputcontrols.ControllerManager
+import com.winlator.xenvironment.components.ALSAServerComponent
+import com.winlator.xenvironment.components.PulseAudioComponent
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -185,6 +188,10 @@ class MainActivity : ComponentActivity() {
     // Add a property to keep a reference to the orientation sensor listener
     private var orientationSensorListener: OrientationEventListener? = null
     private var desiredSystemUiVisible: Boolean = false
+
+    // Set in onStop (not on a rotation) and cleared in onResume: the app really went to the background,
+    // rather than only being paused behind a dialog or the notification shade.
+    private var wasStopped: Boolean = false
 
     // Cover-art image loader; held so we can drop its GPU-backed bitmap cache when
     // the library is backgrounded (e.g. while a game is running) to free memory.
@@ -536,6 +543,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        if (wasStopped) {
+            wasStopped = false
+            FexCodeCaches.onAppForegrounded()
+            recoverAudioAfterBackground()
+        }
+
 
 
     }
@@ -567,6 +580,21 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /**
+     * Android 17 ignores the start of audio playback from an app in the background, so a stream started
+     * or restarted while the app was away (suspend policy "never", a routing change) can stay silent.
+     * Once the app is back in front, the ALSA tracks are rebuilt and the PulseAudio sink reopened.
+     */
+    private fun recoverAudioAfterBackground() {
+        val environment = PluviaApp.xEnvironment ?: return
+        try {
+            environment.getComponent(ALSAServerComponent::class.java)?.recoverAfterBackground()
+            environment.getComponent(PulseAudioComponent::class.java)?.recoverAfterBackground()
+        } catch (e: Exception) {
+            Timber.w(e, "Could not restart audio after the background")
+        }
+    }
+
     // Add cleanup when app is backgrounded
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -580,6 +608,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) {
+            wasStopped = true
+            // The FEX code cache compile runs only while the app is in front; what it does not finish
+            // is built on the booting screen before the next launch.
+            FexCodeCaches.onAppBackgrounded()
+        }
         orientationSensorListener?.disable()
         orientationSensorListener = null
         // enable auto-stop behavior if backgrounded

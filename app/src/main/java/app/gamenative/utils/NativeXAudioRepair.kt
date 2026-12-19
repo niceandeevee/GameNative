@@ -28,6 +28,11 @@ object NativeXAudioRepair {
     )
     private val ALL_DLLS = CABINET_DLLS.values.flatten()
 
+    /** The DLL slots [ensure] checks in [windowsDir] (32- and 64-bit), so a caller can tell when they changed. */
+    fun dllFiles(windowsDir: File): List<File> = ALL_DLLS.flatMap { dll ->
+        listOf(File(windowsDir, "syswow64/$dll"), File(windowsDir, "system32/$dll"))
+    }
+
     private const val WINE_BUILTIN_MARKER = "Wine builtin DLL"
     private const val MAX_SEARCH_DEPTH = 6
 

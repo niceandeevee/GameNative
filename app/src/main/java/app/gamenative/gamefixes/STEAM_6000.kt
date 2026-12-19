@@ -75,6 +75,9 @@ val STEAM_Fix_6000: KeyedGameFix = KeyedCompositeGameFix(
         // The game logic runs on one thread, so this is the largest FEX speedup for it. A rare hang or crash
         // from its audio/streaming threads would point here; the user can switch the preset back.
         ContainerSettingDefaultFix.fexCorePreset(FEXCorePreset.PERFORMANCE),
+        // FEX keeps the x86 code it translates in %LOCALAPPDATA%\fex-emu\DiskCache (in the prefix) and reuses it on
+        // the next launch, so startup and loads don't translate the same code again (set only when the user hasn't).
+        WineEnvVarFix(mapOf("FEX_DISKCACHE" to "1")),
         BinaryPatchFix(
             targetRelativePath = "GameData/System/Engine.dll",
             expectedFileLength = 4_829_184L,

@@ -753,6 +753,8 @@ void VulkanRendererContext::destroyWinTex(WinTex& wt) {
         
         WinTex deferred = wt;
         deferred.isAHB = false;
+        // A frame being recorded right now (snapshot taken, not yet submitted) gets serial + 1.
+        deferred.retireAfter = submitSerial.load(std::memory_order_acquire) + 1;
         deleteQueue.push_back(deferred);
     }
     wt={};
@@ -1279,14 +1281,37 @@ ok=true;}catch(...){}
         std::lock_guard<std::mutex> lk(renderMutex);
 
         if (!deleteQueue.empty()) {
-            for (auto& wt:deleteQueue) {
+            // The current slot's fence was waited above, but with two frames in flight the other slot's frame
+            // may still be sampling these textures. Free an entry only when every frame submitted up to its
+            // retireAfter has completed: a slot whose fence was submitted later than that was waited before
+            // reuse, so only slots still holding a serial <= retireAfter need their fence signalled.
+            const uint64_t submitted = submitSerial.load(std::memory_order_relaxed);
+            bool slotDone[MAX_FRAMES_IN_FLIGHT];
+            for (uint32_t s = 0; s < MAX_FRAMES_IN_FLIGHT; s++) {
+                VkFence f = s < inFlightFences.size() ? inFlightFences[s] : VK_NULL_HANDLE;
+                if (slotSerial[s] == 0 || f == VK_NULL_HANDLE) slotDone[s] = true;
+                else if (s == currentFrame && currentFenceWaited) slotDone[s] = true;
+                else slotDone[s] = vk_.GetFenceStatus && vk_.GetFenceStatus(device, f) == VK_SUCCESS;
+            }
+            size_t kept = 0;
+            for (size_t i = 0; i < deleteQueue.size(); i++) {
+                WinTex& wt = deleteQueue[i];
+                bool safe = wt.retireAfter <= submitted;
+                for (uint32_t s = 0; safe && s < MAX_FRAMES_IN_FLIGHT; s++) {
+                    if (slotSerial[s] <= wt.retireAfter && !slotDone[s]) safe = false;
+                }
+                if (!safe) {
+                    if (kept != i) deleteQueue[kept] = wt;
+                    kept++;
+                    continue;
+                }
                 if (wt.ds  !=VK_NULL_HANDLE) vk_.FreeDescriptorSets(device,winTexPool,1,&wt.ds);
                 if (wt.view!=VK_NULL_HANDLE) vk_.DestroyImageView(device,wt.view,nullptr);
                 if (wt.img !=VK_NULL_HANDLE) vk_.DestroyImage(device,wt.img,nullptr);
                 if (wt.mem !=VK_NULL_HANDLE) vk_.FreeMemory(device,wt.mem,nullptr);
                 if (wt.stg !=VK_NULL_HANDLE){vk_.DestroyBuffer(device,wt.stg,nullptr);vk_.FreeMemory(device,wt.stgMem,nullptr);}
             }
-            deleteQueue.clear();
+            deleteQueue.resize(kept);
         }
 
         ox=sceneOffsetX; oy=sceneOffsetY; sx=sceneScaleX; sy=sceneScaleY;
@@ -1437,6 +1462,7 @@ ok=true;}catch(...){}
             vk_.CreateFence(device,&fi,nullptr,&inFlightFences[currentFrame]);
             return;
         }
+        slotSerial[currentFrame] = submitSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
         if (!toXr) {
             VkSwapchainKHR scs[]={swapchain};
             VkPresentInfoKHR pi{}; pi.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1494,6 +1520,7 @@ ok=true;}catch(...){}
         recoverAcquiredFrame();
         return;
     }
+    slotSerial[currentFrame] = submitSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
 
     if (!toXr) {
         bool genPresentOutOfDate = false;

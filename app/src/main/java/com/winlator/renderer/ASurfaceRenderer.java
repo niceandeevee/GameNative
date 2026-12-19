@@ -108,6 +108,9 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
 
     private final java.util.HashMap<Integer, WindowSurface> windowSurfaces = new java.util.HashMap<>();
 
+    /** Per-window scene logging. Off: its arguments are boxed into a new array for every window on every scene update. */
+    private static final boolean DEBUG_SCENE = false;
+
     private static class WindowGeometry {
         final Rect src = new Rect();
         final Rect dst = new Rect();
@@ -357,7 +360,7 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
     }
 
     private void pushRenderList() {
-        Timber.d("pushRenderList");
+        if (DEBUG_SCENE) Timber.d("pushRenderList");
         nativeBeginTransaction();
         HashSet<Integer> visibleIds = new HashSet<>();
         for (int i = 0; i < renderListSize; i++) {
@@ -406,7 +409,7 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
                     || !geom.dst.equals(ws.lastDst)
                     || !geom.src.equals(ws.lastSrc);
 
-            Timber.d(" [renderList i=%d] id=%d cls='%s' rootX=%d rootY=%d contentW=%d contentH=%d" +
+            if (DEBUG_SCENE) Timber.d(" [renderList i=%d] id=%d cls='%s' rootX=%d rootY=%d contentW=%d contentH=%d" +
                             " srcW=%d srcH=%d" +
                             " isDesktop=%b isDesktopChild=%b parentId=%d" +
                             " dst=[%d,%d,%d,%d] src=[%d,%d,%d,%d] needsUpdate=%b geometryOk=%b",
@@ -518,7 +521,7 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
         out.src.set(0, 0, w, h);
 
         if (isDesktopWindow && rootX == 0 && rootY == 0) {
-            Timber.d("  computeWindowRect -> FULLSCREEN branch (isDesktopWindow=%b rootX=%d rootY=%d)",
+            if (DEBUG_SCENE) Timber.d("  computeWindowRect -> FULLSCREEN branch (isDesktopWindow=%b rootX=%d rootY=%d)",
                     isDesktopWindow, rootX, rootY);
 
             computeLetterboxRect(w, h, surfaceWidth, surfaceHeight, out.dst);
@@ -528,7 +531,7 @@ public class ASurfaceRenderer implements WindowManager.OnWindowModificationListe
             cachedDesktopSrcH = h;
         } else if (isDesktopChild && cachedDesktopDst != null &&
                 cachedDesktopSrcW > 0 && cachedDesktopSrcH > 0) {
-            Timber.d("  computeWindowRect -> DESKTOP_CHILD branch cachedDst=[%d,%d,%d,%d] srcW=%d srcH=%d",
+            if (DEBUG_SCENE) Timber.d("  computeWindowRect -> DESKTOP_CHILD branch cachedDst=[%d,%d,%d,%d] srcW=%d srcH=%d",
                     cachedDesktopDst.left, cachedDesktopDst.top,
                     cachedDesktopDst.right, cachedDesktopDst.bottom,
                     cachedDesktopSrcW, cachedDesktopSrcH);

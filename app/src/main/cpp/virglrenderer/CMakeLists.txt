@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project(VirGLRenderer)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../lto.cmake)
+
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wno-unused-function -Wimplicit-function-declaration")
 
 include_directories(src

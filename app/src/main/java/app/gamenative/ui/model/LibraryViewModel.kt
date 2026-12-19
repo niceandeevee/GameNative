@@ -147,7 +147,9 @@ class LibraryViewModel @Inject constructor(
                 .map { it.appInfoSortType.contains(AppFilter.EXPIRED) }
                 .distinctUntilChanged()
                 .flatMapLatest { includeExpired ->
-                    steamAppDao.getAllOwnedApps(includeExpired = includeExpired)
+                    // Debounced during sync: each PICS batch bumps the count, and every bump
+                    // reloads the whole owned list.
+                    steamAppDao.getAllOwnedApps(includeExpired = includeExpired, countDebounceMs = 500L)
                 }
                 .collect { apps ->
                     Timber.tag("LibraryViewModel").d("Collecting ${apps.size} apps")
@@ -367,6 +369,8 @@ class LibraryViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.tag("LibraryViewModel").e(e, "Failed to refresh owned games from server")
             } finally {
+                // Manual refresh rescans Custom Game folders too.
+                CustomGameScanner.invalidateCache()
                 onFilterApps(0).join()
                 _state.update { it.copy(isRefreshing = false) }
             }
@@ -428,6 +432,17 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    // Base-game size per (app, PICS change, branch, licence set). Depots only change with a new
+    // change number, so the resolve+sum is skipped on every later filter pass.
+    private data class SizeCacheKey(
+        val appId: Int,
+        val lastChangeNumber: Int,
+        val branch: String,
+        val licensedDepots: Set<Int>?,
+    )
+    // One entry per app (latest key only), so stale change numbers don't pile up.
+    private val sizeCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<SizeCacheKey, Long>>()
+
     private fun onFilterApps(paginationPage: Int = 0): Job {
         val generation = filterGeneration.incrementAndGet()
         Timber.tag("LibraryViewModel").d("onFilterApps - appList.size: ${appList.size}, isFirstLoad: $isFirstLoad")
@@ -440,7 +455,12 @@ class LibraryViewModel @Inject constructor(
             val currentFilter = AppFilter.getAppType(currentState.appInfoSortType)
 
             // Fetch download directory apps once on IO thread and cache as a HashSet for O(1) lookups
-            val downloadDirectoryApps = DownloadService.getDownloadDirectoryApps() + SteamService.getImportedAppDirs()
+            // Load every app_info row once per pass: reused for imported dirs, installed branch and
+            // install-complete checks instead of one DB query per installed app.
+            val installedAppInfos = SteamService.getAllInstalledAppsSuspend()
+            val installedAppInfoById = installedAppInfos?.associateBy { it.id } ?: emptyMap()
+            val downloadDirectoryApps = DownloadService.getDownloadDirectoryApps() +
+                SteamService.getImportedAppDirs(installedAppInfos)
             val downloadDirectorySet = downloadDirectoryApps.toHashSet()
 
             // Only the signed-in account's own games. No account id yet ⇒ don't filter.
@@ -543,16 +563,27 @@ class LibraryViewModel @Inject constructor(
 
             val steamEntries: List<LibraryEntry> = filteredSteamApps.map { item ->
                 val isInstalled = downloadDirectorySet.contains(SteamService.getAppDirName(item))
+                val installedAppInfo = installedAppInfoById[item.id]
                 val installedBranch = if (isInstalled) {
-                    SteamService.getInstalledApp(item.id)?.branch ?: "public"
+                    installedAppInfo?.branch ?: "public"
                 } else {
                     "public"
                 }
+                // Same check the list badge used to run during composition: complete marker in the
+                // resolved app dir. Only stat folders that can exist (current name, old name, or import).
+                val isInstallComplete = (
+                    isInstalled ||
+                        downloadDirectorySet.contains(item.name) ||
+                        installedAppInfo?.isImported == true
+                    ) && SteamService.isAppInstalled(item, installedAppInfo)
                 // base-game size: ownedDlc=emptyMap excludes DLC depots
                 val licensedDepots = licensedDepotMap[item.id]
-                val resolved = SteamService.resolveDownloadableDepots(item.depots, "", emptyMap(), licensedDepots)
-                val totalSizeBytes = resolved.values.sumOf { depot ->
-                    depot.manifests[installedBranch]?.size ?: depot.manifests.values.firstOrNull()?.size ?: 0L
+                val sizeKey = SizeCacheKey(item.id, item.lastChangeNumber, installedBranch, licensedDepots)
+                val totalSizeBytes = sizeCache[item.id]?.takeIf { it.first == sizeKey }?.second ?: run {
+                    val resolved = SteamService.resolveDownloadableDepots(item.depots, "", emptyMap(), licensedDepots)
+                    resolved.values.sumOf { depot ->
+                        depot.manifests[installedBranch]?.size ?: depot.manifests.values.firstOrNull()?.size ?: 0L
+                    }.also { sizeCache[item.id] = sizeKey to it }
                 }
 
                 // Move appId here
@@ -569,6 +600,7 @@ class LibraryViewModel @Inject constructor(
                         headerImageUrl = item.headerUrl,
                         heroImageUrl = item.getHeroUrl(),
                         sizeBytes = totalSizeBytes,
+                        isInstallComplete = isInstallComplete,
                     ),
                     isInstalled = isInstalled,
                     lastPlayed = lastPlayedFor(appId),

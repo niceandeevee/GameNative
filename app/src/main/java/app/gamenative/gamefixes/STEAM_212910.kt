@@ -39,7 +39,9 @@ val STEAM_Fix_212910: KeyedGameFix = KeyedCompositeGameFix(
     fixes = listOf(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix("dxvk", mapOf("maxDeviceMemory" to "1024")),
-        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1")),
+        // FEX keeps the x86 code it translates in %LOCALAPPDATA%\fex-emu\DiskCache (in the prefix) and reuses it on
+        // the next launch, so startup and loads don't translate the same code again (set only when the user hasn't).
+        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "FEX_DISKCACHE" to "1")),
         // An earlier build set d3d11.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.

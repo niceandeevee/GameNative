@@ -16,6 +16,7 @@ public final class LosslessScaling {
     private static final String CACHE_FP32 = "lossless_fp32.lsfgcache";
 
     static {
+        app.gamenative.PluviaApp.awaitSystemLibraries();
         try {
             System.loadLibrary("vulkan_renderer");
         } catch (Throwable t) {

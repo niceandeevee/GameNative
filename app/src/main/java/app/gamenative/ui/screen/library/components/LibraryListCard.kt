@@ -28,7 +28,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -182,7 +181,7 @@ internal fun ListViewCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    InstallStatusBadge(appInfo = appInfo, isRefreshing = isRefreshing)
+                    InstallStatusBadge(appInfo = appInfo)
 
                 }
 
@@ -199,7 +198,6 @@ internal fun ListViewCard(
 @Composable
 private fun InstallStatusBadge(
     appInfo: LibraryItem,
-    isRefreshing: Boolean,
 ) {
     val isSteam = appInfo.gameSource == GameSource.STEAM
     val downloadInfo = remember(appInfo.appId) {
@@ -209,21 +207,9 @@ private fun InstallStatusBadge(
         mutableFloatStateOf(downloadInfo?.getProgress() ?: 0f)
     }
     val isDownloading = downloadInfo != null && downloadProgress < 1f
-    var isInstalled by remember(appInfo.appId) {
-        mutableStateOf(
-            if (isSteam) {
-                SteamService.isAppInstalled(appInfo.gameId)
-            } else {
-                true // Custom Games always installed
-            },
-        )
-    }
-
-    LaunchedEffect(isRefreshing) {
-        if (!isRefreshing && isSteam) {
-            isInstalled = SteamService.isAppInstalled(appInfo.gameId)
-        }
-    }
+    // Install state comes from the view model's filter pass (refreshed on install changes and
+    // refresh), so rows do no DB or file IO while composing. Custom Games are always installed.
+    val isInstalled = !isSteam || appInfo.isInstallComplete
 
     DisposableEffect(downloadInfo) {
         val onProgress: (Float) -> Unit = { downloadProgress = it }

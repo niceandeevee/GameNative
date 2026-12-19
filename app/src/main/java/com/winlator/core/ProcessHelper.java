@@ -235,7 +235,9 @@ public abstract class ProcessHelper {
             stdoutDrainer = new Thread(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(stdoutStream))) {
                     String l;
-                    while ((l = r.readLine()) != null) stdoutBuf.append(l).append("\n");
+                    while ((l = r.readLine()) != null) {
+                        synchronized (stdoutBuf) { stdoutBuf.append(l).append("\n"); }
+                    }
                 } catch (IOException ignored) {}
             }, "stdout-drainer");
             stdoutDrainer.setDaemon(true);
@@ -246,7 +248,7 @@ public abstract class ProcessHelper {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(stderrStream))) {
                     String l;
                     while ((l = r.readLine()) != null) {
-                        if (includeStderr) stderrBuf.append(l).append("\n");
+                        if (includeStderr) synchronized (stderrBuf) { stderrBuf.append(l).append("\n"); }
                     }
                 } catch (IOException ignored) {}
             }, "stderr-drainer");
@@ -268,6 +270,12 @@ public abstract class ProcessHelper {
                 process.waitFor();
             }
 
+            // Let the drainers read what the process wrote before it exited; closing the pipes first
+            // cut that tail off. Close only afterwards, to unblock a drainer held up by a child that
+            // inherited the pipe and is still running.
+            stdoutDrainer.join(500);
+            stderrDrainer.join(500);
+
             try { stdoutStream.close(); } catch (IOException ignored) {}
             try { stderrStream.close(); } catch (IOException ignored) {}
 
@@ -281,8 +289,8 @@ public abstract class ProcessHelper {
                 stderrDrainer.interrupt();
             }
 
-            output.append(stdoutBuf);
-            if (includeStderr) output.append(stderrBuf);
+            synchronized (stdoutBuf) { output.append(stdoutBuf); }
+            if (includeStderr) synchronized (stderrBuf) { output.append(stderrBuf); }
         } catch (Exception e) {
             output.append("Error: ").append(e.getMessage());
         }
@@ -308,6 +316,50 @@ public abstract class ProcessHelper {
         }
     }
 
+    /**
+     * Reads the pid of a child started with Runtime.exec(). Tries the libcore private "pid" field
+     * (previous behaviour), then a public pid() method if the runtime has one (not part of the
+     * documented Android SDK, so it is looked up by reflection), then parses toString(), which
+     * libcore formats as "Process[pid=1234, ...]". Returns -1 if none works.
+     */
+    static int getPid(java.lang.Process process) {
+        try {
+            Field pidField = process.getClass().getDeclaredField("pid");
+            pidField.setAccessible(true);
+            int pid = pidField.getInt(process);
+            pidField.setAccessible(false);
+            if (pid > 0) return pid;
+        }
+        catch (Throwable e) {
+            Log.w("ProcessHelper", "pid field not readable: " + e);
+        }
+
+        try {
+            Object pid = java.lang.Process.class.getMethod("pid").invoke(process);
+            if (pid instanceof Number && ((Number)pid).longValue() > 0) return ((Number)pid).intValue();
+        }
+        catch (Throwable ignored) {}
+
+        return parsePidFromString(String.valueOf(process));
+    }
+
+    static int parsePidFromString(String text) {
+        if (text == null) return -1;
+        int start = text.indexOf("pid=");
+        if (start < 0) return -1;
+        start += 4;
+        int end = start;
+        while (end < text.length() && Character.isDigit(text.charAt(end))) end++;
+        if (end == start || end - start > 9) return -1;
+        try {
+            int pid = Integer.parseInt(text.substring(start, end));
+            return pid > 0 ? pid : -1;
+        }
+        catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback) {
         int pid = -1;
         java.lang.Process process = null;
@@ -320,10 +372,8 @@ public abstract class ProcessHelper {
 
             process = Runtime.getRuntime().exec(splitCommand(command), envp, workingDir);
 
-            Field pidField = process.getClass().getDeclaredField("pid");
-            pidField.setAccessible(true);
-            pid = pidField.getInt(process);
-            pidField.setAccessible(false);
+            pid = getPid(process);
+            if (pid <= 0) throw new IllegalStateException("Could not read pid of started process");
 
             if (!debugCallbacks.isEmpty()) {
                 createDebugThread(process.getInputStream());

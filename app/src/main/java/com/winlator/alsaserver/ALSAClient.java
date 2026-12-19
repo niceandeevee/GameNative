@@ -1,6 +1,7 @@
 package com.winlator.alsaserver;
 
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRouting;
@@ -53,6 +54,13 @@ public class ALSAClient {
     private static final long MIN_WAIT_NANOS = 1_000_000L;
     private static final long MAX_WAIT_NANOS = 20_000_000L;
     private volatile boolean rebuildTrack = false;
+    // Whether the guest wants the stream playing (prepare/start) rather than paused or stopped. Android 17
+    // ignores play() from an app in the background without an error, so a track built or started then (a
+    // routing change, a game starting its sound behind another app) stayed paused for good: the writes
+    // below drop data while a track isn't playing. They call play() again until the track plays.
+    private volatile boolean wantPlaying = false;
+    private long lastPlayRetryAt = 0;
+    private static final long PLAY_RETRY_MS = 500;
     private volatile long trackBuiltAt = 0;
     private final AudioRouting.OnRoutingChangedListener routingListener = router -> {
         if (SystemClock.elapsedRealtime() - trackBuiltAt > ROUTING_SETTLE_MS) rebuildTrack = true;
@@ -157,11 +165,15 @@ public class ALSAClient {
         this.frameBytes = (byte) (this.channels * this.dataType.byteCount);
         release();
         if (isValidBufferSize()) buildTrack();
+        wantPlaying = true;
     }
 
     private void buildTrack() {
         AudioFormat format = new AudioFormat.Builder().setEncoding(getPCMEncoding(this.dataType)).setSampleRate(this.sampleRate).setChannelMask(getChannelConfig(this.channels)).build();
-        AudioTrack build = new AudioTrack.Builder().setPerformanceMode(this.options.performanceMode).setAudioFormat(format).setBufferSizeInBytes(getBufferSizeInBytes()).build();
+        // USAGE_GAME tells Android this is game audio (the default is USAGE_MEDIA). The content type stays
+        // CONTENT_TYPE_UNKNOWN, the builder's default, so the output routing and effects do not change.
+        AudioAttributes attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
+        AudioTrack build = new AudioTrack.Builder().setAudioAttributes(attributes).setPerformanceMode(this.options.performanceMode).setAudioFormat(format).setBufferSizeInBytes(getBufferSizeInBytes()).build();
         this.rebuildTrack = false;
         this.trackBuiltAt = SystemClock.elapsedRealtime();
         this.audioTrack = build;
@@ -171,7 +183,21 @@ public class ALSAClient {
             build.setVolume(f);
         }
         build.addOnRoutingChangedListener(routingListener, null);
-        build.play();
+        try {
+            build.play();
+        } catch (IllegalStateException e) {
+            // A track that failed to initialise: the writer rebuilds it before its next write.
+            this.rebuildTrack = true;
+        }
+    }
+
+    /**
+     * Asks the writer thread to replace the track before its next write, keeping the stream position
+     * and the guest's play state. Called when the app comes back from the background: a track that
+     * Android kept paused or silent while the app was away is replaced while the app is in front.
+     */
+    public void requestRebuild() {
+        if (this.audioTrack != null) this.rebuildTrack = true;
     }
 
     /** Replaces a track whose output was rerouted or restored, keeping the stream position. */
@@ -183,7 +209,7 @@ public class ALSAClient {
         this.previousUnderrunCount = 0;
         try {
             buildTrack();
-            if (!playing) this.audioTrack.pause();
+            if (!playing && !wantPlaying) this.audioTrack.pause();
         } catch (Exception e) {
             Log.e("ALSAClient", "Could not rebuild the audio track", e);
             this.audioTrack = null;
@@ -191,24 +217,38 @@ public class ALSAClient {
     }
 
     public void start() {
+        wantPlaying = true;
         AudioTrack audioTrack = this.audioTrack;
         if (audioTrack != null && audioTrack.getPlayState() != 3) {
-            this.audioTrack.play();
+            try {
+                audioTrack.play();
+            } catch (IllegalStateException e) {
+                this.rebuildTrack = true;
+            }
         }
     }
 
     public void stop() {
+        wantPlaying = false;
         AudioTrack audioTrack = this.audioTrack;
         if (audioTrack != null) {
-            audioTrack.stop();
-            this.audioTrack.flush();
+            // The client's poll thread may release the track at the same moment (peer hung up).
+            try {
+                audioTrack.stop();
+                audioTrack.flush();
+            } catch (IllegalStateException e) {
+            }
         }
     }
 
     public void pause() {
+        wantPlaying = false;
         AudioTrack audioTrack = this.audioTrack;
         if (audioTrack != null) {
-            audioTrack.pause();
+            try {
+                audioTrack.pause();
+            } catch (IllegalStateException e) {
+            }
         }
     }
 
@@ -228,6 +268,17 @@ public class ALSAClient {
         }
         rebuildTrackIfNeeded();
         AudioTrack track = this.audioTrack;
+        if (track != null && wantPlaying && track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastPlayRetryAt >= PLAY_RETRY_MS) {
+                lastPlayRetryAt = now;
+                try {
+                    track.play();
+                } catch (IllegalStateException e) {
+                    this.rebuildTrack = true;
+                }
+            }
+        }
         if (track != null) {
             data.position(0);
             long stalledSince = 0;

@@ -3963,9 +3963,14 @@ object WorkshopManager {
             @Suppress("UNCHECKED_CAST")
             val existingSet = field.get(null) as Set<EWorkshopFileType>
             if (!existingSet.contains(EWorkshopFileType.First)) {
-                val patchedSet = LinkedHashSet(existingSet)
-                patchedSet.add(EWorkshopFileType.First)
-                field.set(null, patchedSet)
+                // The field is static final. Kotlin's setOf(...) builds a LinkedHashSet, so add to it in place:
+                // writing a final field fails once the app targets Android 17. Replacing the set is the fallback
+                // for a library build that ships an unmodifiable set.
+                try {
+                    (existingSet as MutableSet<EWorkshopFileType>).add(EWorkshopFileType.First)
+                } catch (_: UnsupportedOperationException) {
+                    field.set(null, LinkedHashSet(existingSet).apply { add(EWorkshopFileType.First) })
+                }
                 Timber.tag(TAG).i(
                     "Patched SupportedWorkshopFileTypes to include First (enum bug workaround)"
                 )

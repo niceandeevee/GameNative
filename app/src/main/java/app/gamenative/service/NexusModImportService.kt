@@ -77,7 +77,12 @@ class NexusModImportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         mainHandler.removeCallbacks(delayedStop)
-        startForeground(NOTIFICATION_ID, createNotification(getString(R.string.mod_import_preparing)))
+        try {
+            startForeground(NOTIFICATION_ID, createNotification(getString(R.string.mod_import_preparing)))
+        } catch (e: Exception) {
+            // Not allowed from the background (or the background time limit is used up).
+            Timber.w(e, "startForeground not allowed, continuing as a background service")
+        }
         val nexusOnlineBlockMessage = nexusOnlineBlockMessage(applicationContext)
         if (nexusOnlineBlockMessage != null && intent?.action == ACTION_RUN_IMPORT) {
             failQueuedIntent(intent, IllegalStateException(nexusOnlineBlockMessage))
@@ -110,6 +115,21 @@ class NexusModImportService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        super.onTimeout(startId, fgsType)
+        // Android 15+ gives a data sync service 6 hours in the background, then kills the app unless the
+        // service stops within a few seconds. Imports cut off here keep their resumable status and are
+        // picked up again by resumeInterruptedImports the next time the app starts them.
+        Timber.w("Foreground service timeout reached; stopping mod imports")
+        mainHandler.removeCallbacks(delayedStop)
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Timber.w(e, "stopForeground after the timeout failed")
+        }
+        stopSelf()
+    }
 
     override fun onDestroy() {
         destroyed = true

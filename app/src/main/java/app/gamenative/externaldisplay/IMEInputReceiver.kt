@@ -1,6 +1,7 @@
 package app.gamenative.externaldisplay
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -95,9 +96,24 @@ class IMEInputReceiver(
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         Timber.d("IMEInputReceiver: onWindowFocusChanged: $hasWindowFocus")
-        if (hasWindowFocus && imeSessionActive && !hasFocus()) {
-            post { requestFocus() }
+        if (hasWindowFocus && imeSessionActive) {
+            post { restoreKeyboard() }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        // A rotation or window resize can drop the keyboard while the game still expects text input
+        if (imeSessionActive) post { restoreKeyboard() }
+    }
+
+    /** Takes focus back and asks for the keyboard again while a keyboard session is open. */
+    private fun restoreKeyboard() {
+        if (!imeSessionActive) return
+        if (!hasFocus()) requestFocus()
+        val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        Timber.d("IMEInputReceiver: Restored keyboard")
     }
 
     private data class KeyDispatch(

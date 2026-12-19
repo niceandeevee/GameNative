@@ -2,6 +2,7 @@ package app.gamenative.utils
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.app.ApplicationStartInfo
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -71,6 +72,47 @@ object AppExitRecorder {
         else -> "UNKNOWN($reason)"
     }
 
+    /**
+     * Android 17's per-app memory limit (sized from the device's RAM). From 37.2 it has its own reason code (17);
+     * on 37.0 and 37.1 it is REASON_OTHER with "MemoryLimiter:AnonSwap" in the description.
+     */
+    private const val REASON_MEMORY_LIMITER = 17
+
+    internal fun isMemoryLimiterKill(reason: Int, description: String?): Boolean =
+        reason == REASON_MEMORY_LIMITER || description?.contains("MemoryLimiter", ignoreCase = true) == true
+
+    /** Logs why Android started this process and how long the start took (Android 15+). Call once per process start, off the main thread. */
+    fun recordStart(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        try {
+            logStartInfo(context)
+        } catch (e: Throwable) {
+            Timber.w(e, "AppExitRecorder: failed to read start reason")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun logStartInfo(context: Context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val info = am.getHistoricalProcessStartReasons(1).firstOrNull() ?: return
+        val ts = info.startupTimestamps
+        val fork = ts[ApplicationStartInfo.START_TIMESTAMP_FORK]
+        fun since(key: Int): String {
+            val t = ts[key] ?: return "-"
+            return if (fork != null) "${(t - fork) / 1_000_000}ms" else "-"
+        }
+        Timber.i(
+            "AppExitRecorder: process start type=%d reason=%d forceStopped=%b state=%d bindApp=%s onCreate=%s firstFrame=%s",
+            info.startType,
+            info.reason,
+            info.wasForceStopped(),
+            info.startupState,
+            since(ApplicationStartInfo.START_TIMESTAMP_BIND_APPLICATION),
+            since(ApplicationStartInfo.START_TIMESTAMP_APPLICATION_ONCREATE),
+            since(ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME),
+        )
+    }
+
     /** Reads the exit records Android kept since the last call and stores the new ones. Call once per process start. */
     fun record(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
@@ -90,16 +132,17 @@ object AppExitRecorder {
             val stored = JSONArray()
             readAll(context).forEach { stored.put(it) }
             for (info in fresh) {
+                val memoryLimiter = isMemoryLimiterKill(info.reason, info.description)
                 val entry = JSONObject().apply {
                     put("timestamp", info.timestamp)
-                    put("reason", reasonName(info.reason))
+                    put("reason", if (memoryLimiter) "MEMORY_LIMITER" else reasonName(info.reason))
                     put("reasonCode", info.reason)
                     put("status", info.status)
                     put("importance", info.importance)
                     put("pssKb", info.pss)
                     put("rssKb", info.rss)
                     put("description", info.description ?: JSONObject.NULL)
-                    put("hard", info.reason in HARD_REASONS)
+                    put("hard", info.reason in HARD_REASONS || memoryLimiter)
                 }
                 val trace = readTrace(info)
                 if (trace != null) {
@@ -109,7 +152,7 @@ object AppExitRecorder {
                 }
                 stored.put(entry)
                 Timber.w("AppExitRecorder: previous process ended: %s %s", entry.optString("reason"), entry.optString("description"))
-                if (info.reason in HARD_REASONS) copyToDownloads(context, entry, trace)
+                if (info.reason in HARD_REASONS || memoryLimiter) copyToDownloads(context, entry, trace)
             }
             val kept = JSONArray()
             val start = (stored.length() - MAX_RECORDS).coerceAtLeast(0)
@@ -135,6 +178,9 @@ object AppExitRecorder {
             val text = buildString {
                 appendLine("GameNative ended: ${entry.optString("reason")} at $stamp")
                 appendLine("Description: ${entry.optString("description")}")
+                if (entry.optString("reason") == "MEMORY_LIMITER") {
+                    appendLine("Android 17 closed GameNative for going over its per-app memory limit (set from the phone's RAM).")
+                }
                 appendLine("Status: ${entry.optInt("status")}, PSS: ${entry.optLong("pssKb")} kB, RSS: ${entry.optLong("rssKb")} kB")
                 if (trace != null) {
                     appendLine()

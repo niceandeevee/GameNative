@@ -191,4 +191,32 @@ class SteamAppDaoTest {
         val apps = appDao.getAllOwnedApps().first()
         assertEquals(listOf("alpha", "Beta", "Zelda"), apps.map { it.name })
     }
+
+    @Test
+    fun `pics state projection and package id update touch only those columns`() = runBlocking {
+        appDao.insert(
+            makeApp(id = 7, packageId = 100).copy(lastChangeNumber = 42, ufsParseVersion = 3),
+        )
+
+        val state = appDao.findPicsState(7)!!
+        assertEquals(100, state.packageId)
+        assertEquals(42, state.lastChangeNumber)
+        assertEquals(3, state.ufsParseVersion)
+        assertEquals(listOf(7), appDao.findPicsStates(listOf(7, 8)).map { it.id })
+
+        appDao.updatePackageId(7, 200)
+        val updated = appDao.findApp(7)!!
+        assertEquals(200, updated.packageId)
+        assertEquals("App 7", updated.name)
+        assertEquals(42, updated.lastChangeNumber)
+    }
+
+    @Test
+    fun `debounced owned apps flow still emits the first list at once`() = runBlocking {
+        licenseDao.insertAll(listOf(makeLicense(packageId = 100, appIds = listOf(1))))
+        appDao.insert(makeApp(id = 1, packageId = 100))
+
+        val apps = appDao.getAllOwnedApps(countDebounceMs = 500L).first()
+        assertEquals(listOf(1), apps.map { it.id })
+    }
 }

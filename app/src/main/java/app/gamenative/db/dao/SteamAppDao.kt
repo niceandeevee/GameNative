@@ -7,10 +7,14 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import app.gamenative.data.SteamApp
+import app.gamenative.data.SteamAppPicsState
 import app.gamenative.service.SteamService.Companion.INVALID_PKG_ID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 
@@ -112,14 +116,35 @@ interface SteamAppDao {
     // property-only updates (name, icon) won't re-emit until the next count change.
     // Pass includeExpired = true to surface apps whose license is flagged Expired or
     // is missing entirely — used by the library "Expired" filter for diagnostics.
-    @OptIn(ExperimentalCoroutinesApi::class)
+    // countDebounceMs > 0: the first count loads at once; later count changes (bursts of PICS
+    // inserts during sync) reload the full list only after the count has been stable that long.
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun getAllOwnedApps(
         invalidPkgId: Int = INVALID_PKG_ID,
         includeExpired: Boolean = false,
+        countDebounceMs: Long = 0L,
     ): Flow<List<SteamApp>> {
         val includeExpiredFlag = if (includeExpired) 1 else 0
-        return _observeOwnedAppCount(invalidPkgId, includeExpiredFlag)
+        val counts = _observeOwnedAppCount(invalidPkgId, includeExpiredFlag)
             .distinctUntilChanged() // skip reload when count unchanged
+        val trigger = if (countDebounceMs <= 0L) {
+            counts
+        } else {
+            flow {
+                var first = true
+                emitAll(
+                    counts.debounce {
+                        if (first) {
+                            first = false
+                            0L
+                        } else {
+                            countDebounceMs
+                        }
+                    },
+                )
+            }
+        }
+        return trigger
             .flatMapLatest { // cancel stale reloads during rapid PICS inserts
                 flow { emit(_getAllOwnedAppsPaged(invalidPkgId, includeExpiredFlag)) }
             }
@@ -144,6 +169,17 @@ interface SteamAppDao {
 
     @Query("SELECT * FROM steam_app WHERE id = :appId")
     suspend fun findApp(appId: Int): SteamApp?
+
+    /** PICS bookkeeping columns only (no depots/config JSON). */
+    @Query("SELECT id, package_id, last_change_number, ufs_parse_version FROM steam_app WHERE id = :appId")
+    suspend fun findPicsState(appId: Int): SteamAppPicsState?
+
+    /** [findPicsState] for many apps; callers keep [appIds] under SQLite's bind-variable limit. */
+    @Query("SELECT id, package_id, last_change_number, ufs_parse_version FROM steam_app WHERE id IN (:appIds)")
+    suspend fun findPicsStates(appIds: List<Int>): List<SteamAppPicsState>
+
+    @Query("UPDATE steam_app SET package_id = :packageId WHERE id = :appId")
+    suspend fun updatePackageId(appId: Int, packageId: Int)
 
     /** Returns all Steam apps sorted by name. */
     @Query("SELECT * FROM steam_app ORDER BY name ASC")

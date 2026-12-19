@@ -51,7 +51,7 @@ data class ContainerData(
     // FEXCore settings (arm64ec): TSOMode, X87Mode, MultiBlock
     val fexcoreTSOMode: String = "Fast",
     val fexcoreX87Mode: String = "Fast",
-    val fexcoreMultiBlock: String = "Disabled",
+    val fexcoreMultiBlock: String = "Enabled",
     // FEXCore preset (arm64ec)
     val fexcorePreset: String = FEXCorePreset.INTERMEDIATE,
     // x87 precision override (arm64ec): FEXCorePreset.X87_PRESET, X87_REDUCED or X87_FULL
@@ -61,7 +61,7 @@ data class ContainerData(
     val csmt: Boolean = true,
     val videoPciDeviceID: Int = 1728,
     val offScreenRenderingMode: String = "fbo",
-    val strictShaderMath: Boolean = true,
+    val strictShaderMath: Boolean = false,
     val useDRI3: Boolean = true,
     val hdrEnabled: Boolean = false,
     /** Gamescope output (`-W`/`-H`) resolution; [GamescopeSettings.OUTPUT_RESOLUTION_OFF] follows the container's General-tab screen size. */
@@ -251,7 +251,7 @@ data class ContainerData(
                     fexcoreVersion = (savedMap["fexcoreVersion"] as? String) ?: DefaultVersion.FEXCORE,
                     fexcoreTSOMode = (savedMap["fexcoreTSOMode"] as? String) ?: "Fast",
                     fexcoreX87Mode = (savedMap["fexcoreX87Mode"] as? String) ?: "Fast",
-                    fexcoreMultiBlock = (savedMap["fexcoreMultiBlock"] as? String) ?: "Disabled",
+                    fexcoreMultiBlock = (savedMap["fexcoreMultiBlock"] as? String) ?: "Enabled",
                     fexcorePreset = (savedMap["fexcorePreset"] as? String) ?: FEXCorePreset.INTERMEDIATE,
                     fexcoreX87Precision = (savedMap["fexcoreX87Precision"] as? String) ?: FEXCorePreset.X87_PRESET,
                     sdlControllerAPI = savedMap["sdlControllerAPI"] as Boolean,

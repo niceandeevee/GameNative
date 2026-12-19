@@ -41,6 +41,10 @@ public class DXVKHelper {
         for (String option : userConfig.split("[;\n]")) {
             if (!option.trim().isEmpty()) appendOption(content, option.trim());
         }
+        // DXVK spawns one shader-compiler thread per core by default; leave two cores for the game's
+        // render/main threads and the emulator so compile bursts don't stall frames.
+        if (!userConfig.contains("numCompilerThreads"))
+            appendOption(content, "dxvk.numCompilerThreads = " + defaultCompilerThreads(Runtime.getRuntime().availableProcessors()));
         String maxDeviceMemory = config.get("maxDeviceMemory");
         if (!maxDeviceMemory.isEmpty() && !maxDeviceMemory.equals("0")) {
             appendOption(content, "dxgi.maxDeviceMemory = " + maxDeviceMemory);
@@ -92,6 +96,10 @@ public class DXVKHelper {
         envVars.put("DXVK_CONFIG_FILE", toWinePath(imageFs.getRootDir(), dxvkConfigFile));
         if (content.length() > 0) envVars.put("DXVK_CONFIG", content.toString());
         else envVars.remove("DXVK_CONFIG");
+    }
+
+    static int defaultCompilerThreads(int cores) {
+        return Math.max(1, cores - 2);
     }
 
     /** dxvk.conf form of the ';'-separated DXVK_CONFIG options: one "key = value" per line. */

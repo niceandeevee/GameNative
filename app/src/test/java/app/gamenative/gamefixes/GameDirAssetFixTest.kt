@@ -44,4 +44,37 @@ class GameDirAssetFixTest {
         assertFalse(File(dir, "xinput1_3.dll.orig").exists())
         dir.deleteRecursively()
     }
+
+    @Test
+    fun anUpdatedHelperDoesNotBackUpTheOldHelper() {
+        val dir = Files.createTempDirectory("gamedir").toFile()
+        val target = File(dir, "xinput1_3.dll")
+        val oldHelper = byteArrayOf(0x4D, 0x5A, 1)
+        val newHelper = byteArrayOf(0x4D, 0x5A, 2, 2)
+
+        assertTrue(GameDirAssetFix.place(target, oldHelper))
+        assertTrue(GameDirAssetFix.place(target, newHelper))
+        assertArrayEquals(newHelper, target.readBytes())
+        assertFalse(File(dir, "xinput1_3.dll.orig").exists())
+
+        // No genuine game copy: removing leaves no file and no marker behind.
+        assertTrue(GameDirAssetFix.remove(target))
+        assertFalse(target.exists())
+        assertFalse(GameDirAssetFix.markerFor(target).exists())
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun aHelperPlacedWithoutMarkerGetsOneWhenUnchanged() {
+        val dir = Files.createTempDirectory("gamedir").toFile()
+        val target = File(dir, "xinput1_3.dll")
+        val helper = byteArrayOf(0x4D, 0x5A, 1)
+        target.writeBytes(helper)
+
+        assertFalse(GameDirAssetFix.place(target, helper))
+        assertTrue(GameDirAssetFix.markerFor(target).isFile)
+        assertTrue(GameDirAssetFix.place(target, byteArrayOf(0x4D, 0x5A, 3)))
+        assertFalse(File(dir, "xinput1_3.dll.orig").exists())
+        dir.deleteRecursively()
+    }
 }

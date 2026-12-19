@@ -1,12 +1,14 @@
 package app.gamenative.mods
 
 import app.gamenative.BuildConfig
+import app.gamenative.utils.Net
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,6 +21,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import java.time.format.DateTimeParseException
 import java.util.zip.ZipInputStream
 
@@ -99,8 +102,27 @@ class NexusApiException(
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
+/**
+ * One client for all Nexus calls (API, GraphQL and file downloads) so they share a connection pool
+ * and dispatcher threads instead of each NexusApiClient() building its own. Derived from [Net.http]
+ * but with the settings a plain OkHttpClient() had: 10 s connect/read/write, no call timeout, no
+ * pings and system DNS.
+ */
+internal object NexusHttp {
+    val client: OkHttpClient by lazy {
+        Net.http.newBuilder()
+            .dns(Dns.SYSTEM)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+}
+
 class NexusApiClient(
-    private val client: OkHttpClient = OkHttpClient(),
+    private val client: OkHttpClient = NexusHttp.client,
     private val baseUrl: String = "https://api.nexusmods.com/v1",
     private val nexusBaseUrl: String = "https://www.nexusmods.com",
     private val graphUrls: List<String> = listOf(
