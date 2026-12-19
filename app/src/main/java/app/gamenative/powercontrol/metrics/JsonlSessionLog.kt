@@ -18,12 +18,16 @@ class JsonlSessionLog(
     companion object {
         const val DEFAULT_MAX_LOG_BYTES = 20L * 1024L * 1024L
         const val DEFAULT_MAX_SESSION_FILES = 5
+
+        /** Lines are written to disk at most this often (and on [flush]/[close]) instead of after every line. */
+        const val FLUSH_INTERVAL_MS = 10_000L
     }
 
     private var writer: BufferedWriter? = null
     private var file: File? = null
     private var bytes = 0L
     private var capReached = false
+    private var lastFlushMs = 0L
 
     val path: String?
         get() = file?.absolutePath
@@ -37,6 +41,7 @@ class JsonlSessionLog(
             file = target
             bytes = target.length()
             capReached = false
+            lastFlushMs = System.nanoTime() / 1_000_000L
             writer = BufferedWriter(FileWriter(target, true))
         } catch (e: Exception) {
             Timber.tag(tag).e(e, "Failed to open %s log", filePrefix)
@@ -56,17 +61,31 @@ class JsonlSessionLog(
                 maxLogBytes / (1024L * 1024L),
                 file?.absolutePath,
             )
+            flush()
             return
         }
 
         try {
             target.write(line)
             target.newLine()
-            target.flush()
             bytes += line.length + 1
+            val now = System.nanoTime() / 1_000_000L
+            if (now - lastFlushMs >= FLUSH_INTERVAL_MS) {
+                lastFlushMs = now
+                target.flush()
+            }
         } catch (e: Exception) {
             Timber.tag(tag).e(e, "Failed to append log, disabling file output")
             close()
+        }
+    }
+
+    /** Writes buffered lines to disk now, e.g. when the session is paused and the process may be killed. */
+    fun flush() {
+        try {
+            writer?.flush()
+        } catch (e: Exception) {
+            Timber.tag(tag).w(e, "Failed to flush %s log", filePrefix)
         }
     }
 

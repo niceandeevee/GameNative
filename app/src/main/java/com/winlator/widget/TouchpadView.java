@@ -49,6 +49,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private boolean pointerButtonLeftEnabled;
     private boolean pointerButtonRightEnabled;
     private float scrollAccumY;
+    private final WheelScrollAccumulator wheelScrollY = new WheelScrollAccumulator();
     private boolean scrolling;
     private float sensitivity;
     private final XServer xServer;
@@ -2383,7 +2384,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     handled = true;
                     break;
                 case MotionEvent.ACTION_SCROLL:
-                    float scrollY = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                    // Captured touchpads send fractional values; carry them until they add up to a step.
+                    // Mice that send whole steps get the same steps as before.
+                    float scrollY = wheelScrollY.add(event.getAxisValue(MotionEvent.AXIS_VSCROLL));
                     if (scrollY <= -1.0f) {
                         if (xServer.isRelativeMouseMovement())
                             xServer.getWinHandler().mouseEvent(MouseEventFlags.WHEEL, 0, 0, (int)scrollY);

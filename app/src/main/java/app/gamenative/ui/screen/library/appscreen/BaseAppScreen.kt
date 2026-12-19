@@ -80,6 +80,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -367,6 +369,36 @@ abstract class BaseAppScreen {
         val progress = getDownloadProgress(context, libraryItem)
         return progress > 0f && progress < 1f
     }
+
+    /** Snapshot of the install-related flags the app screen shows. */
+    data class InstallFlags(
+        val isInstalled: Boolean,
+        val isValidToDownload: Boolean,
+        val isDownloading: Boolean,
+        val downloadProgress: Float,
+        val hasPartialDownload: Boolean,
+        val hasLeftoverInstall: Boolean,
+    )
+
+    /**
+     * Initial flags used for the first frame. Default: the individual checks, as before. Sources
+     * whose checks hit the DB or disk override this with a cheap seed and rely on [loadInstallFlags].
+     */
+    open fun initialInstallFlags(context: Context, libraryItem: LibraryItem): InstallFlags = InstallFlags(
+        isInstalled = isInstalled(context, libraryItem),
+        isValidToDownload = isValidToDownload(context, libraryItem),
+        isDownloading = isDownloading(context, libraryItem),
+        downloadProgress = getDownloadProgress(context, libraryItem),
+        hasPartialDownload = hasPartialDownload(context, libraryItem),
+        hasLeftoverInstall = hasLeftoverInstall(context, libraryItem),
+    )
+
+    /**
+     * Current flags. Default: the individual checks on the caller's thread, as before. Sources can
+     * override to load their rows once (off the main thread) and derive every flag from them.
+     */
+    open suspend fun loadInstallFlags(context: Context, libraryItem: LibraryItem): InstallFlags =
+        initialInstallFlags(context, libraryItem)
 
     /**
      * Check if a stale install record remains even though the game is not actually installed
@@ -1053,18 +1085,20 @@ abstract class BaseAppScreen {
             storeDetails = storeDetails.mergedWith(localStoreDetails),
         )
 
-        // Use composable state for values that change over time
+        // Use composable state for values that change over time. The first frame uses a cheap seed;
+        // the LaunchedEffect below loads the real values (once, off the main thread where supported).
+        val initialFlags = remember(libraryItem.appId) { initialInstallFlags(context, libraryItem) }
         var isInstalledState by remember(libraryItem.appId) {
-            mutableStateOf(isInstalled(context, libraryItem))
+            mutableStateOf(initialFlags.isInstalled)
         }
         var isValidToDownloadState by remember(libraryItem.appId) {
-            mutableStateOf(isValidToDownload(context, libraryItem))
+            mutableStateOf(initialFlags.isValidToDownload)
         }
         var isDownloadingState by remember(libraryItem.appId) {
-            mutableStateOf(isDownloading(context, libraryItem))
+            mutableStateOf(initialFlags.isDownloading)
         }
         var downloadProgressState by remember(libraryItem.appId) {
-            mutableFloatStateOf(getDownloadProgress(context, libraryItem))
+            mutableFloatStateOf(initialFlags.downloadProgress)
         }
         var isUpdatePendingState by remember(libraryItem.appId) {
             mutableStateOf(false) // Initialize to false, will be updated in LaunchedEffect
@@ -1072,25 +1106,30 @@ abstract class BaseAppScreen {
 
         // Calculate hasPartialDownload state
         var hasPartialDownloadState by remember(libraryItem.appId) {
-            mutableStateOf(hasPartialDownload(context, libraryItem))
+            mutableStateOf(initialFlags.hasPartialDownload)
         }
         var hasLeftoverInstallState by remember(libraryItem.appId) {
-            mutableStateOf(hasLeftoverInstall(context, libraryItem))
+            mutableStateOf(initialFlags.hasLeftoverInstall)
         }
         var achievementsState by remember(libraryItem.appId) {
             mutableStateOf<List<Achievement>?>(null)
         }
 
         val uiScope = rememberCoroutineScope()
+        val flagsRefreshLock = remember(libraryItem.appId) { Mutex() }
 
         suspend fun performStateRefresh(includeUpdatePending: Boolean) {
-            isInstalledState = isInstalled(context, libraryItem)
-            isValidToDownloadState = isValidToDownload(context, libraryItem)
-            val currentlyDownloading = isDownloading(context, libraryItem)
-            isDownloadingState = currentlyDownloading
-            downloadProgressState = getDownloadProgress(context, libraryItem)
-            hasPartialDownloadState = hasPartialDownload(context, libraryItem)
-            hasLeftoverInstallState = hasLeftoverInstall(context, libraryItem)
+            // Serialised so an older load that suspends on IO can't overwrite a newer one.
+            val currentlyDownloading = flagsRefreshLock.withLock {
+                val flags = loadInstallFlags(context, libraryItem)
+                isInstalledState = flags.isInstalled
+                isValidToDownloadState = flags.isValidToDownload
+                isDownloadingState = flags.isDownloading
+                downloadProgressState = flags.downloadProgress
+                hasPartialDownloadState = flags.hasPartialDownload
+                hasLeftoverInstallState = flags.hasLeftoverInstall
+                flags.isDownloading
+            }
             if (includeUpdatePending && canShowUpdatePending(isInstalledState, currentlyDownloading)) {
                 isUpdatePendingState = try {
                     isUpdatePendingSuspend(context, libraryItem)

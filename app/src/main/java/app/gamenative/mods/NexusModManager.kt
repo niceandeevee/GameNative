@@ -123,7 +123,7 @@ object NexusModManager {
         fun database(): PluviaDatabase
     }
 
-    private val downloadClient = OkHttpClient()
+    private val downloadClient: OkHttpClient get() = NexusHttp.client
 
     fun dao(context: Context): ModDao =
         EntryPointAccessors.fromApplication(

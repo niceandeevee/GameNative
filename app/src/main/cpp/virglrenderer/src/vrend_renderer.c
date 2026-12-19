@@ -6522,6 +6522,20 @@ void vrend_renderer_check_fences(struct virgl_client *client)
    vrend_clicbs->write_fence(client, latest_id);
 }
 
+/* Blocks until the oldest pending fence signals or timeout_ns passes; the caller re-checks with
+ * vrend_renderer_check_fences. Returns at once when no fence is pending. */
+void vrend_renderer_wait_oldest_fence(struct virgl_client *client, uint64_t timeout_ns)
+{
+   struct vrend_fence *fence;
+
+   if (LIST_IS_EMPTY(&client->vrend_state->fence_list))
+      return;
+
+   vrend_renderer_force_ctx_0(client);
+   fence = LIST_ENTRY(struct vrend_fence, client->vrend_state->fence_list.next, fences);
+   glClientWaitSync(fence->syncobj, GL_SYNC_FLUSH_COMMANDS_BIT, timeout_ns);
+}
+
 static bool vrend_get_one_query_result(GLuint query_id, uint64_t *result)
 {
    GLuint ready;

@@ -366,10 +366,9 @@ public abstract class FileUtils {
     }
 
     public static void chmod(File file, int mode) {
-        Log.d("FileUtils", "Attempting to chmod " + file.getAbsolutePath());
+        // Called for every extracted file: no per-call logging (two log lines per file slowed installs).
         try {
             Os.chmod(file.getAbsolutePath(), mode);
-            Log.d("FileUtils", "Successfully chmod-ed " + file.getAbsolutePath());
         }
         catch (ErrnoException e) {
             Log.e("FileUtils", "Failed to chmod " + file.getAbsolutePath() + ": " + e);
@@ -521,7 +520,7 @@ public abstract class FileUtils {
 
     public static boolean extractZipFromAssets(Context context, String assetName, File destinationDir) {
         try (InputStream inputStream = context.getAssets().open(assetName);
-             ZipInputStream zis = new ZipInputStream(inputStream)) {
+             ZipInputStream zis = new ZipInputStream(new java.io.BufferedInputStream(inputStream, StreamUtils.BUFFER_SIZE))) {
             ZipEntry entry = zis.getNextEntry();
             while (entry != null) {
                 File outFile = new File(destinationDir, entry.getName());
@@ -532,7 +531,7 @@ public abstract class FileUtils {
                     if (parent != null && !parent.isDirectory()) parent.mkdirs();
                     if (outFile.exists()) outFile.delete();
                     try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                        byte[] buffer = new byte[8192];
+                        byte[] buffer = new byte[StreamUtils.BUFFER_SIZE];
                         int len;
                         while ((len = zis.read(buffer)) != -1) {
                             fos.write(buffer, 0, len);
@@ -551,7 +550,7 @@ public abstract class FileUtils {
 
     public static boolean extractZipFromFile(java.io.File zipFile, File destinationDir) {
         try (java.io.FileInputStream fis = new java.io.FileInputStream(zipFile);
-             ZipInputStream zis = new ZipInputStream(fis)) {
+             ZipInputStream zis = new ZipInputStream(new java.io.BufferedInputStream(fis, StreamUtils.BUFFER_SIZE))) {
             ZipEntry entry = zis.getNextEntry();
             while (entry != null) {
                 File outFile = new File(destinationDir, entry.getName());
@@ -562,7 +561,7 @@ public abstract class FileUtils {
                     if (parent != null && !parent.isDirectory()) parent.mkdirs();
                     if (outFile.exists()) outFile.delete();
                     try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                        byte[] buffer = new byte[8192];
+                        byte[] buffer = new byte[StreamUtils.BUFFER_SIZE];
                         int len;
                         while ((len = zis.read(buffer)) != -1) {
                             fos.write(buffer, 0, len);
@@ -581,7 +580,7 @@ public abstract class FileUtils {
 
     public static String readZipManifestNameFromAssets(Context context, String assetName) {
         try (InputStream inputStream = context.getAssets().open(assetName);
-             ZipInputStream zis = new ZipInputStream(inputStream)) {
+             ZipInputStream zis = new ZipInputStream(new java.io.BufferedInputStream(inputStream, StreamUtils.BUFFER_SIZE))) {
             ZipEntry entry = zis.getNextEntry();
             while (entry != null) {
                 if (!entry.isDirectory() && entry.getName().endsWith(".json")) {
@@ -605,7 +604,7 @@ public abstract class FileUtils {
 
     public static String readZipManifestNameFromFile(java.io.File file) {
         try (java.io.FileInputStream fis = new java.io.FileInputStream(file);
-             ZipInputStream zis = new ZipInputStream(fis)) {
+             ZipInputStream zis = new ZipInputStream(new java.io.BufferedInputStream(fis, StreamUtils.BUFFER_SIZE))) {
             ZipEntry entry = zis.getNextEntry();
             while (entry != null) {
                 if (!entry.isDirectory() && entry.getName().endsWith(".json")) {

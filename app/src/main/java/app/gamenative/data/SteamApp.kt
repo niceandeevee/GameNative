@@ -14,8 +14,12 @@ import `in`.dragonbra.javasteam.enums.ELicenseFlags
 import java.util.EnumSet
 
 // dlc_for_app_id is indexed: the library query checks, per app, whether any DLC row points at it,
-// which was a full table scan per row.
-@Entity(tableName = "steam_app", indices = [Index(value = ["dlc_for_app_id"])])
+// which was a full table scan per row. package_id is indexed for the owned-apps filter and the
+// per-package PICS updates.
+@Entity(
+    tableName = "steam_app",
+    indices = [Index(value = ["dlc_for_app_id"]), Index(value = ["package_id"])],
+)
 data class SteamApp(
     @PrimaryKey val id: Int,
     @ColumnInfo("package_id")

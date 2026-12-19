@@ -46,7 +46,7 @@ object IntentLaunchManager {
         val gameSource: String?
         val containerConfig: ContainerData?
         val exe: String?
-        val execArgs: String?
+        val rawExecArgs: String?
 
         if (intent.action == ACTION_VIEW) {
             val data = intent.data
@@ -57,13 +57,13 @@ object IntentLaunchManager {
             gameId = data.getQueryParameter("appid")?.toIntOrNull() ?: -1
             gameSource = data.getQueryParameter("gamesource")?.uppercase(java.util.Locale.ROOT)
             exe = data.getQueryParameter("exe")
-            execArgs = data.getQueryParameter("exec_args")
+            rawExecArgs = data.getQueryParameter("exec_args")
             containerConfig = null
         } else {
             exe = intent.getStringExtra(EXTRA_EXE)
             Timber.d("[IntentLaunchManager]: Extracted exe: $exe from intent extras")
-            execArgs = intent.getStringExtra(EXTRA_EXEC_ARGS)?.replace("\\\"", "\"")
-            Timber.d("[IntentLaunchManager]: Extracted exec_args: $execArgs from intent extras")
+            rawExecArgs = intent.getStringExtra(EXTRA_EXEC_ARGS)?.replace("\\\"", "\"")
+            Timber.d("[IntentLaunchManager]: Extracted exec_args: $rawExecArgs from intent extras")
             gameId = intent.getIntExtra(EXTRA_APP_ID, -1)
             Timber.d("[IntentLaunchManager]: Extracted app_id: $gameId from intent extras")
             gameSource = intent.getStringExtra(EXTRA_GAME_SOURCE)?.uppercase(java.util.Locale.ROOT)
@@ -71,13 +71,15 @@ object IntentLaunchManager {
                 ?: GameSource.STEAM.name
             containerConfig = intent.getStringExtra(EXTRA_CONTAINER_CONFIG)?.let { json ->
                 try {
-                    parseContainerConfig(json)
+                    sanitizeExternalConfig(parseContainerConfig(json))
                 } catch (e: Exception) {
                     Timber.e(e, "[IntentLaunchManager]: Failed to parse container configuration JSON")
                     null
                 }
             }
         }
+
+        val execArgs = sanitizeExecArgs(rawExecArgs)
 
         if (!exe.isNullOrEmpty()) {
             val container = ContainerManager(context).containers.find {
@@ -198,6 +200,48 @@ object IntentLaunchManager {
         TemporaryConfigStore.setOriginalConfig(appId, config)
     }
 
+    private const val MAX_EXEC_ARGS_LENGTH = 8192
+
+    /**
+     * Any app can send this intent, so its arguments must stay a single line of game arguments: line breaks or
+     * other control characters could add commands where the launcher builds a shell line.
+     */
+    internal fun sanitizeExecArgs(args: String?): String? {
+        if (args == null) return null
+        if (args.length > MAX_EXEC_ARGS_LENGTH || args.any { it.isISOControl() }) {
+            Timber.w("[IntentLaunchManager]: Ignoring exec_args from intent (too long or has control characters)")
+            return null
+        }
+        return args
+    }
+
+    /**
+     * Drops the parts of an outside app's container config that could run its code as GameNative or expose
+     * GameNative's private files: loader variables (LD_PRELOAD and the like) and drives outside shared
+     * storage. A drive the default config already maps is kept.
+     */
+    internal fun sanitizeExternalConfig(config: ContainerData): ContainerData {
+        val envVars = config.envVars.split(Regex("\\s+")).filter { token ->
+            val name = token.substringBefore('=')
+            val blocked = name.startsWith("LD_")
+            if (blocked) Timber.w("[IntentLaunchManager]: Ignoring env var $name from intent")
+            !blocked
+        }.joinToString(" ")
+        val defaultDrives = driveEntries(Container.DEFAULT_DRIVES).toSet()
+        val drives = driveEntries(config.drives).filter { entry ->
+            val path = entry.substring(2)
+            val allowed = entry in defaultDrives ||
+                (!path.contains("..") && (path.startsWith("/storage/") || path.startsWith("/sdcard/")))
+            if (!allowed) Timber.w("[IntentLaunchManager]: Ignoring drive $entry from intent")
+            allowed
+        }.joinToString("")
+        return config.copy(envVars = envVars, drives = drives, execArgs = sanitizeExecArgs(config.execArgs) ?: "")
+    }
+
+    /** "D:/a/bE:/c" -> ["D:/a/b", "E:/c"]: each entry is a drive letter, a colon and a path. */
+    private fun driveEntries(drives: String): List<String> =
+        Regex("[A-Z]:[^:]+?(?=[A-Z]:|$)").findAll(drives).map { it.value }.toList()
+
     private fun validateContainerConfig(config: ContainerData): List<String> {
         val issues = mutableListOf<String>()
 
@@ -260,7 +304,7 @@ object IntentLaunchManager {
             csmt = if (json.has("csmt")) json.getBoolean("csmt") else true,
             videoPciDeviceID = if (json.has("videoPciDeviceID")) json.getInt("videoPciDeviceID") else 1728,
             offScreenRenderingMode = if (json.has("offScreenRenderingMode")) json.getString("offScreenRenderingMode") else "fbo",
-            strictShaderMath = if (json.has("strictShaderMath")) json.getBoolean("strictShaderMath") else true,
+            strictShaderMath = if (json.has("strictShaderMath")) json.getBoolean("strictShaderMath") else false,
             videoMemorySize = if (json.has("videoMemorySize")) json.getString("videoMemorySize") else "2048",
             mouseWarpOverride = if (json.has("mouseWarpOverride")) json.getString("mouseWarpOverride") else "disable",
             sdlControllerAPI = if (json.has("sdlControllerAPI")) json.getBoolean("sdlControllerAPI") else true,
@@ -351,7 +395,7 @@ object IntentLaunchManager {
             } else {
                 base.offScreenRenderingMode
             },
-            strictShaderMath = if (override.strictShaderMath != true) override.strictShaderMath else base.strictShaderMath,
+            strictShaderMath = if (override.strictShaderMath != false) override.strictShaderMath else base.strictShaderMath,
             videoMemorySize = if (override.videoMemorySize != "2048") override.videoMemorySize else base.videoMemorySize,
             mouseWarpOverride = if (override.mouseWarpOverride != "disable") override.mouseWarpOverride else base.mouseWarpOverride,
             sdlControllerAPI = if (override.sdlControllerAPI != true) override.sdlControllerAPI else base.sdlControllerAPI,

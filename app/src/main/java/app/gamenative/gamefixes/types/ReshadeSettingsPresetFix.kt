@@ -33,6 +33,7 @@ class ReshadeSettingsPresetFix(
             true
         } catch (e: Exception) {
             Timber.w(e, "vkBasalt: could not update %s", file.path)
+            reportWriteFailure(context, file)
             false
         }
     }

@@ -28,6 +28,16 @@ public abstract class GPUInformation {
     // key forces a clean recompute.
     private static final String RENDERER_PREF_KEY = "gpu_renderer2";
 
+    // In-memory copies of the stored strings (null until first read). Only non-empty values are kept,
+    // so an empty result still retries the GL query like before. Set again whenever the prefs are written.
+    private static volatile String cachedRenderer;
+    private static volatile String cachedVendor;
+    private static volatile String cachedVersion;
+
+    private static String nonEmptyOrNull(String value) {
+        return value != null && !value.isEmpty() ? value : null;
+    }
+
     static {
         System.loadLibrary("extras");
     }
@@ -110,6 +120,9 @@ public abstract class GPUInformation {
             PrefManager.putString(RENDERER_PREF_KEY, gpuRenderer);
             PrefManager.putString("gpu_vendor", gpuVendor);
             PrefManager.putString("gpu_version", gpuVersion);
+            cachedRenderer = nonEmptyOrNull(gpuRenderer);
+            cachedVendor = nonEmptyOrNull(gpuVendor);
+            cachedVersion = nonEmptyOrNull(gpuVersion);
 
             synchronized (thread) {
                 thread.notify();
@@ -127,27 +140,42 @@ public abstract class GPUInformation {
     }
 
     public static String getRenderer(Context context) {
+        String cached = cachedRenderer;
+        if (cached != null) return cached;
         PrefManager.init(context);
         String value = PrefManager.getString(RENDERER_PREF_KEY, "");
-        if (!value.isEmpty()) return value;
+        if (!value.isEmpty()) {
+            cachedRenderer = value;
+            return value;
+        }
 
         ArrayMap<String, String> gpuInfo = loadGPUInformation(context);
         return gpuInfo.get("renderer");
     }
 
     public static String getVendor(Context context) {
+        String cached = cachedVendor;
+        if (cached != null) return cached;
         PrefManager.init(context);
         String value = PrefManager.getString("gpu_vendor", "");
-        if (!value.isEmpty()) return value;
+        if (!value.isEmpty()) {
+            cachedVendor = value;
+            return value;
+        }
 
         ArrayMap<String, String> gpuInfo = loadGPUInformation(context);
         return gpuInfo.get("vendor");
     }
 
     public static String getVersion(Context context) {
+        String cached = cachedVersion;
+        if (cached != null) return cached;
         PrefManager.init(context);
         String value = PrefManager.getString("gpu_version", "");
-        if (!value.isEmpty()) return value;
+        if (!value.isEmpty()) {
+            cachedVersion = value;
+            return value;
+        }
 
         ArrayMap<String, String> gpuInfo = loadGPUInformation(context);
         return gpuInfo.get("version");

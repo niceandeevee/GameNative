@@ -16,7 +16,7 @@ public class XConnectorEpoll implements Runnable {
     private final RequestHandler requestHandler;
     private final int serverFd;
     private final int shutdownFd;
-    private boolean running = false;
+    private volatile boolean running = false;
     private boolean multithreadedClients = false;
     // Linux nice value for the connector's threads (android.os.Process.THREAD_PRIORITY_*); null keeps the default.
     private Integer threadPriority = null;
@@ -110,7 +110,7 @@ public class XConnectorEpoll implements Runnable {
 
     public synchronized void stop() {
         if (this.running && this.epollThread != null) {
-            Log.d(TAG, logPrefix() + " Stopping connector thread (connectedClients=" + this.connectedClients.size() + ")");
+            Log.d(TAG, logPrefix() + " Stopping connector thread (connectedClients=" + getConnectedClientsCount() + ")");
             this.running = false;
             requestShutdown();
             while (this.epollThread.isAlive()) {
@@ -129,7 +129,7 @@ public class XConnectorEpoll implements Runnable {
         while (this.running) {
             if (!doEpollIndefinitely(this.epollFd, this.serverFd, !this.multithreadedClients && this.monitorClients)) {
                 if (this.running) {
-                    Log.e(TAG, logPrefix() + " epoll loop exited unexpectedly; shutting down all X clients (epollFd=" + this.epollFd + ", serverFd=" + this.serverFd + ", shutdownFd=" + this.shutdownFd + ", connectedClients=" + this.connectedClients.size() + ", multithreadedClients=" + this.multithreadedClients + ", monitorClients=" + this.monitorClients + ")");
+                    Log.e(TAG, logPrefix() + " epoll loop exited unexpectedly; shutting down all X clients (epollFd=" + this.epollFd + ", serverFd=" + this.serverFd + ", shutdownFd=" + this.shutdownFd + ", connectedClients=" + getConnectedClientsCount() + ", multithreadedClients=" + this.multithreadedClients + ", monitorClients=" + this.monitorClients + ")");
                 }
                 break;
             }
@@ -149,17 +149,26 @@ public class XConnectorEpoll implements Runnable {
                 while (client.connected &&                        // stay in loop
                         waitForSocketRead(client.clientSocket.fd,  // until socket readable
                                 client.shutdownFd)) { }  //   or shutdown signalled
+                // The peer hung up (or poll failed): tear the client down here, otherwise its fds,
+                // its map entry and its ALSA stream stayed alive until the whole connector stopped.
+                if (client.connected) killConnection(client);
             });
+            // Registered before the thread starts so its first read (and a quick hang-up) finds it.
+            synchronized (this.connectedClients) {
+                this.connectedClients.put(fd, client);
+            }
             client.pollThread.start();
         } else {
             this.connectionHandler.handleNewConnection(client);
+            synchronized (this.connectedClients) {
+                this.connectedClients.put(fd, client);
+            }
         }
-        this.connectedClients.put(fd, client);
     }
 
     @Keep
     private void handleExistingConnection(int fd) {
-        Client client = this.connectedClients.get(fd);
+        Client client = getClient(fd);
         if (client == null) {
             return;
         }
@@ -189,7 +198,9 @@ public class XConnectorEpoll implements Runnable {
     }
 
     public Client getClient(int fd) {
-        return this.connectedClients.get(fd);
+        synchronized (this.connectedClients) {
+            return this.connectedClients.get(fd);
+        }
     }
 
     // Frame-pacing back-pressure: the fd leaves epoll until delayNs elapses, so
@@ -253,34 +264,58 @@ public class XConnectorEpoll implements Runnable {
     }
 
     public void killConnection(Client client) {
+        synchronized (client) {
+            // A poll thread ending on hang-up and stop()/shutdown() can both get here; only the
+            // first one tears down (a second close could hit an fd number already reused).
+            if (client.killed) return;
+            client.killed = true;
+        }
         client.connected = false;
         cancelPendingPause(client);
         if (this.multithreadedClients) {
-            if (Thread.currentThread() != client.pollThread) {
+            Thread pollThread = client.pollThread;
+            if (pollThread != null && Thread.currentThread() != pollThread) {
                 client.requestShutdown();
-                while (client.pollThread.isAlive()) {
+                while (pollThread.isAlive()) {
                     try {
-                        client.pollThread.join();
+                        pollThread.join();
                     } catch (InterruptedException e) {
                     }
                 }
-                this.connectionHandler.handleConnectionShutdown(client);
-                client.pollThread = null;
             }
+            // Also on the poll thread itself, so e.g. ALSAClient.release() runs when a client hangs up.
+            this.connectionHandler.handleConnectionShutdown(client);
+            client.pollThread = null;
             closeTrackedFd(client.shutdownFd);
         } else {
             this.connectionHandler.handleConnectionShutdown(client);
             removeFdFromEpoll(this.epollFd, client.clientSocket.fd);
         }
         client.clientSocket.release();
+        // Removed before the fd is closed: once closed, accept() may hand the same number to a new
+        // client, whose put() must not be undone by this remove.
+        synchronized (this.connectedClients) {
+            if (this.connectedClients.get(client.clientSocket.fd) == client) {
+                this.connectedClients.remove(client.clientSocket.fd);
+            }
+        }
         closeTrackedFd(client.clientSocket.fd);
-        this.connectedClients.remove(client.clientSocket.fd);
     }
 
     private void shutdown() {
-        while (this.connectedClients.size() > 0) {
-            Client client = this.connectedClients.valueAt(this.connectedClients.size() - 1);
+        while (true) {
+            Client client;
+            synchronized (this.connectedClients) {
+                if (this.connectedClients.size() == 0) break;
+                client = this.connectedClients.valueAt(this.connectedClients.size() - 1);
+            }
+            // Outside the lock: killConnection joins the client's poll thread, which may need it.
             killConnection(client);
+            synchronized (this.connectedClients) {
+                // Never spin on an entry a concurrent teardown left behind.
+                int idx = this.connectedClients.indexOfValue(client);
+                if (idx >= 0) this.connectedClients.removeAt(idx);
+            }
         }
         removeFdFromEpoll(this.epollFd, this.serverFd);
         removeFdFromEpoll(this.epollFd, this.shutdownFd);
@@ -332,12 +367,16 @@ public class XConnectorEpoll implements Runnable {
     }
 
     public int getConnectedClientsCount() {
-        return this.connectedClients.size();
+        synchronized (this.connectedClients) {
+            return this.connectedClients.size();
+        }
     }
 
     public Client getConnectedClientAt(int index) {
-        if (index >= 0 && index < this.connectedClients.size()) {
-            return this.connectedClients.valueAt(index);
+        synchronized (this.connectedClients) {
+            if (index >= 0 && index < this.connectedClients.size()) {
+                return this.connectedClients.valueAt(index);
+            }
         }
         return null;
     }

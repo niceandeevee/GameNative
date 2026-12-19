@@ -76,7 +76,6 @@ static int waitForEpollEvents(int epollFd, struct epoll_event *events, int maxEv
             return numFds;
         }
         if (errno == EINTR) {
-            LOGD("epoll_wait interrupted for epollFd=%d, retrying", epollFd);
             continue;
         }
         LOGD("epoll_wait failed for epollFd=%d errno=%d (%s)", epollFd, errno, strerror(errno));
@@ -91,12 +90,37 @@ static int waitForPollEvents(struct pollfd *pfds, nfds_t count) {
             return res;
         }
         if (errno == EINTR) {
-            LOGD("poll interrupted for fd=%d, retrying", count > 0 ? pfds[0].fd : -1);
             continue;
         }
         LOGD("poll failed errno=%d (%s)", errno, strerror(errno));
         return -1;
     }
+}
+
+/*
+ * Callback IDs resolved once instead of on every wakeup. Every connector object is a
+ * com.winlator.xconnector.XConnectorEpoll (the callbacks are its private methods, so a
+ * subclass would resolve to the same IDs), and that class stays loaded for the app's life.
+ * Two threads racing here store identical values.
+ */
+static jmethodID gHandleNewConnection = NULL;
+static jmethodID gHandleExistingConnection = NULL;
+
+static bool resolveCallbacks(JNIEnv *env, jobject connector) {
+    if (__atomic_load_n(&gHandleExistingConnection, __ATOMIC_ACQUIRE) != NULL) {
+        return true;
+    }
+    jclass connectorClass = (*env)->GetObjectClass(env, connector);
+    jmethodID newConn = (*env)->GetMethodID(env, connectorClass, "handleNewConnection", "(I)V");
+    jmethodID existingConn = (*env)->GetMethodID(env, connectorClass, "handleExistingConnection", "(I)V");
+    (*env)->DeleteLocalRef(env, connectorClass);
+    if (newConn == NULL || existingConn == NULL) {
+        LOGD("failed to resolve XConnectorEpoll callbacks");
+        return false;
+    }
+    __atomic_store_n(&gHandleNewConnection, newConn, __ATOMIC_RELEASE);
+    __atomic_store_n(&gHandleExistingConnection, existingConn, __ATOMIC_RELEASE);
+    return true;
 }
 
 JNIEXPORT jint JNICALL
@@ -181,14 +205,11 @@ Java_com_winlator_xconnector_XConnectorEpollNative_closeFd(JNIEnv *env, jclass c
 
 JNIEXPORT jboolean JNICALL
 Java_com_winlator_xconnector_XConnectorEpollNative_doEpollIndefinitely(JNIEnv *env, jclass clazz, jobject connector, jint epollFd, jint serverFd, jboolean addClientToEpoll) {
-    jclass connectorClass = (*env)->GetObjectClass(env, connector);
-    jmethodID handleNewConnection = (*env)->GetMethodID(env, connectorClass, "handleNewConnection", "(I)V");
-    jmethodID handleExistingConnection = (*env)->GetMethodID(env, connectorClass, "handleExistingConnection", "(I)V");
-
-    if (handleNewConnection == NULL || handleExistingConnection == NULL) {
-        LOGD("failed to resolve XConnectorEpoll callbacks");
+    if (!resolveCallbacks(env, connector)) {
         return JNI_FALSE;
     }
+    jmethodID handleNewConnection = __atomic_load_n(&gHandleNewConnection, __ATOMIC_ACQUIRE);
+    jmethodID handleExistingConnection = __atomic_load_n(&gHandleExistingConnection, __ATOMIC_ACQUIRE);
 
     struct epoll_event events[MAX_EVENTS];
     int numFds = waitForEpollEvents(epollFd, events, MAX_EVENTS);
@@ -245,18 +266,27 @@ Java_com_winlator_xconnector_XConnectorEpollNative_waitForSocketRead(JNIEnv *env
     if (res < 0 || (pfds[1].revents & POLLIN)) {
         return JNI_FALSE;
     }
-    if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+    if (pfds[0].revents & POLLNVAL) {
         return JNI_FALSE;
     }
 
+    /* Read pending data before honouring a hang-up, so a client's last request (e.g. CLOSE)
+     * written just before it closed the socket is still handled. With POLLHUP set the next
+     * poll returns at once; the read that then gets 0 bytes drops the client. */
     if (pfds[0].revents & POLLIN) {
-        jclass connectorClass = (*env)->GetObjectClass(env, connector);
-        jmethodID handleExistingConnection = (*env)->GetMethodID(env, connectorClass, "handleExistingConnection", "(I)V");
-        if (handleExistingConnection == NULL) {
-            LOGD("failed to resolve handleExistingConnection callback");
+        if (!resolveCallbacks(env, connector)) {
             return JNI_FALSE;
         }
-        (*env)->CallVoidMethod(env, connector, handleExistingConnection, clientFd);
+        (*env)->CallVoidMethod(env, connector,
+                               __atomic_load_n(&gHandleExistingConnection, __ATOMIC_ACQUIRE), clientFd);
+        if ((*env)->ExceptionCheck(env)) {
+            return JNI_FALSE;
+        }
+        return JNI_TRUE;
+    }
+
+    if (pfds[0].revents & (POLLERR | POLLHUP)) {
+        return JNI_FALSE;
     }
 
     return JNI_TRUE;

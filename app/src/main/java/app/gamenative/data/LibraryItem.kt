@@ -30,6 +30,8 @@ data class LibraryItem(
     val compatibilityStatus: GameCompatibilityStatus? = null,
     val sizeBytes: Long = 0L,
     val isInstalled: Boolean = false,
+    /** Steam only: the install folder has its download-complete marker (computed off the UI thread). */
+    val isInstallComplete: Boolean = false,
 ) {
     val clientIconUrl: String
         get() = when (gameSource) {

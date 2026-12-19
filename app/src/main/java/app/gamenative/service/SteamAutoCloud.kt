@@ -130,8 +130,8 @@ object SteamAutoCloud {
     /** Computes SHA-1 hash by streaming the file in chunks to avoid OOM on large files. */
     private fun streamingShaHash(path: Path): ByteArray {
         val digest = MessageDigest.getInstance("SHA-1")
-        val buf = ByteArray(8192)
-        BufferedInputStream(Files.newInputStream(path)).use { input ->
+        val buf = ByteArray(256 * 1024)
+        Files.newInputStream(path).use { input ->
             var bytesRead: Int
             while (input.read(buf).also { bytesRead = it } != -1) {
                 digest.update(buf, 0, bytesRead)

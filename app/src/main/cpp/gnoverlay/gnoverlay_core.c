@@ -4,9 +4,11 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -401,13 +403,52 @@ static int canon_key(const char *rel, int whole, char *out)
     return pjoin(out, rd, name) < 0 ? 1 : 0;
 }
 
+/*
+ * Whether .gnoverlay/wh and .gnoverlay/opaque exist, cached in-process: every lookup of a lower file asks,
+ * and almost always neither exists, so two lstat calls per lookup were pure overhead. Set at once when this
+ * process writes a marker; otherwise re-validated at most every META_TTL_MS, so a marker root another process
+ * (another Wine process sharing the prefix) creates is seen within that time. 0 unknown, 1 absent, 2 present.
+ */
+#define META_TTL_MS 250
+static _Atomic int g_meta_state[2];
+static _Atomic long long g_meta_checked_ms[2];
+
+static long long mono_ms(void)
+{
+    struct timespec ts;
+#ifdef CLOCK_MONOTONIC_COARSE
+    if (clock_gettime(CLOCK_MONOTONIC_COARSE, &ts) != 0)
+#endif
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int meta_idx(const char *kind) { return kind[0] == 'w' ? 0 : 1; }
+
+static void meta_root_known(const char *kind, int present)
+{
+    int i = meta_idx(kind);
+    atomic_store_explicit(&g_meta_checked_ms[i], mono_ms(), memory_order_relaxed);
+    atomic_store_explicit(&g_meta_state[i], present ? 2 : 1, memory_order_release);
+}
+
+static void meta_cache_reset(void)
+{
+    for (int i = 0; i < 2; i++) atomic_store_explicit(&g_meta_state[i], 0, memory_order_release);
+}
+
 static int meta_root(const char *kind)
 {
+    int i = meta_idx(kind);
+    int c = atomic_load_explicit(&g_meta_state[i], memory_order_acquire);
+    if (c && mono_ms() - atomic_load_explicit(&g_meta_checked_ms[i], memory_order_relaxed) < META_TTL_MS)
+        return c == 2;
     char p[PM];
     struct stat st;
     int e = errno;
     int r = pjoin(p, g_meta, kind) == 0 && O.lstat(p, &st) == 0 && S_ISDIR(st.st_mode);
     errno = e;
+    meta_root_known(kind, r);
     return r;
 }
 
@@ -616,6 +657,7 @@ static int set_marker(const char *kind, const char *rel)
     int fd = O.open(p, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return -1;
     O.close(fd);
+    meta_root_known(kind, 1);
     gno_log("marker %s/%s", kind, key);
     errno = e;
     return 0;
@@ -1505,6 +1547,7 @@ int gno_init(const gno_ops *ops, const char *upper, const char *lower, const cha
     }
     g_upper_len = strlen(g_upper);
     g_lower_len = strlen(g_lower);
+    meta_cache_reset();
     if (pjoin(g_meta, g_upper, META) < 0) return 0;
     if (O.mkdir(g_meta, 0755) < 0 && errno != EEXIST) {
         warn_once("disabled: cannot create %s: %s", g_meta, strerror(errno));

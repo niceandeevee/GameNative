@@ -106,6 +106,7 @@ object PerformanceMetricsCollector {
     fun pause() {
         if (!isRunning || paused) return
         paused = true
+        sessionLog.flush()
         Timber.tag(TAG).i("Collector paused")
     }
 

@@ -7,13 +7,14 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 
 public class SteamPipeServer {
     private static final int PORT = 34865;
-    private ServerSocket serverSocket;
+    private volatile ServerSocket serverSocket;
     private volatile boolean running;
     // Connected clients, closed by stop() to wake their blocked reads.
     private final java.util.Set<Socket> clients = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -26,18 +27,29 @@ public class SteamPipeServer {
         output.writeInt(Integer.reverseBytes(value));
     }
 
-    public void start() {
+    public synchronized void start() {
         stop();
+        // The (still unbound) socket is created here, not in the thread, so a stop() right after
+        // start() always has it to close; the thread then fails its bind/accept and ends instead of
+        // listening on with nothing left to stop it.
+        final ServerSocket ss;
+        try {
+            ss = new ServerSocket();
+        } catch (IOException e) {
+            Log.e("SteamPipeServer", "Server error", e);
+            return;
+        }
+        serverSocket = ss;
         running = true;
         new Thread(() -> {
             try {
-                serverSocket = new ServerSocket();
-                serverSocket.setReuseAddress(true);
-                serverSocket.bind(new InetSocketAddress(PORT));
+                ss.setReuseAddress(true);
+                // Loopback only: the Wine-side steam_api connects to 127.0.0.1, so no need to expose the port on Wi-Fi.
+                ss.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), PORT));
                 Log.d("SteamPipeServer", "Server started on port " + PORT);
 
-                while (running) {
-                    Socket clientSocket = serverSocket.accept();
+                while (running && !ss.isClosed()) {
+                    Socket clientSocket = ss.accept();
                     // clientSocket.setTcpNoDelay(true);
                     // clientSocket.setSoTimeout(5000);  // 5 second timeout
                     handleClient(clientSocket);
@@ -115,7 +127,7 @@ public class SteamPipeServer {
         }).start();
     }
 
-    public void stop() {
+    public synchronized void stop() {
         running = false;
         for (Socket client : clients) {
             try {
@@ -127,6 +139,7 @@ public class SteamPipeServer {
         try {
             if (serverSocket != null) {
                 serverSocket.close();
+                serverSocket = null;
             }
         } catch (IOException e) {
             e.printStackTrace();

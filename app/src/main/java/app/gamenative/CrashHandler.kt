@@ -138,6 +138,7 @@ class CrashHandler(
                 appendLine()
                 appendLine("---------- Device Information ----------")
                 appendLine("${android.os.Build.MANUFACTURER} - ${android.os.Build.BRAND} - ${android.os.Build.MODEL}")
+                app.gamenative.powercontrol.drivers.SamsungPerformanceDriver.boostStatus?.let { appendLine("Samsung boost: $it") }
                 appendLine("Android Version: ${android.os.Build.VERSION.RELEASE}")
                 appendLine()
                 appendLine("---------- Cause ----------")
@@ -148,14 +149,20 @@ class CrashHandler(
                 appendLine(stackTrace)
                 appendLine()
                 appendLine("---------- Logcat ----------")
-                appendLine(recentLogcat)
+                // Out of memory: starting logcat and reading its whole output needs memory the process doesn't
+                // have, which would lose the report itself, so the report is written without it.
+                if (generateSequence(throwable) { it.cause }.take(10).any { it is OutOfMemoryError }) {
+                    appendLine("(skipped: out of memory)")
+                } else {
+                    appendLine(recentLogcat)
+                }
             }
 
             File(crashFileDir, "pluvia_crash_$timestamp.txt").writeText(crashReport)
 
             cleanupOldCrashFiles()
             copyToDownloads("pluvia_crash_$timestamp.txt", crashReport)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // no dispatch here: uncaughtException hands the crash to defaultHandler right after this.
             Timber.e(e, "Failed to save crash report")
         }

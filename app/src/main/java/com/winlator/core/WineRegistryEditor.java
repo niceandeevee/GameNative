@@ -14,13 +14,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Iterator;
 import java.util.Locale;
 
 public class WineRegistryEditor implements Closeable {
     private final File file;
-    private final File cloneFile;
-    private boolean cloned = true;
     private boolean modified = false;
     private boolean createKeyIfNotExist = true;
     private int lastParentKeyPosition = 0;
@@ -62,41 +59,22 @@ public class WineRegistryEditor implements Closeable {
 
     public WineRegistryEditor(File file) {
         this.file = file;
-        cloneFile = FileUtils.createTempFile(file.getParentFile(), FileUtils.getBasename(file.getPath()));
-        if (!file.isFile()) {
-            try {
-                cloneFile.createNewFile();
-            }
-            catch (IOException e) {
-                Log.e("WineRegistryEditor", "Failed to set up editor: " + e);
-            }
-        }
-        else cloned = false;
     }
 
-    /**
-     * Reads go to the original hive until the first edit, so opening an editor that ends up changing
-     * nothing (the usual case on a repeat launch) no longer copies the whole multi-MB file.
-     */
-    private File source() {
-        return cloned ? cloneFile : file;
-    }
-
-    private void commit(File tempFile) {
-        tempFile.renameTo(cloneFile);
-        cloned = true;
-        content = null;
-    }
-
-    // The working copy's text, read once and dropped on every commit. Each lookup used to open
-    // the multi-MB hive and decode it from the start (several opens per value), which was most of
-    // the registry time on a launch. Offsets are char offsets either way, as with FileReader.
+    // The hive's text, read once. Edits are applied to it in memory and written out once, in close():
+    // each edit used to copy the whole multi-MB file through a temp file (and the hive was only replaced
+    // at close() then too, so callers see the same thing). Offsets are char offsets, as with FileReader.
     private String content;
 
     private String content() throws IOException {
         if (content == null) {
-            StringBuilder sb = new StringBuilder((int)Math.min(Integer.MAX_VALUE, source().length()));
-            try (FileReader reader = new FileReader(source())) {
+            if (!file.isFile()) {
+                // A missing hive starts empty and is created on close() if anything was set.
+                content = "";
+                return content;
+            }
+            StringBuilder sb = new StringBuilder((int)Math.min(Integer.MAX_VALUE, file.length()));
+            try (FileReader reader = new FileReader(file)) {
                 char[] buffer = new char[65536];
                 int length;
                 while ((length = reader.read(buffer)) != -1) sb.append(buffer, 0, length);
@@ -104,6 +82,16 @@ public class WineRegistryEditor implements Closeable {
             content = sb.toString();
         }
         return content;
+    }
+
+    /** Replaces [start, end) of the text with [insert] (offsets clamped to the text). */
+    private void replaceRegion(String text, int start, int end, String insert) {
+        int length = text.length();
+        start = Math.max(0, Math.min(start, length));
+        end = Math.max(start, Math.min(end, length));
+        content = new StringBuilder(length - (end - start) + insert.length())
+                .append(text, 0, start).append(insert).append(text, end, length).toString();
+        modified = true;
     }
 
     private BufferedReader contentReader() throws IOException {
@@ -134,10 +122,31 @@ public class WineRegistryEditor implements Closeable {
 
     @Override
     public void close() {
-        if (modified && cloned && cloneFile.exists()) {
-            cloneFile.renameTo(file);
+        if (!modified || content == null) return;
+        modified = false;
+        File tempFile = FileUtils.createTempFile(file.getParentFile(), FileUtils.getBasename(file.getPath()));
+        boolean written = false;
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile), StreamUtils.BUFFER_SIZE)) {
+            writer.write(content);
+            written = true;
         }
-        else cloneFile.delete();
+        catch (IOException e) {
+            // close() also flushes, so a full disk is caught here too and the hive is left as it was.
+            written = false;
+            Log.e("WineRegistryEditor", "Failed to write " + file.getName() + ": " + e);
+        }
+        if (!written) {
+            tempFile.delete();
+            return;
+        }
+        if (tempFile.renameTo(file)) return;
+        try {
+            java.nio.file.Files.move(tempFile.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        catch (IOException | RuntimeException e) {
+            Log.e("WineRegistryEditor", "Failed to replace " + file.getName() + "; it was left unchanged: " + e);
+            tempFile.delete();
+        }
     }
 
     private void resetLastParentKeyPositionIfNeed(String newKey) {
@@ -160,48 +169,25 @@ public class WineRegistryEditor implements Closeable {
     private Location createKey(String key) {
         lastParentKeyPosition = 0;
         Location location = getParentKeyLocation(key);
-        boolean success = false;
-        int offset = 0;
-        int totalLength = 0;
-
-        char[] buffer = new char[StreamUtils.BUFFER_SIZE];
-        File tempFile = FileUtils.createTempFile(file.getParentFile(), FileUtils.getBasename(file.getPath()));
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE);
-             BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile), StreamUtils.BUFFER_SIZE)) {
-
-            int length;
-            for (int i = 0, end = location != null ? location.end+1 : (int)source().length(); i < end; i += length) {
-                length = Math.min(buffer.length, end - i);
-                reader.read(buffer, 0, length);
-                writer.write(buffer, 0, length);
-                totalLength += length;
-            }
-
-            offset = totalLength;
-            long ticks1601To1970 = 86400L * (369 * 365 + 89) * 10000000;
-            long currentTime = System.currentTimeMillis() + ticks1601To1970;
-            String content = "\n["+escape(key)+"] "+((currentTime - ticks1601To1970) / 1000) +
-                    String.format(Locale.ENGLISH, "\n#time=%x%08x", currentTime >> 32, (int)currentTime)+"\n";
-            writer.write(content);
-            totalLength += content.length() - 1;
-
-            while ((length = reader.read(buffer)) != -1) writer.write(buffer, 0, length);
-            success = true;
+        String text;
+        try {
+            text = content();
         }
         catch (IOException e) {
             Log.e("WineRegistryEditor", "Failed to create key: " + e);
-        }
-
-        if (success) {
-            modified = true;
-            commit(tempFile);
-            return new Location(offset, totalLength, totalLength);
-        }
-        else {
-            tempFile.delete();
             return null;
         }
+
+        int offset = Math.min(location != null ? location.end + 1 : text.length(), text.length());
+        // Wine writes the modification time as seconds since 1970 and as a FILETIME (100 ns ticks since 1601).
+        long ticks1601To1970 = 86400L * (369 * 365 + 89) * 10000000;
+        long millis = System.currentTimeMillis();
+        long fileTime = millis * 10_000L + ticks1601To1970;
+        String header = "\n["+escape(key)+"] "+(millis / 1000) +
+                String.format(Locale.ENGLISH, "\n#time=%x%08x", fileTime >>> 32, (int)fileTime)+"\n";
+        replaceRegion(text, offset, offset, header);
+        int totalLength = offset + header.length() - 1;
+        return new Location(offset, totalLength, totalLength);
     }
 
     public String getStringValue(String key, String name) {
@@ -317,44 +303,19 @@ public class WineRegistryEditor implements Closeable {
         }
 
         Location valueLocation = getValueLocation(keyLocation, name);
-        // Launches set the same values every time; rewriting the whole (multi-MB) registry file for a
-        // value that is already there costs a full copy per call and dirties the hive for nothing.
+        // Launches set the same values every time; rewriting the hive for a value that is already there
+        // dirties it for nothing.
         if (valueLocation != null && value.equals(readRegion(valueLocation))) return;
-        char[] buffer = new char[StreamUtils.BUFFER_SIZE];
-        boolean success = false;
-
-        File tempFile = FileUtils.createTempFile(file.getParentFile(), FileUtils.getBasename(file.getPath()));
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE);
-             BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile), StreamUtils.BUFFER_SIZE)) {
-
-            int length;
-            for (int i = 0, end = valueLocation != null ? valueLocation.start : keyLocation.end; i < end; i += length) {
-                length = Math.min(buffer.length, end - i);
-                reader.read(buffer, 0, length);
-                writer.write(buffer, 0, length);
-            }
-
+        try {
+            String text = content();
             if (valueLocation == null) {
-                writer.write("\n"+(name != null ? "\""+escape(name)+"\"" : "@")+"="+value);
+                replaceRegion(text, keyLocation.end, keyLocation.end, "\n"+(name != null ? "\""+escape(name)+"\"" : "@")+"="+value);
             }
-            else {
-                writer.write(value);
-                reader.skip(valueLocation.length());
-            }
-
-            while ((length = reader.read(buffer)) != -1) writer.write(buffer, 0, length);
-            success = true;
+            else replaceRegion(text, valueLocation.start, valueLocation.end, value);
         }
         catch (IOException e) {
             Log.e("WineRegistryEditor", "Failed to set raw value: " + e);
         }
-
-        if (success) {
-            modified = true;
-            commit(tempFile);
-        }
-        else tempFile.delete();
     }
 
     private void setRawValues(String key, String[]... items) {
@@ -384,89 +345,38 @@ public class WineRegistryEditor implements Closeable {
             i2++;
         }
         valueLocations.sort(Comparator.comparingInt(location -> location.start));
-        char[] buffer = new char[65536];
-        boolean success = false;
-        File tempFile = FileUtils.createTempFile(this.file.getParentFile(), FileUtils.getBasename(this.file.getPath()));
+        String text;
         try {
-            BufferedReader reader = new BufferedReader(new FileReader(source()), 65536);
-            try {
-                BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile), 65536);
-                int position = 0;
-                try {
-                    Iterator<Location> it = valueLocations.iterator();
-                    while (it.hasNext()) {
-                        Location valueLocation2 = it.next();
-                        if (valueLocation2.end != i) {
-                            int i3 = position;
-                            while (true) {
-                                int i4 = valueLocation2.start;
-                                if (i3 >= i4) {
-                                    break;
-                                }
-                                int length = Math.min(buffer.length, i4 - i3);
-                                reader.read(buffer, 0, length);
-                                writer.write(buffer, 0, length);
-                                position += length;
-                                i3 += length;
-                            }
-                            writer.write(((String[]) valueLocation2.tag)[1]);
-                            reader.skip(valueLocation2.length());
-                            position += valueLocation2.length();
-                            i = -1;
-                        }
-                    }
-                    int i5 = position;
-                    while (true) {
-                        int i6 = keyLocation.end;
-                        if (i5 >= i6) {
-                            break;
-                        }
-                        int length2 = Math.min(buffer.length, i6 - i5);
-                        reader.read(buffer, 0, length2);
-                        writer.write(buffer, 0, length2);
-                        i5 += length2;
-                    }
-                    Iterator<Location> it2 = valueLocations.iterator();
-                    while (it2.hasNext()) {
-                        Location valueLocation3 = it2.next();
-                        if (valueLocation3.end == -1) {
-                            String[] item = (String[]) valueLocation3.tag;
-                            StringBuilder sb = new StringBuilder();
-                            sb.append("\n");
-                            if (item[0] != null) {
-                                str = "\"" + escape(item[0]) + "\"";
-                            } else {
-                                str = "@";
-                            }
-                            sb.append(str);
-                            sb.append("=");
-                            sb.append(item[1]);
-                            writer.write(sb.toString());
-                        }
-                    }
-                    while (true) {
-                        int length3 = reader.read(buffer);
-                        if (length3 == -1) {
-                            break;
-                        } else {
-                            writer.write(buffer, 0, length3);
-                        }
-                    }
-                    success = true;
-                    writer.close();
-                    reader.close();
-                } finally {
-                }
-            } finally {
-            }
-        } catch (IOException e) {
+            text = content();
         }
-        if (success) {
-            this.modified = true;
-            commit(tempFile);
-        } else {
-            tempFile.delete();
+        catch (IOException e) {
+            Log.e("WineRegistryEditor", "Failed to set raw values: " + e);
+            return;
         }
+        int length = text.length();
+        int keyEnd = Math.min(keyLocation.end, length);
+        StringBuilder sb = new StringBuilder(length + 256);
+        int position = 0;
+        // Existing values are replaced in place (in file order), new ones are appended at the end of the key.
+        for (Location valueLocation : valueLocations) {
+            if (valueLocation.end == -1) continue;
+            int start = Math.max(position, Math.min(valueLocation.start, length));
+            sb.append(text, position, start);
+            sb.append(((String[]) valueLocation.tag)[1]);
+            position = Math.max(start, Math.min(valueLocation.end, length));
+        }
+        if (position < keyEnd) {
+            sb.append(text, position, keyEnd);
+            position = keyEnd;
+        }
+        for (Location valueLocation : valueLocations) {
+            if (valueLocation.end != -1) continue;
+            String[] item = (String[]) valueLocation.tag;
+            sb.append('\n').append(item[0] != null ? "\"" + escape(item[0]) + "\"" : "@").append('=').append(item[1]);
+        }
+        sb.append(text, position, length);
+        content = sb.toString();
+        modified = true;
     }
 
     public void removeValue(String key, String name) {
@@ -500,36 +410,18 @@ public class WineRegistryEditor implements Closeable {
     }
 
     private boolean removeRegion(Location location) {
-        char[] buffer = new char[StreamUtils.BUFFER_SIZE];
-        boolean success = false;
-
-        File tempFile = FileUtils.createTempFile(file.getParentFile(), FileUtils.getBasename(file.getPath()));
-
-        try (BufferedReader reader = new BufferedReader(new FileReader(source()), StreamUtils.BUFFER_SIZE);
-             BufferedWriter writer = new BufferedWriter(new FileWriter(tempFile), StreamUtils.BUFFER_SIZE)) {
-
-            int length = 0;
-            for (int i = 0; i < location.offset; i += length) {
-                length = Math.min(buffer.length, location.offset - i);
-                reader.read(buffer, 0, length);
-                writer.write(buffer, 0, length);
-            }
-
-            boolean skipLine = length > 1 && buffer[length-1] == '\n';
-            reader.skip(location.end - location.offset + (skipLine ? 1 : 0));
-            while ((length = reader.read(buffer)) != -1) writer.write(buffer, 0, length);
-            success = true;
+        try {
+            String text = content();
+            int offset = Math.max(0, Math.min(location.offset, text.length()));
+            // The newline that ends the line before the region goes with it.
+            boolean skipLine = offset > 1 && text.charAt(offset - 1) == '\n';
+            replaceRegion(text, offset, location.end + (skipLine ? 1 : 0), "");
+            return true;
         }
         catch (IOException e) {
             Log.e("WineRegistryEditor", "Failed to remove region: " + e);
+            return false;
         }
-
-        if (success) {
-            modified = true;
-            commit(tempFile);
-        }
-        else tempFile.delete();
-        return success;
     }
 
     private Location getKeyLocation(String key) {

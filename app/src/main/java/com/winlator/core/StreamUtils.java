@@ -17,8 +17,12 @@ public class StreamUtils {
     }
 
     public static boolean copy(InputStream inStream, OutputStream outStream) {
+        return copy(inStream, outStream, new byte[BUFFER_SIZE]);
+    }
+
+    /** Copies with a caller-owned buffer, so a loop over many files allocates it once. */
+    public static boolean copy(InputStream inStream, OutputStream outStream, byte[] buffer) {
         try {
-            byte[] buffer = new byte[BUFFER_SIZE];
             int amountRead;
             while ((amountRead = inStream.read(buffer)) != -1) {
                 outStream.write(buffer, 0, amountRead);

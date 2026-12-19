@@ -74,22 +74,26 @@ object PhysXLayout {
 
     @JvmStatic
     fun applyRegistry(systemRegFile: File, enabled: Boolean) {
-        WineRegistryEditor(systemRegFile).use { editor ->
-            editor.setCreateKeyIfNotExist(true)
-            if (enabled) {
-                for (value in registryValues()) {
-                    if (value.dword != null) {
-                        editor.setDwordValue(value.key, value.name, value.dword)
-                    } else {
-                        editor.setStringValue(value.key, value.name, value.string)
-                    }
+        WineRegistryEditor(systemRegFile).use { editor -> applyRegistry(editor, enabled) }
+    }
+
+    /** Same, on an editor the caller keeps open. */
+    @JvmStatic
+    fun applyRegistry(editor: WineRegistryEditor, enabled: Boolean) {
+        editor.setCreateKeyIfNotExist(true)
+        if (enabled) {
+            for (value in registryValues()) {
+                if (value.dword != null) {
+                    editor.setDwordValue(value.key, value.name, value.dword)
+                } else {
+                    editor.setStringValue(value.key, value.name, value.string)
                 }
-            } else {
-                for (root in REGISTRY_ROOTS) {
-                    editor.removeKey(ageiaKey(root), true)
-                    editor.removeKey(systemSoftwareKey(root), true)
-                    editor.removeKey(updateLoaderKey(root), true)
-                }
+            }
+        } else {
+            for (root in REGISTRY_ROOTS) {
+                editor.removeKey(ageiaKey(root), true)
+                editor.removeKey(systemSoftwareKey(root), true)
+                editor.removeKey(updateLoaderKey(root), true)
             }
         }
     }

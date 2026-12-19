@@ -496,20 +496,29 @@ int virgl_server_submit_cmd(struct virgl_client *client, uint32_t length)
    uint32_t *cbuf;
    int cbuf_len, ret;
 
-   cbuf_len = length * 4;
-   cbuf = malloc(cbuf_len);
-   if (!cbuf)
+   if (length > INT_MAX / 4)
       return -1;
+   cbuf_len = length * 4;
+   /* One buffer per client, grown to the largest submit seen: a malloc/free per draw batch was a
+    * page-faulting round trip for the large batches games send every frame. */
+   if ((size_t)cbuf_len > client->cmd_buf_cap || !client->cmd_buf) {
+      size_t cap = client->cmd_buf_cap ? client->cmd_buf_cap : 4096;
+      while (cap < (size_t)cbuf_len)
+         cap *= 2;
+      uint32_t *grown = realloc(client->cmd_buf, cap);
+      if (!grown)
+         return -1;
+      client->cmd_buf = grown;
+      client->cmd_buf_cap = cap;
+   }
+   cbuf = client->cmd_buf;
 
    ret = virgl_block_read(client->fd, cbuf, cbuf_len);
-   if (ret != cbuf_len) {
-      free(cbuf);
+   if (ret != cbuf_len)
       return -1;
-   }
 
    vrend_decode_block(client, client->renderer->ctx_id, cbuf, length);
 
-   free(cbuf);
    virgl_server_renderer_create_fence(client);
    return 0;
 }
@@ -534,6 +543,10 @@ int virgl_server_resource_busy_wait(struct virgl_client *client, UNUSED uint32_t
          break;
 
       vrend_renderer_check_fences(client);
+      if (client->renderer->last_fence_id == client->renderer->fence_id)
+         continue;
+      /* Sleep on the oldest pending fence for up to ~1.5 ms instead of spinning on glClientWaitSync(0). */
+      vrend_renderer_wait_oldest_fence(client, 1500000);
    } while (1);
 
    send_buf[0] = 1;

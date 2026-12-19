@@ -177,8 +177,10 @@ private fun resolveGameAppId(context: Context, appId: String): GameResolutionRes
             // if the service hasn't started yet (instance==null), getAppInfoOf returns
             // null → empty dir name → marker check fails → false negative.
             // skip the redundant DB query and fall back to container existence.
-            if (SteamService.getAppInfoOf(gameId) != null) {
-                SteamService.isAppInstalled(gameId)
+            val steamApp = SteamService.getAppInfoOf(gameId)
+            if (steamApp != null) {
+                // Reuse the row instead of a second lookup inside isAppInstalled(gameId).
+                SteamService.isAppInstalled(steamApp, SteamService.getInstalledApp(gameId))
             } else {
                 ContainerUtils.hasContainer(context, appId)
             }

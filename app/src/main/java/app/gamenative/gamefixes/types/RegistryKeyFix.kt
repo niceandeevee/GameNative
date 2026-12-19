@@ -4,7 +4,6 @@ import android.content.Context
 import app.gamenative.data.GameSource
 import com.winlator.container.Container
 import com.winlator.core.WineRegistryEditor
-import com.winlator.xenvironment.ImageFs
 import timber.log.Timber
 import java.io.File
 
@@ -21,8 +20,9 @@ class RegistryKeyFix(
         installPathWindows: String,
         container: Container,
     ): Boolean {
-        val imageFs = ImageFs.find(context)
-        val systemRegFile = File(imageFs.wineprefix, "system.reg")
+        // The container's own prefix: imageFs.wineprefix follows the active-container symlink, which may point at
+        // another container when fixes run.
+        val systemRegFile = File(container.rootDir, ".wine/system.reg")
         if (!systemRegFile.exists()) {
             Timber.tag("GameFixes").w("system.reg not found at ${systemRegFile.absolutePath}")
             return false

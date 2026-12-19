@@ -131,8 +131,18 @@ public class PulseAudioComponent extends EnvironmentComponent {
         singleThreadExecutor.shutdown();
     }
 
+    /** Runs the task on the component's thread; dropped once stop() has shut that thread down. */
+    private void executeIfRunning(Runnable task) {
+        if (singleThreadExecutor.isShutdown()) return;
+        try {
+            singleThreadExecutor.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // stop() raced with this call.
+        }
+    }
+
     public void pause() {
-        singleThreadExecutor.execute(() -> {
+        executeIfRunning(() -> {
             if (!isPaused.get()) {
                 if (!isPauseResumeRunning.get()) {
                     isPauseResumeRunning.set(true);
@@ -152,7 +162,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
     }
 
     public void resume() {
-        singleThreadExecutor.execute(() -> {
+        executeIfRunning(() -> {
             if (isPaused.get()) {
                 if (!isPauseResumeRunning.get()) {
                     isPauseResumeRunning.set(true);
@@ -169,6 +179,27 @@ public class PulseAudioComponent extends EnvironmentComponent {
                 }
             }
         });
+    }
+
+    /**
+     * Called when the app comes back after being in the background. Android 17 ignores the start of
+     * playback from an app in the background, so the AAudio sink's stream can stay stopped. Suspending
+     * and resuming the sink makes module-aaudio-sink close and reopen its stream now that the app is in
+     * front. Skipped while the sink is suspended on purpose: {@link #resume()} reopens it then.
+     */
+    public void recoverAfterBackground() {
+        if (!enableAudioOutput) return;
+        try {
+            singleThreadExecutor.execute(() -> {
+                if (isPaused.get() || isPauseResumeRunning.get()) return;
+                Timber.tag("PulseAudioComponent").d("Reopening the audio sink after the background");
+                if (!updateSink(true) || !updateSink(false)) {
+                    Timber.tag("PulseAudioComponent").w("Could not reopen the audio sink");
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // The component was stopped.
+        }
     }
 
     public void setVolume(float volume) {

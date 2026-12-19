@@ -436,3 +436,10 @@ internal val ROOM_MIGRATION_V30_to_V31 = object : Migration(30, 31) {
         connection.execSQL("CREATE INDEX IF NOT EXISTS `index_steam_app_dlc_for_app_id` ON `steam_app` (`dlc_for_app_id`)")
     }
 }
+
+/** Index steam_app.package_id for the owned-apps query and the per-package PICS updates. */
+internal val ROOM_MIGRATION_V31_to_V32 = object : Migration(31, 32) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_steam_app_package_id` ON `steam_app` (`package_id`)")
+    }
+}

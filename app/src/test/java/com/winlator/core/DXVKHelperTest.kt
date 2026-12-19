@@ -47,4 +47,11 @@ class DXVKHelperTest {
         assertFalse(file.exists())
         dir.deleteRecursively()
     }
+
+    @Test
+    fun compilerThreadsLeaveTwoCoresAndNeverDropBelowOne() {
+        assertEquals(6, DXVKHelper.defaultCompilerThreads(8))
+        assertEquals(1, DXVKHelper.defaultCompilerThreads(2))
+        assertEquals(1, DXVKHelper.defaultCompilerThreads(1))
+    }
 }

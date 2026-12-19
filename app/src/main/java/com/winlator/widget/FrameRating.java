@@ -11,6 +11,7 @@ import android.widget.TextView;
 import com.winlator.xenvironment.ImageFs;
 
 import app.gamenative.R;
+import app.gamenative.display.SessionWindowHints;
 import app.gamenative.powercontrol.metrics.FrameTimeRing;
 import timber.log.Timber;
 
@@ -23,10 +24,12 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+// update() is called on the thread that produced the frame (renderer / X server), not the main thread.
+// Counters are guarded by this object's lock; lastFPS is volatile for the UI refresh and quick polls.
 public class FrameRating extends FrameLayout implements Runnable {
     private long lastTime = 0;
     private int frameCount = 0;
-    private float lastFPS = 0;
+    private volatile float lastFPS = 0;
     private final TextView textView;
 
     // FPS reading tracking
@@ -61,13 +64,15 @@ public class FrameRating extends FrameLayout implements Runnable {
         View view = LayoutInflater.from(context).inflate(R.layout.frame_rating, this, false);
         textView = view.findViewById(R.id.TVFPS);
         addView(view);
+        // Redraws of the counter need no high panel rate
+        SessionWindowHints.requestLowFrameRate(this);
     }
 
     public void update() {
         update(SystemClock.elapsedRealtime());
     }
 
-    public void update(long time) {
+    public synchronized void update(long time) {
         FrameTimeRing.record();
         if (lastTime == 0) lastTime = time;
         if (sessionStartTime == 0) sessionStartTime = time;
@@ -108,7 +113,8 @@ public class FrameRating extends FrameLayout implements Runnable {
                 lastReadingTime = time;
             }
 
-            post(this);
+            // A detached view queues posts forever (they only run once attached), so post only when shown.
+            if (isAttachedToWindow()) post(this);
             lastTime = time;
             frameCount = 0;
         }
@@ -116,7 +122,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         frameCount++;
     }
 
-    public void reset() {
+    public synchronized void reset() {
         lastTime = 0;
         frameCount = 0;
         lastFPS = 0;
@@ -129,20 +135,20 @@ public class FrameRating extends FrameLayout implements Runnable {
         return lastFPS;
     }
 
-    public float getAvgFPS() {
+    public synchronized float getAvgFPS() {
         if (readingCount == 0) return 0;
         return (float) fpsSum / readingCount;
     }
 
-    public long getTotalFrames() {
+    public synchronized long getTotalFrames() {
         return totalFrames;
     }
 
-    public long getActiveMs() {
+    public synchronized long getActiveMs() {
         return activeMs;
     }
 
-    public java.util.List<Integer> getFpsBy5Min() {
+    public synchronized java.util.List<Integer> getFpsBy5Min() {
         java.util.ArrayList<Integer> out = new java.util.ArrayList<>();
         for (int i = 0; i < MAX_FPS_BUCKETS && bucketReadings[i] > 0; i++) {
             out.add((int) (bucketFpsSum[i] / bucketReadings[i]));
@@ -150,7 +156,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         return out;
     }
 
-    public int getFramePercentileMs(double percentile) {
+    public synchronized int getFramePercentileMs(double percentile) {
         long counted = 0;
         long target = (long) Math.ceil(percentile * (totalFrames - 1));
         for (int ms = 0; ms < frameHistMs.length; ms++) {
@@ -160,7 +166,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         return FRAME_HIST_CAP_MS;
     }
 
-    public float getSessionLengthSec() {
+    public synchronized float getSessionLengthSec() {
         if (sessionStartTime == 0) return 0;
         return (SystemClock.elapsedRealtime() - sessionStartTime) / 1000.0f;
     }

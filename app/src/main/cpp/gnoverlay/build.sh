@@ -9,12 +9,12 @@ OUT="$HERE/out/bionic"
 mkdir -p "$OUT"
 
 "$BIN/clang" --target=aarch64-linux-android29 \
-    -std=gnu11 -O3 -fPIC -shared -fvisibility=hidden \
+    -std=gnu11 -O3 -march=armv8.6-a+fp16 -mtune=cortex-x4 -flto=full -fPIC -shared -fvisibility=hidden \
     -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wextra \
     -o "$OUT/libgnoverlay.so" \
     "$HERE/gnoverlay_core.c" "$HERE/gnoverlay_hooks.c" \
     -ldl -llog \
-    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--no-undefined
+    -flto=full -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--no-undefined
 "$BIN/llvm-strip" --strip-unneeded "$OUT/libgnoverlay.so"
 
 DEST="$APP/src/main/jniLibs/arm64-v8a"

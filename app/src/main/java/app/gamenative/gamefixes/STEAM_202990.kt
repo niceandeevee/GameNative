@@ -39,7 +39,9 @@ val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
     fixes = listOf(
         SteamClientRequiredFix(),
         DxWrapperDefaultFix("dxvk", mapOf("maxDeviceMemory" to "1024")),
-        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1")),
+        // FEX keeps the x86 code it translates in %LOCALAPPDATA%\fex-emu\DiskCache (in the prefix) and reuses it on
+        // the next launch, so startup and loads don't translate the same code again (set only when the user hasn't).
+        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "FEX_DISKCACHE" to "1")),
         // An earlier build set d3d11.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.
@@ -52,6 +54,9 @@ val STEAM_Fix_202990: KeyedGameFix = KeyedCompositeGameFix(
         ContainerSettingDefaultFix.displayServer(Container.DISPLAY_SERVER_X11),
         ContainerSettingDefaultFix.audioDriver("alsa"),
         ContainerSettingDefaultFix.vkbasaltEffects(COD_REALISTIC_EFFECTS),
+        // In a match the scene depth clears to 0.0 every frame (reversed depth), as in Zombies (STEAM_212910).
+        ReshadeReversedDepthFix(),
+        ReshadeSettingsPresetFix("realistic-v8", COD_REALISTIC_EFFECT_VALUES),
         ContainerSettingDefaultFix.winComponent("wmdecoder", "0"),
         ContainerSettingDefaultFix.winComponent("directsound", "0"),
         ContainerSettingDefaultFix.winComponent("xaudio", "1"),

@@ -300,9 +300,26 @@ public abstract class WineUtils {
     public static void setWinComponentRegistryKeys(File systemRegFile, String identifier, boolean useNative, boolean builtinWmDecoderDlls) {
         if (identifier.equals(PhysXLayout.COMPONENT)) {
             PhysXLayout.applyRegistry(systemRegFile, useNative);
+            return;
+        }
+        // Only these identifiers have registry keys; others never opened the hive.
+        if (!identifier.equals("directsound") && !identifier.equals("xaudio") && !identifier.equals("wmdecoder")) return;
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            setWinComponentRegistryKeys(registryEditor, identifier, useNative, builtinWmDecoderDlls);
+        }
+    }
+
+    /**
+     * Same as the File form, on an editor the caller keeps open for several edits (the hive is read
+     * and written once). Keys are created when missing, as with a fresh editor.
+     */
+    public static void setWinComponentRegistryKeys(WineRegistryEditor registryEditor, String identifier, boolean useNative, boolean builtinWmDecoderDlls) {
+        registryEditor.setCreateKeyIfNotExist(true);
+        if (identifier.equals(PhysXLayout.COMPONENT)) {
+            PhysXLayout.applyRegistry(registryEditor, useNative);
         }
         else if (identifier.equals("directsound")) {
-            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            {
                 final String key64 = "Software\\Classes\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E30629D1-27E5-11CE-875D-00608CB78066}";
                 final String key32 = "Software\\Classes\\Wow6432Node\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E30629D1-27E5-11CE-875D-00608CB78066}";
 
@@ -322,7 +339,7 @@ public abstract class WineUtils {
             }
         }
         else if (identifier.equals("xaudio")) {
-            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            {
                 if (useNative) {
                     registryEditor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\{074B110F-7F58-4743-AEA5-12F1B5074ED}\\InprocServer32", null, "C:\\windows\\syswow64\\xactengine3_5.dll");
                     registryEditor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\{0977D092-2D95-4E43-8D42-9DDCC2545ED5}\\InprocServer32", null, "C:\\windows\\syswow64\\xactengine3_4.dll");
@@ -409,7 +426,7 @@ public abstract class WineUtils {
             }
         }
         else if (identifier.equals("wmdecoder")) {
-            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            {
                 if (useNative) {
                     registryEditor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\{2EEB4ADF-4578-4D10-BCA7-BB955F56320A}\\InprocServer32", null, "C:\\windows\\system32\\wmadmod.dll");
                     registryEditor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\{82D353DF-90BD-4382-8BC2-3F6192B76E34}\\InprocServer32", null, "C:\\windows\\system32\\wmvdecod.dll");
@@ -472,6 +489,13 @@ public abstract class WineUtils {
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
         if (!systemRegFile.isFile()) return;
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            ensureBluetoothServiceDisabled(registryEditor);
+        }
+    }
+
+    /** Same, on an editor of the container's system.reg that the caller keeps open. */
+    public static void ensureBluetoothServiceDisabled(WineRegistryEditor registryEditor) {
+        {
             registryEditor.setCreateKeyIfNotExist(false);
             // services.exe auto-starts the service of every ROOT-enumerated device whatever its Start value
             // (is_root_pnp_service), and wineboot registers winebth as root\wine\winebth. Removing that device
@@ -527,10 +551,17 @@ public abstract class WineUtils {
     }
 
     public static void changeServicesStatus(Container container, boolean onlyEssential) {
-        final String[] services = SERVICE_DEFAULTS;
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+            changeServicesStatus(registryEditor, onlyEssential);
+        }
+    }
+
+    /** Same, on an editor of the container's system.reg that the caller keeps open. */
+    public static void changeServicesStatus(WineRegistryEditor registryEditor, boolean onlyEssential) {
+        final String[] services = SERVICE_DEFAULTS;
+        {
             registryEditor.setCreateKeyIfNotExist(false);
 
             for (String service : services) {

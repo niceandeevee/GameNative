@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.container.Container
 import com.winlator.core.WineRegistryEditor
-import com.winlator.xenvironment.ImageFs
+import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,37 +15,30 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 class RegistryKeyFixTest {
     private lateinit var context: Context
     private lateinit var container: Container
+    private lateinit var containerDir: File
     private lateinit var systemRegFile: File
-    private var hadOriginalSystemReg: Boolean = false
-    private var originalSystemRegContent: String = ""
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        // The fix edits the container's own prefix (rootDir/.wine), not the active-container symlink.
+        containerDir = Files.createTempDirectory("container").toFile()
         container = mockk(relaxed = true)
-        val imageFs = ImageFs.find(context)
-        val winePrefixDir = File(imageFs.wineprefix)
+        every { container.rootDir } returns containerDir
+        val winePrefixDir = File(containerDir, ".wine")
         winePrefixDir.mkdirs()
         systemRegFile = File(winePrefixDir, "system.reg")
-        hadOriginalSystemReg = systemRegFile.exists()
-        if (hadOriginalSystemReg) {
-            originalSystemRegContent = systemRegFile.readText()
-        }
     }
 
     @After
     fun tearDown() {
-        if (hadOriginalSystemReg) {
-            systemRegFile.parentFile?.mkdirs()
-            systemRegFile.writeText(originalSystemRegContent)
-        } else if (systemRegFile.exists()) {
-            systemRegFile.delete()
-        }
+        containerDir.deleteRecursively()
     }
 
     @Test

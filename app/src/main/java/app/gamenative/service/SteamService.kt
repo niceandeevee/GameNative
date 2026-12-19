@@ -35,6 +35,7 @@ import app.gamenative.data.OwnedGames
 import app.gamenative.data.PostSyncInfo
 import app.gamenative.data.SteamAgreementState
 import app.gamenative.data.SteamApp
+import app.gamenative.data.SteamAppPicsState
 import app.gamenative.data.SteamControllerConfigDetail
 import app.gamenative.data.SteamFriend
 import app.gamenative.data.SteamLicense
@@ -490,6 +491,13 @@ class SteamService : Service(), IChallengeUrlChanged {
             return MarkerUtils.hasPartialInstall(dirPath)
         }
 
+        /** Suspend form of [hasPartialDownload] for an already-resolved [dirPath] (see [getAppDirPath]). */
+        suspend fun hasPartialDownloadSuspend(appId: Int, dirPath: String): Boolean = withContext(Dispatchers.IO) {
+            workshopPausedApps.contains(appId) ||
+                instance?.downloadingAppInfoDao?.getDownloadingApp(appId) != null ||
+                MarkerUtils.hasPartialInstall(dirPath)
+        }
+
         private val syncInProgressApps = ConcurrentHashMap<Int, AtomicBoolean>()
 
         private fun getSyncFlag(appId: Int): AtomicBoolean {
@@ -807,6 +815,18 @@ class SteamService : Service(), IChallengeUrlChanged {
             return runBlocking(Dispatchers.IO) { instance?.appDao?.findApp(appId) }
         }
 
+        /** Suspend form of [getAppInfoOf] for callers already on a coroutine (no thread blocking). */
+        suspend fun getAppInfoOfSuspend(appId: Int): SteamApp? =
+            withContext(Dispatchers.IO) { instance?.appDao?.findApp(appId) }
+
+        /** Suspend form of [getInstalledApp]. */
+        suspend fun getInstalledAppSuspend(appId: Int): AppInfo? =
+            withContext(Dispatchers.IO) { instance?.appInfoDao?.getInstalledApp(appId) }
+
+        /** Suspend form of [getAllInstalledApps]. */
+        suspend fun getAllInstalledAppsSuspend(): List<AppInfo>? =
+            withContext(Dispatchers.IO) { instance?.appInfoDao?.getAll() }
+
         fun getDownloadingAppInfoOf(appId: Int): DownloadingAppInfo? {
             return runBlocking(Dispatchers.IO) { instance?.downloadingAppInfoDao?.getDownloadingApp(appId) }
         }
@@ -854,9 +874,11 @@ class SteamService : Service(), IChallengeUrlChanged {
             return runBlocking(Dispatchers.IO) { instance?.appDao?.findSteamAppWithAppIds(appIds) }
         }
 
-        fun getImportedAppDirs(): List<String> {
+        fun getImportedAppDirs(): List<String> = getImportedAppDirs(getAllInstalledApps())
+
+        /** [getImportedAppDirs] from an already-loaded app_info list. */
+        fun getImportedAppDirs(installedApps: List<AppInfo>?): List<String> {
             val dirs = mutableSetOf<String>()
-            val installedApps = getAllInstalledApps()
             val importedAppIds = installedApps?.filter { it.isImported }?.map { it.id }
             if (importedAppIds != null) {
                 val steamApps = importedAppIds
@@ -900,6 +922,16 @@ class SteamService : Service(), IChallengeUrlChanged {
 
         fun isAppInstalled(appId: Int): Boolean {
             return MarkerUtils.hasMarker(getAppDirPath(appId), Marker.DOWNLOAD_COMPLETE_MARKER)
+        }
+
+        /** Same result as [isAppInstalled], computed from already-loaded rows (no DB access). */
+        fun isAppInstalled(app: SteamApp?, installedApp: AppInfo?): Boolean {
+            return MarkerUtils.hasMarker(getAppDirPath(app, installedApp), Marker.DOWNLOAD_COMPLETE_MARKER)
+        }
+
+        /** Suspend form of [isAppInstalled]: DB reads and file checks run on IO. */
+        suspend fun isAppInstalledSuspend(appId: Int): Boolean = withContext(Dispatchers.IO) {
+            isAppInstalled(getAppInfoOfSuspend(appId), getInstalledAppSuspend(appId))
         }
 
         fun getAppDlc(appId: Int): Map<Int, DepotInfo> {
@@ -1319,10 +1351,12 @@ class SteamService : Service(), IChallengeUrlChanged {
         }
 
         fun getAppDirPath(gameId: Int): String {
-            val info = getAppInfoOf(gameId)
+            return getAppDirPath(getAppInfoOf(gameId), getInstalledApp(gameId))
+        }
 
+        /** [getAppDirPath] from already-loaded rows: [info] is the steam_app row, [appInfo] the app_info row. */
+        fun getAppDirPath(info: SteamApp?, appInfo: AppInfo?): String {
             // For installed game, check whether it has customInstallPath and return it
-            val appInfo = getInstalledApp(gameId)
             if (appInfo != null && appInfo.isImported) {
                 return appInfo.customInstallPath
             }
@@ -4049,9 +4083,26 @@ class SteamService : Service(), IChallengeUrlChanged {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         super.onTimeout(startId, fgsType)
-        Timber.w("Foreground service timeout reached, dropping foreground state")
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // Android 15+ gives a data sync service 6 hours in the background, then calls this and kills the app
+        // unless the service stops within a few seconds. Pause the downloads the way the Wi-Fi check does
+        // (their progress is saved, so they resume from the library), then stop. Steam stays signed in.
+        Timber.w("Foreground service timeout reached; pausing downloads and stopping the service")
+        for ((appId, info) in downloadJobs.entries.toList()) {
+            try {
+                Timber.i("Pausing download for $appId: background time limit reached")
+                info.cancel("Paused: background time limit reached")
+                removeDownloadJob(appId)
+            } catch (e: Exception) {
+                Timber.w(e, "Could not pause download for $appId")
+            }
+        }
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Timber.w(e, "stopForeground after the timeout failed")
+        }
         notificationHelper.cancel()
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -4871,7 +4922,8 @@ class SteamService : Service(), IChallengeUrlChanged {
 
     /** Builds the row for one PICS app result, or null when it is unchanged or has no data yet. */
     private suspend fun resolvePicsApp(app: PICSProductInfo): SteamApp? {
-        val appFromDb = appDao.findApp(app.id)
+        // Only the bookkeeping columns: the full row (depots/config JSON) is not needed here.
+        val appFromDb = appDao.findPicsState(app.id)
         val packageId = appFromDb?.packageId ?: INVALID_PKG_ID
         val packageFromDb = if (packageId != INVALID_PKG_ID) licenseDao.findLicense(packageId) else null
         val ownerAccountId = packageFromDb?.ownerAccountId ?: emptyList()
@@ -5026,10 +5078,17 @@ class SteamService : Service(), IChallengeUrlChanged {
                                 licenseDao.updateDepots(pkg.id, depotIds)
 
                                 // Insert a stub row (or update) of SteamApps to the database.
+                                // One projection query per package (read inside the transaction, so
+                                // it sees earlier packages' writes) instead of a full row per app.
+                                val existingById = appIds.distinct().chunked(900)
+                                    .flatMap { appDao.findPicsStates(it) }
+                                    .associateBy { it.id }
+                                    .toMutableMap()
                                 appIds.forEach { appid ->
-                                    val existing = appDao.findApp(appid)
+                                    val existing = existingById[appid]
                                     if (existing == null) {
                                         appDao.insert(SteamApp(id = appid, packageId = pkg.id))
+                                        existingById[appid] = SteamAppPicsState(appid, pkg.id, 0, 0)
                                         return@forEach
                                     }
                                     if (existing.packageId == pkg.id) {
@@ -5048,7 +5107,8 @@ class SteamService : Service(), IChallengeUrlChanged {
                                             return@forEach
                                         }
                                     }
-                                    appDao.update(existing.copy(packageId = pkg.id))
+                                    appDao.updatePackageId(appid, pkg.id)
+                                    existingById[appid] = existing.copy(packageId = pkg.id)
                                 }
 
                                 queue.addAll(appIds)

@@ -84,4 +84,26 @@ public class ALSAServerComponent extends EnvironmentComponent {
         }
         isPaused = false;
     }
+
+    /**
+     * Called when the app comes back after being in the background. Android 17 ignores play() from an
+     * app in the background, and a track can come back paused or silent, so every client replaces its
+     * track before its next write, now that the app is in front again.
+     */
+    public void recoverAfterBackground() {
+        XConnectorEpoll xConnectorEpoll = this.connector;
+        if (xConnectorEpoll == null) return;
+        // The client list belongs to the epoll thread; a client connecting or leaving meanwhile can shift it,
+        // which at worst skips a client (it then keeps its current track) - never worth crashing the UI thread.
+        try {
+            for (int i = 0; i < xConnectorEpoll.getConnectedClientsCount(); i++) {
+                com.winlator.xconnector.Client client = xConnectorEpoll.getConnectedClientAt(i);
+                if (client != null && client.getTag() instanceof ALSAClient) {
+                    ((ALSAClient) client.getTag()).requestRebuild();
+                }
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("ALSAServerComponent", "Audio client list changed while recovering", e);
+        }
+    }
 }

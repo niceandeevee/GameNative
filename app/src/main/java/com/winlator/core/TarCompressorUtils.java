@@ -24,33 +24,26 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 
 public abstract class TarCompressorUtils {
     public enum Type {XZ, ZSTD}
 
-    private static void addFile(TarArchiveOutputStream tar, File file, String entryName) {
-        try {
-            tar.putArchiveEntry(tar.createArchiveEntry(file, entryName));
-            try (BufferedInputStream inStream = new BufferedInputStream(new FileInputStream(file), StreamUtils.BUFFER_SIZE)) {
-                StreamUtils.copy(inStream, tar);
-            }
-            tar.closeArchiveEntry();
+    private static void addFile(TarArchiveOutputStream tar, File file, String entryName) throws IOException {
+        tar.putArchiveEntry(tar.createArchiveEntry(file, entryName));
+        try (BufferedInputStream inStream = new BufferedInputStream(new FileInputStream(file), StreamUtils.BUFFER_SIZE)) {
+            if (!StreamUtils.copy(inStream, tar)) throw new IOException("could not read " + file);
         }
-        catch (Exception e) {
-            Log.e("TarCompressorUtils", "Failed to add file: " + e);
-        }
+        tar.closeArchiveEntry();
     }
 
-    private static void addLinkFile(TarArchiveOutputStream tar, File file, String entryName) {
-        try {
-            TarArchiveEntry entry = new TarArchiveEntry(entryName, TarConstants.LF_SYMLINK);
-            entry.setLinkName(FileUtils.readSymlink(file));
-            tar.putArchiveEntry(entry);
-            tar.closeArchiveEntry();
-        }
-        catch (Exception e) {
-            Log.e("TarCompressorUtils", "Failed to add link file: " + e);
-        }
+    private static void addLinkFile(TarArchiveOutputStream tar, File file, String entryName) throws IOException {
+        TarArchiveEntry entry = new TarArchiveEntry(entryName, TarConstants.LF_SYMLINK);
+        entry.setLinkName(FileUtils.readSymlink(file));
+        tar.putArchiveEntry(entry);
+        tar.closeArchiveEntry();
     }
 
     private static void addDirectory(TarArchiveOutputStream tar, File folder, String basePath) throws IOException {
@@ -70,15 +63,16 @@ public abstract class TarCompressorUtils {
         }
     }
 
-    public static void compress(Type type, File file, File destination) {
-        compress(type, file, destination, 3);
+    /** Returns false (and deletes the partial output) if any file could not be added or written. */
+    public static boolean compress(Type type, File file, File destination) {
+        return compress(type, file, destination, 3);
     }
 
-    public static void compress(Type type, File file, File destination, int level) {
-        compress(type, new File[]{file}, destination, level);
+    public static boolean compress(Type type, File file, File destination, int level) {
+        return compress(type, new File[]{file}, destination, level);
     }
 
-    public static void compress(Type type, File[] files, File destination, int level) {
+    public static boolean compress(Type type, File[] files, File destination, int level) {
         try (OutputStream outStream = getCompressorOutputStream(type, destination, level);
              TarArchiveOutputStream tar = new TarArchiveOutputStream(outStream)) {
             tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
@@ -96,9 +90,12 @@ public abstract class TarCompressorUtils {
             }
             tar.finish();
         }
-        catch (IOException e) {
+        catch (IOException | RuntimeException e) {
             Log.e("TarCompressorUtils", "Failed to compress: " + e);
+            destination.delete();
+            return false;
         }
+        return true;
     }
 
     public static boolean extract(Type type, AssetManager assetManager, String assetFile, File destination) {
@@ -167,6 +164,9 @@ public abstract class TarCompressorUtils {
         if (source == null) return false;
         try (InputStream inStream = getCompressorInputStream(type, source);
              ArchiveInputStream tar = new TarArchiveInputStream(inStream)) {
+            byte[] copyBuffer = new byte[StreamUtils.BUFFER_SIZE];
+            // Symlinks this archive created (normalized relative paths): no later entry may be written through one.
+            HashSet<String> createdLinks = new HashSet<>();
             TarArchiveEntry entry;
             while ((entry = (TarArchiveEntry)tar.getNextEntry()) != null) {
                 if (!tar.canReadEntryData(entry)) continue;
@@ -176,6 +176,11 @@ public abstract class TarCompressorUtils {
                 String fileName = new File(entryName).getName();
                 if(isMacPrefixFile(entryName, fileName))
                     continue;
+
+                if (!isSafeEntryPath(entryName, createdLinks)) {
+                    Log.w("TarCompressorUtils", "Skipping entry outside the destination: " + entryName);
+                    continue;
+                }
 
                 File file = new File(destination, entryName);
 
@@ -193,11 +198,15 @@ public abstract class TarCompressorUtils {
                     if (parent != null && !parent.isDirectory()) parent.mkdirs();
                     if (entry.isSymbolicLink()) {
                         FileUtils.symlink(entry.getLinkName(), file.getAbsolutePath());
+                        String linkPath = normalizeEntryPath(entryName);
+                        if (linkPath != null && !linkPath.isEmpty()) createdLinks.add(linkPath);
                     }
                     else {
                         if (file.exists() && !file.isDirectory()) file.delete();
-                        try (BufferedOutputStream outStream = new BufferedOutputStream(new FileOutputStream(file), StreamUtils.BUFFER_SIZE)) {
-                            if (!StreamUtils.copy(tar, outStream)) return false;
+                        // One copy buffer per extract (not two 64 KB allocations per file); the copy already
+                        // writes in 64 KB chunks, so no BufferedOutputStream is needed.
+                        try (FileOutputStream outStream = new FileOutputStream(file)) {
+                            if (!StreamUtils.copy(tar, outStream, copyBuffer)) return false;
                         }
                     }
                 }
@@ -211,6 +220,66 @@ public abstract class TarCompressorUtils {
             e.printStackTrace();
             return false;
         }
+    }
+
+    /**
+     * Entry paths are checked lexically, not with getCanonicalPath: the destination legitimately holds
+     * symlinks the app made to other places (imagefs/home, opt/proton-*), and Wine prefixes carry absolute
+     * links (dosdevices/z: -> /), so following links would reject good archives. What is rejected is a path
+     * that climbs out with "..", and a path that goes through a symlink this same archive created (the
+     * classic "link to /, then write link/etc/file" escape). The common case (no "..", no links yet) costs
+     * one indexOf.
+     */
+    static boolean isSafeEntryPath(String entryName, Set<String> createdLinks) {
+        if (createdLinks.isEmpty() && !entryName.contains("..")) return true;
+        if (!entryName.contains("..")) {
+            String normalized = normalizeEntryPath(entryName);
+            // Every proper prefix (each parent directory) must not be a link the archive made.
+            int slash = normalized.indexOf('/');
+            while (slash >= 0) {
+                if (createdLinks.contains(normalized.substring(0, slash))) return false;
+                slash = normalized.indexOf('/', slash + 1);
+            }
+            return true;
+        }
+        // Walk the segments as the kernel would: every directory passed through, including one a later
+        // ".." leaves again (the kernel resolves "link/.." through the link's target), must not be an
+        // archive-made link, and ".." may not climb above the destination.
+        ArrayDeque<String> parts = new ArrayDeque<>();
+        String[] segments = entryName.split("/");
+        for (int i = 0; i < segments.length; i++) {
+            String part = segments[i];
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (!parts.isEmpty() && createdLinks.contains(String.join("/", parts))) return false;
+            if (part.equals("..")) {
+                if (parts.isEmpty()) return false;
+                parts.removeLast();
+            }
+            else parts.addLast(part);
+        }
+        return true;
+    }
+
+    /** Relative path with "", "." and ".." segments resolved, or null if it climbs above the destination. */
+    static String normalizeEntryPath(String entryName) {
+        // Fast path for the usual "usr/lib/x" / "./usr/lib/x" names: no segment needs resolving.
+        String n = entryName;
+        while (n.startsWith("./")) n = n.substring(2);
+        if (!n.contains("..") && !n.contains("//") && !n.contains("/./") && !n.endsWith("/.") && !n.equals(".")) {
+            int start = n.startsWith("/") ? 1 : 0;
+            int end = n.endsWith("/") ? n.length() - 1 : n.length();
+            return start < end ? n.substring(start, end) : "";
+        }
+        ArrayDeque<String> parts = new ArrayDeque<>();
+        for (String part : entryName.split("/")) {
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..")) {
+                if (parts.isEmpty()) return null;
+                parts.removeLast();
+            }
+            else parts.addLast(part);
+        }
+        return String.join("/", parts);
     }
 
     //! Detects Mac Prefixes - Some builds are done with Macs and it trips up extraction algorithm

@@ -86,8 +86,9 @@ public class NetworkInfoUpdateComponent extends EnvironmentComponent {
     }
 
     public void updateEtcHostsFile(String ipAddress) {
-        String ip = ipAddress != null ? ipAddress : "127.0.0.1";
+        // "localhost" must stay on loopback: the app's helper servers (SteamPipe, WinHandler) only
+        // listen on 127.0.0.1, and mapping it to the Wi-Fi address sent local traffic over the network.
         File file = new File(environment.getImageFs().getRootDir(), "etc/hosts");
-        FileUtils.writeString(file, ip + "\tlocalhost\n");
+        FileUtils.writeString(file, "127.0.0.1\tlocalhost\n");
     }
 }

@@ -45,7 +45,10 @@ class DotNet32BitFix(
         for (file in files) {
             if (!file.isFile) continue
             runCatching { if (force32Bit(file)) Timber.tag("GameFixes").i("Marked ${file.path} 32-bit only (.NET) for game $gameId") }
-                .onFailure { Timber.tag("GameFixes").w(it, "Could not mark ${file.path} 32-bit only") }
+                .onFailure {
+                    Timber.tag("GameFixes").w(it, "Could not mark ${file.path} 32-bit only")
+                    reportWriteFailure(context, file)
+                }
         }
         return true
     }

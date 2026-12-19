@@ -21,6 +21,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.gamenative.PrefManager
+import app.gamenative.display.SessionWindowHints
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.metrics.CpuUsageSampler
 import app.gamenative.powercontrol.metrics.GpuUsageSampler
@@ -151,6 +152,9 @@ class PerformanceHudView(
 
         isCompactMode = compactMode
         applyLayoutMode()
+        // Only the shown row set gets text, so fill the one that just became visible
+        lastSnapshot?.let(::applySnapshotText)
+        refreshVisibleMetrics()
         requestLayout()
     }
 
@@ -207,8 +211,9 @@ class PerformanceHudView(
             while (isActive) {
                 val rawFps = fpsProvider()
                 val currentFps = if (rawFps.isFinite()) rawFps.coerceAtLeast(0f) else 0f
+                val currentConfig = config
                 val snapshot = withContext(Dispatchers.IO) {
-                    collectSnapshot(currentFps)
+                    collectSnapshot(currentFps, currentConfig)
                 }
                 renderSnapshot(snapshot)
                 delay(UPDATE_INTERVAL_MS)
@@ -303,29 +308,53 @@ class PerformanceHudView(
         }
     }
 
-    private fun collectSnapshot(currentFps: Float): HudSnapshot {
-        val cpuPercent = cpuSampler.sample()?.percent
-        val gpuPercent = gpuSampler.sample()?.percent
-        val batterySnapshot = collectBatterySnapshot()
+    private fun collectSnapshot(currentFps: Float, cfg: PerformanceHudConfig): HudSnapshot {
+        val wantCpu = cfg.showCpuUsage || cfg.showCpuUsageGraph
+        val wantGpu = cfg.showGpuUsage || cfg.showGpuUsageGraph
+        val wantBattery = cfg.showBatteryLevel || cfg.showPowerDraw ||
+            cfg.showBatteryRuntime || cfg.showBatteryTemperature
+        // The game-session collector already samples CPU/GPU load and temperatures every 500 ms;
+        // reuse its reading instead of reading the same files a second time
+        val shared = PowerManager.latestMetrics
+            ?.takeIf { System.currentTimeMillis() - it.timestampMs <= SHARED_METRICS_MAX_AGE_MS }
+        val cpuPercent = when {
+            !wantCpu -> null
+            shared != null -> shared.cpuUsagePercent?.toInt()
+            else -> cpuSampler.sample()?.percent
+        }
+        val gpuPercent = when {
+            !wantGpu -> null
+            shared != null -> shared.gpuUsagePercent?.toInt()
+            else -> gpuSampler.sample()?.percent
+        }
+        val cpuTempC = when {
+            !cfg.showCpuTemperature -> null
+            shared != null -> shared.cpuTempC
+            else -> SystemMetricsSources.readTemperatureC(SystemMetricsSources.cpuTempPaths())
+        }
+        val gpuTempC = when {
+            !cfg.showGpuTemperature -> null
+            shared != null -> shared.gpuTempC
+            else -> SystemMetricsSources.readTemperatureC(SystemMetricsSources.gpuTempPaths())
+        }
+        val batterySnapshot = if (wantBattery) collectBatterySnapshot() else BatterySnapshot()
         return HudSnapshot(
             fpsValue = currentFps,
             cpuValue = cpuPercent?.toFloat(),
             gpuValue = gpuPercent?.toFloat(),
-            fps = String.format(Locale.US, "FPS %.1f", currentFps),
+            fps = if (cfg.showFrameRate) String.format(Locale.US, "FPS %.1f", currentFps) else "",
             cpu = cpuPercent?.let { "CPU $it%" },
             gpu = gpuPercent?.let { "GPU $it%" },
-            ram = "RAM ${readUsedRamText()}",
+            ram = if (cfg.showRamUsage) "RAM ${readUsedRamText()}" else "",
             battery = batterySnapshot.percent?.let { "BAT $it%" },
             power = batterySnapshot.powerWatts?.let { watts ->
                 String.format(Locale.US, "PWR %.1fW", watts)
             },
             runtime = batterySnapshot.runtimeText,
             batteryTemp = batterySnapshot.temperatureC?.let { "BAT TEMP ${it}°C" },
-            clock = readClockText(),
-            cpuTemp = SystemMetricsSources.readTemperatureC(SystemMetricsSources.cpuTempPaths())
-                ?.let { "CPU TEMP ${it}°C" },
-            gpuTemp = SystemMetricsSources.readTemperatureC(SystemMetricsSources.gpuTempPaths())
-                ?.let { "GPU TEMP ${it}°C" },
+            clock = if (cfg.showClockTime) readClockText() else "",
+            cpuTemp = cpuTempC?.let { "CPU TEMP ${it}°C" },
+            gpuTemp = gpuTempC?.let { "GPU TEMP ${it}°C" },
             tune = readTuneText(),
         )
     }
@@ -429,10 +458,14 @@ class PerformanceHudView(
         updateMetricText(tuneMetric, snapshot.tune)
     }
 
+    private fun shownText(metric: MetricViews): TextView =
+        if (isCompactMode) metric.compactText else metric.stackedText
+
     private fun updateMetricText(metric: MetricViews, text: String?) {
+        // Only the row set on screen is updated; setCompactMode refills the other one when it is shown
+        val view = shownText(metric)
         val safeText = text.orEmpty()
-        metric.stackedText.text = safeText
-        metric.compactText.text = safeText
+        if (!TextUtils.equals(view.text, safeText)) view.text = safeText
     }
 
     private fun refreshVisibleMetrics() {
@@ -471,7 +504,7 @@ class PerformanceHudView(
         enabled: Boolean,
         showGraph: Boolean = false,
     ) {
-        val hasText = metric.stackedText.text.isNotBlank()
+        val hasText = shownText(metric).text.isNotBlank()
         val shouldShowText = enabled && hasText
         val shouldShowGraph = showGraph && metric.supportsGraph
 
@@ -509,6 +542,8 @@ class PerformanceHudView(
             )
             compactContainer.addView(visibleMetric.metric.compactContainer)
         }
+        // Redraws of the HUD need no high panel rate
+        SessionWindowHints.requestLowFrameRate(this)
     }
 
     private fun createMetricViews(
@@ -895,6 +930,7 @@ class PerformanceHudView(
 
     private companion object {
         const val UPDATE_INTERVAL_MS = 1_000L
+        const val SHARED_METRICS_MAX_AGE_MS = 2_000L
         const val MIN_BACKGROUND_OPACITY = 0.0f
         const val MAX_BACKGROUND_OPACITY = 1.0f
         const val MAX_RUNTIME_HOURS = 72.0

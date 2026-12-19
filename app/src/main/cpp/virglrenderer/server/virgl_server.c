@@ -57,6 +57,7 @@ static void virgl_server_destroy_client(struct virgl_client **client)
 {
    virgl_server_destroy_renderer(*client);
 
+   free((*client)->cmd_buf);
    free(*client);
    *client = NULL;
 }

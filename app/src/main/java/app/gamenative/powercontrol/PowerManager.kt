@@ -173,6 +173,7 @@ object PowerManager {
         }
 
         appContext.let { PerformanceMetricsCollector.start(it) }
+        AdpfHintSession.start(appContext)
 
         isGameStarted = true
     }
@@ -277,6 +278,7 @@ object PowerManager {
         saveProfile()
         AdaptiveFpsCapController.stop()
         PerformanceMetricsCollector.stop()
+        AdpfHintSession.stop()
         stopPowerControl()
         isGameStarted = false
         fpsCapApplier = null
@@ -297,6 +299,7 @@ object PowerManager {
         saveProfile()
         AdaptiveFpsCapController.pause()
         PerformanceMetricsCollector.pause()
+        AdpfHintSession.stop()
         stopPowerControl()
     }
 
@@ -313,6 +316,7 @@ object PowerManager {
             AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
         }
         PerformanceMetricsCollector.resume()
+        AdpfHintSession.start(appContext)
     }
 
     /**
@@ -1257,7 +1261,7 @@ object PowerManager {
             return
         }
 
-        val allCores = parseCpuList(Container.getFallbackCPUList()).sorted()
+        val allCores = parseCpuList(Container.getAllCPUList()).sorted()
         if (allCores.isEmpty()) {
             Timber.tag("PowerManager").w("No all-cores mask available, affinity of $processName left alone")
             return
@@ -1410,8 +1414,10 @@ object PowerManager {
      */
     private fun resolveGameAffinityOwnership() {
         val cpuList = containerCpuList(containerDir)
-        val allCores = parseCpuList(Container.getFallbackCPUList())
-        val explicit = cpuList != null && parseCpuList(cpuList) != allCores
+        // Both the all-cores list older containers store and the current default count as "no list".
+        val allCores = parseCpuList(Container.getAllCPUList())
+        val defaultCores = parseCpuList(Container.getFallbackCPUList())
+        val explicit = cpuList != null && parseCpuList(cpuList).let { it != allCores && it != defaultCores }
         ownsGameAffinity = !explicit
 
         if (explicit) {

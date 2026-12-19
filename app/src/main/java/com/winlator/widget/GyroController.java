@@ -44,6 +44,11 @@ class GyroController implements SensorEventListener {
     private final float[] rotationVector3 = new float[3];
     private final float[] rotationVector4 = new float[4];
     private final Set<Object> modifierSources = new HashSet<>();
+    // Sensor events arrive here instead of on the main thread, so a busy UI frame doesn't delay or
+    // batch gyro input. All state is guarded by this object's lock; the listener's targets
+    // (InputControlsView, XServer, WinHandler) already take their own locks or queue the work.
+    private android.os.HandlerThread sensorThread;
+    private android.os.Handler sensorHandler;
     private final Object defaultModifierSource = new Object();
 
     private volatile GyroSettings settings = new GyroSettings();
@@ -523,10 +528,12 @@ class GyroController implements SensorEventListener {
         }
         resetMotionState();
         Sensor sensor = desiredSensor();
-        registered = sensor != null && sensorManager.registerListener(this, sensor, SENSOR_PERIOD_US);
+        android.os.Handler handler = sensor != null ? ensureSensorHandler() : null;
+        registered = sensor != null && registerSensor(sensor, handler);
         registeredSensor = registered ? sensor : null;
         orientationRegistered = registered && needsGravity() && orientationSensor != null
-                && sensorManager.registerListener(this, orientationSensor, SENSOR_PERIOD_US);
+                && registerSensor(orientationSensor, handler);
+        if (!registered) quitSensorThread();
         publishActiveState();
     }
 
@@ -540,8 +547,40 @@ class GyroController implements SensorEventListener {
         orientationRegistered = false;
         registered = false;
         registeredSensor = null;
+        quitSensorThread();
         resetMotionState();
         publishActiveState();
+    }
+
+    private android.os.Handler ensureSensorHandler() {
+        if (sensorHandler != null) return sensorHandler;
+        android.os.HandlerThread thread = null;
+        try {
+            thread = new android.os.HandlerThread("GyroSensor", android.os.Process.THREAD_PRIORITY_DISPLAY);
+            thread.start();
+            sensorHandler = new android.os.Handler(thread.getLooper());
+            sensorThread = thread;
+        } catch (RuntimeException e) {
+            if (thread != null) {
+                try { thread.quit(); } catch (RuntimeException ignored) {}
+            }
+            sensorThread = null;
+            sensorHandler = null;
+        }
+        return sensorHandler;
+    }
+
+    /** Registers on the sensor thread, or on the main thread as before if that thread is unavailable. */
+    private boolean registerSensor(Sensor sensor, android.os.Handler handler) {
+        return handler != null
+                ? sensorManager.registerListener(this, sensor, SENSOR_PERIOD_US, handler)
+                : sensorManager.registerListener(this, sensor, SENSOR_PERIOD_US);
+    }
+
+    private void quitSensorThread() {
+        if (sensorThread != null) sensorThread.quit();
+        sensorThread = null;
+        sensorHandler = null;
     }
 
     private void publishActiveState() {

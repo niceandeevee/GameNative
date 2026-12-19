@@ -1,14 +1,10 @@
 package com.winlator.sysvshm;
 
-import android.os.SharedMemory;
-import android.system.ErrnoException;
 import android.util.Log;
 import android.util.SparseArray;
 
 import com.winlator.xconnector.XConnectorEpoll;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 
 public class SysVSharedMemory {
@@ -23,6 +19,8 @@ public class SysVSharedMemory {
         private int fd;
         private long size;
         private ByteBuffer data;
+        // Set by delete() while the segment is still mapped; the mapping is released on the last detach.
+        private boolean markedForDeletion;
 
         // Constructor for SHMemory
         private SHMemory() {}
@@ -67,7 +65,7 @@ public class SysVSharedMemory {
         synchronized (shmemories) {
             int index = shmemories.size();
             int fd = ashmemCreateRegion(index, size);
-            if (fd < 0) fd = createSharedMemory("sysvshm-"+index, (int)size);
+            if (fd < 0) fd = createMemoryFd("sysvshm-"+index, (int)size);
             if (fd < 0) return -1;
 
             SHMemory shmemory = new SHMemory();
@@ -80,19 +78,38 @@ public class SysVSharedMemory {
     }
 
     public void delete(int shmid) {
-        SHMemory shmemory = shmemories.get(shmid);
-        if (shmemory != null) {
-            if (SHMemory.access$000(shmemory) != -1) {
-                XConnectorEpoll.closeFd(SHMemory.access$000(shmemory));
-                SHMemory.access$002(shmemory, -1);
+        synchronized (shmemories) {
+            SHMemory shmemory = shmemories.get(shmid);
+            if (shmemory != null) {
+                if (SHMemory.access$000(shmemory) != -1) {
+                    XConnectorEpoll.closeFd(SHMemory.access$000(shmemory));
+                    SHMemory.access$002(shmemory, -1);
+                }
+                if (SHMemory.access$300(shmemory) != null) {
+                    // Still attached to the X server (SHMSegmentManager may read it in PutImage),
+                    // so keep the mapping until detach() releases it, as SysV IPC_RMID does.
+                    shmemory.markedForDeletion = true;
+                }
+                else shmemories.remove(shmid);
             }
-            shmemories.remove(shmid);
         }
     }
 
+    /** Session end: nothing reads the segments any more, so release every mapping and fd. */
     public void deleteAll() {
         synchronized (shmemories) {
-            for (int i = shmemories.size() - 1; i >= 0; i--) delete(shmemories.keyAt(i));
+            for (int i = shmemories.size() - 1; i >= 0; i--) {
+                SHMemory shmemory = shmemories.valueAt(i);
+                if (SHMemory.access$300(shmemory) != null) {
+                    unmapSHMSegment(SHMemory.access$300(shmemory), SHMemory.access$200(shmemory));
+                    SHMemory.access$302(shmemory, null);
+                }
+                if (SHMemory.access$000(shmemory) != -1) {
+                    XConnectorEpoll.closeFd(SHMemory.access$000(shmemory));
+                    SHMemory.access$002(shmemory, -1);
+                }
+            }
+            shmemories.clear();
         }
     }
 
@@ -120,24 +137,11 @@ public class SysVSharedMemory {
                         unmapSHMSegment(SHMemory.access$300(shmemory), SHMemory.access$200(shmemory));
                         SHMemory.access$302(shmemory, null);
                     }
+                    if (shmemory.markedForDeletion) shmemories.removeAt(i);
                     break;
                 }
             }
         }
-    }
-
-    private static int createSharedMemory(String name, int size) {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                SharedMemory sharedMemory = SharedMemory.create(name, size);
-                Method getFdMethod = sharedMemory.getClass().getMethod("getFd");
-                Integer fd = (Integer) getFdMethod.invoke(sharedMemory);
-                return fd != null ? fd : -1;
-                }
-        } catch (ErrnoException | NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
-            e.printStackTrace();
-        }
-        return -1;
     }
 
     public static native int createMemoryFd(String name, int size);
