@@ -13,6 +13,12 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 // Debug-only: package the repo's manifest.json so debug builds read it locally (never in release).
 val copyDebugManifest by tasks.registering(Copy::class) {
     from(rootProject.file("manifest.json"))
@@ -26,7 +32,7 @@ android {
     compileSdk = 36
 
     // https://developer.android.com/ndk/downloads
-    ndkVersion = "27.3.13750724"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "app.gamenative"
@@ -96,10 +102,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     // English only: also drops the translations bundled with libraries such as AppCompat.

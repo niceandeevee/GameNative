@@ -4,12 +4,12 @@
 # on every build whose Rust sources changed; the .so is not checked in.
 #
 # Prerequisites: rustup target add aarch64-linux-android, and an Android NDK
-# (ANDROID_NDK_HOME, else ANDROID_NDK_LATEST_HOME, else $HOME/Android/Sdk/ndk/27.3.13750724).
+# (ANDROID_NDK_HOME, else ANDROID_NDK_LATEST_HOME, else $HOME/Android/Sdk/ndk/30.0.16248370).
 set -euo pipefail
 
 RUST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../app/src/main/cpp/gn-download/rust" && pwd)"
 JNILIBS="$(cd "$RUST_DIR/../../.." && pwd)/jniLibs"
-NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$HOME/Android/Sdk/ndk/27.3.13750724}}"
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$HOME/Android/Sdk/ndk/30.0.16248370}}"
 HOST_TAG="linux-x86_64" # darwin-x86_64 on macOS
 
 export PATH="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin:$PATH"

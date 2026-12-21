@@ -8,12 +8,12 @@
 #           libmain_hook.so (adrenotools submodule, built through extras/)
 # Exported symbols and NEEDED entries match the files these builds replaced.
 # Prerequisites: git submodule update --init --recursive app/src/main/cpp/extras/adrenotools
-#   app/src/main/cpp/lsfg-vk-android; cmake, ninja, glslangValidator, git; NDK 27.3.13750724.
+#   app/src/main/cpp/lsfg-vk-android; cmake, ninja, glslangValidator, git; NDK 30.0.16248370.
 # evshim needs the SDL2 headers only (it dlopens SDL at runtime); they are cloned from libsdl-org.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CPP="$REPO/app/src/main/cpp"
-NDK="${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/27.3.13750724}"
+NDK="${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/30.0.16248370}"
 TC="$NDK/build/cmake/android.toolchain.cmake"
 BIN="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)"
 B="${LTO_LIBS_BUILD_DIR:-$(mktemp -d)}"

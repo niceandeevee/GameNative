@@ -4,12 +4,12 @@
 # the app packages.
 #
 # Prerequisites:
-#   - Android NDK r27c (matches ndkVersion in app/build.gradle.kts); set
-#     ANDROID_NDK_HOME or let the script probe $HOME/Android/Sdk/ndk/27.3.13750724.
+#   - Android NDK r30 (matches ndkVersion in app/build.gradle.kts); set
+#     ANDROID_NDK_HOME or let the script probe $HOME/Android/Sdk/ndk/30.0.16248370.
 set -euo pipefail
 
 APP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NDK="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/27.3.13750724}"
+NDK="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/30.0.16248370}"
 HOST_TAG="${HOST_TAG:-$(ls "$NDK/toolchains/llvm/prebuilt" | head -n 1)}"
 BIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 src_dir="$APP/app/src/main/cpp"
