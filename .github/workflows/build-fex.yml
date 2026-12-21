@@ -124,8 +124,12 @@ jobs:
             # lld can't resolve assembly's mangled "#SyncThreadContext" against the LTO definition (keeping the
             # symbol isn't enough); call it by its plain name, the ARM64EC alias of the native function, as
             # LTO-compiled code does. Only the LTO build sees this: the fallback above is already built.
-            sed -i 's/bl "#SyncThreadContext"/bl SyncThreadContext/' Source/Windows/ARM64EC/Module.S
-            grep -n "SyncThreadContext" Source/Windows/ARM64EC/Module.S
+            # The same goes for every C/C++ function the assembly branches to (ec-lto-keep.sh lists them as
+            # "assembly-only callers"), e.g. NtQueryVirtualMemoryHooked/NtProtectVirtualMemoryHooked from the gn series.
+            for f in SyncThreadContext NtQueryVirtualMemoryHooked NtProtectVirtualMemoryHooked; do
+              sed -i -E "s/(bl?) \"#$f\"/\1 $f/" Source/Windows/ARM64EC/Module.S
+            done
+            grep -nE 'bl? "?#?(SyncThreadContext|Nt[A-Za-z]+Hooked)' Source/Windows/ARM64EC/Module.S
             if LDFLAGS="-Wl,--error-limit=0" build build_arm64ec arm64ec True -DGN_FEX_EC_KEEP="$PWD/ec-lto-keep.S"; then
               ecdir=build_arm64ec; ec_lto=True
             else
