@@ -60,10 +60,10 @@ the map without the calls. The unknown-kind tests use kind 15.
  12 files changed, 692 insertions(+), 76 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Config/Config.cpp b/FEXCore/Source/Interface/Config/Config.cpp
-index 63e578c..35ab4f5 100644
+index b7ea39c..16095a4 100644
 --- a/FEXCore/Source/Interface/Config/Config.cpp
 +++ b/FEXCore/Source/Interface/Config/Config.cpp
-@@ -551,11 +551,12 @@ fextl::string SerializeForCache() {
+@@ -552,11 +552,12 @@ fextl::string SerializeForCache() {
  #define OPT_STRENUM(group, enum, json, default)  // Unsupported.
  #include <FEXCore/Config/ConfigValues.inl>
  
@@ -81,7 +81,7 @@ index 63e578c..35ab4f5 100644
    return Config;
  }
 diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
-index 32743e0..8c75346 100644
+index e114dbd..feb55ae 100644
 --- a/FEXCore/Source/Interface/Config/Config.json.in
 +++ b/FEXCore/Source/Interface/Config/Config.json.in
 @@ -53,7 +53,8 @@
@@ -95,7 +95,7 @@ index 32743e0..8c75346 100644
          ]
        },
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 1e635f5..1aec42d 100644
+index 93b03fb..62c7edd 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
 @@ -23,6 +23,7 @@
@@ -106,7 +106,7 @@ index 1e635f5..1aec42d 100644
  #include <cstddef>
  #include <cstdint>
  #include <mutex>
-@@ -219,6 +220,8 @@ public:
+@@ -220,6 +221,8 @@ public:
      return CodeCache;
    }
  
@@ -115,7 +115,7 @@ index 1e635f5..1aec42d 100644
    void SetCodeMapWriter(fextl::unique_ptr<CodeMapWriter> Writer) override {
      if (Writer) {
        Writer->SetExtensionMask(Config.CodeMapExtensions);
-@@ -226,6 +229,11 @@ public:
+@@ -227,6 +230,11 @@ public:
      RecordCodeWrites = Writer && Writer->IsExtensionEnabled(CodeMap::CodeWrite::Kind);
      RecordEntryFlagsEnabled = Writer && Writer->IsExtensionEnabled(CodeMap::EntryFlags::Kind);
      RecordExecutedBlocks = Writer && Writer->IsExtensionEnabled(CodeMap::ExecutedBlocks::Kind);
@@ -127,7 +127,7 @@ index 1e635f5..1aec42d 100644
      CodeMapWriter = std::move(Writer);
    }
  
-@@ -244,6 +252,7 @@ public:
+@@ -245,6 +253,7 @@ public:
    void FlushCodeMapAtExit(bool MayBlock) override {
      if (CodeMapWriter) {
        WriteExecutedBlocksAtExit(MayBlock);
@@ -135,7 +135,7 @@ index 1e635f5..1aec42d 100644
        CodeMapWriter->FlushAtExit(MayBlock);
      }
    }
-@@ -504,7 +513,8 @@ public:
+@@ -505,7 +514,8 @@ public:
    };
    static_assert(sizeof(CodeMapBlockMarkerData) == 12);
    bool EmitBlockMarkers() const {
@@ -145,7 +145,7 @@ index 1e635f5..1aec42d 100644
    }
    // Called from JIT code (through the dispatcher's block marker handler) on the first run of a marked block.
    static void CodeMapBlockExecuted(FEXCore::Core::CpuStateFrame* Frame, const CodeMapBlockMarkerData* Data);
-@@ -528,6 +538,62 @@ public:
+@@ -529,6 +539,62 @@ public:
    uint64_t PendingExecutedBlocksSinceMS {};
    bool ExecutedBlocksWriteThrough {};
  
@@ -491,7 +491,7 @@ index 05bc3e0..3b55a9e 100644
  }
  
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 368809c..5dd166c 100644
+index 5fae65b..ac7fcec 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -558,6 +558,10 @@ uint64_t ContextImpl::SampleIndirectBranch(FEXCore::Core::CpuStateFrame* Frame)
@@ -689,7 +689,7 @@ index 368809c..5dd166c 100644
    if (!RecordExecutedBlocks || !CodeMapWriter) {
      return;
 diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
-index 4865adc..e44ebb2 100644
+index 956a3ed..9293c0d 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 @@ -1023,6 +1023,43 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
@@ -737,10 +737,10 @@ index 4865adc..e44ebb2 100644
      ARMEmitter::ForwardLabel l_Data;
      BindOrRestart(&Marker.Label);
 diff --git a/FEXCore/Source/Interface/Core/JIT/JITClass.h b/FEXCore/Source/Interface/Core/JIT/JITClass.h
-index 385bd48..1e2556b 100644
+index f3fa120..2bae99f 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JITClass.h
 +++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h
-@@ -115,6 +115,9 @@ private:
+@@ -119,6 +119,9 @@ private:
      ARMEmitter::ForwardLabel Label;
      uint32_t HeadOffset;
      uint32_t GuestEntryOffset;
@@ -751,7 +751,7 @@ index 385bd48..1e2556b 100644
    fextl::vector<PendingBlockMarker> PendingBlockMarkers;
  
 diff --git a/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp b/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
-index dc086a5..ce895eb 100644
+index 687016f..e67378f 100644
 --- a/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
 @@ -52,6 +52,9 @@ DEF_OP(CodeMapBlockMarker) {
@@ -1063,6 +1063,3 @@ index 26af11d..9ab260e 100644
 +  CHECK(CodeMap::BlockRuns::BucketOf(1'800'000) == 7);
 +  CHECK(CodeMap::BlockRuns::BucketOf(~0ULL) == 7);
 +}
--- 
-2.43.0
-

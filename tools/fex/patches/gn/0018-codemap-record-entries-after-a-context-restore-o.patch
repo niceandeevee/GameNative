@@ -44,10 +44,10 @@ vectors.
  9 files changed, 235 insertions(+), 8 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index e12ea7d..f0f788a 100644
+index 8a0c15b..dcf7722 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -224,6 +224,7 @@ public:
+@@ -225,6 +225,7 @@ public:
        Writer->SetExtensionMask(Config.CodeMapExtensions);
      }
      RecordCodeWrites = Writer && Writer->IsExtensionEnabled(CodeMap::CodeWrite::Kind);
@@ -55,7 +55,7 @@ index e12ea7d..f0f788a 100644
      CodeMapWriter = std::move(Writer);
    }
  
-@@ -233,6 +234,10 @@ public:
+@@ -234,6 +235,10 @@ public:
      }
    }
  
@@ -66,7 +66,7 @@ index e12ea7d..f0f788a 100644
    void RecordCodeWrite(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length, uint8_t Reason) override;
  
    void FlushCodeMapAtExit(bool MayBlock) override {
-@@ -470,6 +475,23 @@ public:
+@@ -471,6 +476,23 @@ public:
    fextl::set<std::pair<uint64_t, uint64_t>> IndirectBranchPairs;
    uint64_t IndirectSampleStartMS {};
  
@@ -117,7 +117,7 @@ index 3f737ef..f745ec4 100644
    if (!IsExtensionEnabled(CodeMap::CodeWrite::Kind) || !IsWriteEnabled(Section)) {
      return;
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index ae5c914..7227950 100644
+index 8c5e4cd..d9319da 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -512,7 +512,7 @@ FEXCore::Core::InternalThreadState* ContextImpl::CreateThread(const FEXCore::Cor
@@ -177,10 +177,10 @@ index ae5c914..7227950 100644
    {
      std::scoped_lock lk(IndirectBranchPairsMutex);
 diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-index fda249c..4a64e42 100644
+index 3d1827f..9202b35 100644
 --- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-@@ -94,6 +94,9 @@ void Dispatcher::EmitDispatcher() {
+@@ -95,6 +95,9 @@ void Dispatcher::EmitDispatcher() {
    (void)cbnz(ARMEmitter::Size::i32Bit, ENTRY_FILL_SRA_SINGLE_INST_REG, &CompileSingleStep);
  
    ARMEmitter::BiDirectionalLabel LoopTop {};
@@ -190,7 +190,7 @@ index fda249c..4a64e42 100644
  
  #ifdef ARCHITECTURE_arm64ec
    (void)b(&LoopTop);
-@@ -128,12 +131,24 @@ void Dispatcher::EmitDispatcher() {
+@@ -129,12 +132,24 @@ void Dispatcher::EmitDispatcher() {
    ldp<ARMEmitter::IndexType::OFFSET>(TMP1, TMP2, REG_CALLRET_SP);
    // EC_CALL_CHECKER_PC_REG is REG_PF which isn't touched by any of the above
    sub(ARMEmitter::Size::i64Bit, TMP1, EC_CALL_CHECKER_PC_REG, TMP1);
@@ -216,7 +216,7 @@ index fda249c..4a64e42 100644
    // Enter JIT
  #endif
  
-@@ -147,15 +162,19 @@ void Dispatcher::EmitDispatcher() {
+@@ -148,15 +163,19 @@ void Dispatcher::EmitDispatcher() {
    ldr(RipReg, STATE_PTR(CpuStateFrame, State.rip));
  
    const bool SampleIndirectBranches = CTX->Config.CodeMapIndirectBranches;
@@ -238,7 +238,7 @@ index fda249c..4a64e42 100644
      ldr(TMP1, STATE_PTR(CpuStateFrame, IndirectBranchCountdown));
      sub(ARMEmitter::Size::i64Bit, TMP1, TMP1, 1);
      str(TMP1, STATE_PTR(CpuStateFrame, IndirectBranchCountdown));
-@@ -364,7 +383,7 @@ void Dispatcher::EmitDispatcher() {
+@@ -365,7 +384,7 @@ void Dispatcher::EmitDispatcher() {
      br(TMP1);
    }
  
@@ -247,7 +247,7 @@ index fda249c..4a64e42 100644
      // Pairs already in this thread's table skip the call. Flags are live, so compare with sub + cbnz.
      (void)Bind(&l_IndirectSite);
      ldr(TMP2, STATE_PTR(CpuStateFrame, IndirectBranchSeen));
-@@ -710,7 +729,7 @@ void Dispatcher::EmitDispatcher() {
+@@ -757,7 +776,7 @@ void Dispatcher::EmitDispatcher() {
    dc64(reinterpret_cast<uintptr_t>(CTX));
    (void)Bind(&l_Sleep);
    dc64(reinterpret_cast<uint64_t>(SleepThread));
@@ -298,10 +298,10 @@ index b4c0fc6..d89e46d 100644
    void AppendCodeWrite(const FEXCore::ExecutableFileSectionInfo&, uint64_t Address, uint8_t Reason);
  
 diff --git a/FEXCore/include/FEXCore/Core/Context.h b/FEXCore/include/FEXCore/Core/Context.h
-index d8f7751..fbe18d6 100644
+index 834c73d..00ca603 100644
 --- a/FEXCore/include/FEXCore/Core/Context.h
 +++ b/FEXCore/include/FEXCore/Core/Context.h
-@@ -145,6 +145,11 @@ public:
+@@ -146,6 +146,11 @@ public:
    virtual void FlushAndCloseCodeMap() = 0;
    // Commits buffered code map data when the process ends; the code map stays open. See CodeMapWriter::FlushAtExit.
    virtual void FlushCodeMapAtExit(bool MayBlock) = 0;
@@ -314,10 +314,10 @@ index d8f7751..fbe18d6 100644
    // Call it before the range is invalidated. Reason is one CodeMap::CodeWrite::Reasons bit.
    FEX_DEFAULT_VISIBILITY virtual void
 diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
-index 22bc1d1..a48646d 100644
+index 38d7cdc..ab4c501 100644
 --- a/Source/Windows/ARM64EC/Module.cpp
 +++ b/Source/Windows/ARM64EC/Module.cpp
-@@ -1166,7 +1166,15 @@ extern "C" void SyncThreadContext(CONTEXT* Context) {
+@@ -1150,7 +1150,15 @@ extern "C" void SyncThreadContext(CONTEXT* Context) {
  
    uint32_t StateEFlags = CTX->ReconstructCompactedEFLAGS(Thread, false, nullptr, 0);
    Context->EFlags = (Context->EFlags & ECValidEFlagsMask) | (StateEFlags & ~ECValidEFlagsMask);
@@ -334,11 +334,11 @@ index 22bc1d1..a48646d 100644
  
  NTSTATUS ProcessInit() {
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index 0937fc1..b432e56 100644
+index e7a2077..f7bbdc1 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -518,6 +518,12 @@ public:
-       ReturnRAX = static_cast<uint64_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
+@@ -571,6 +571,12 @@ public:
+       ReturnRAX = static_cast<uint32_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
 +

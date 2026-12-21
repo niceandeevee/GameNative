@@ -15,7 +15,7 @@ Patches:
     `NtSuspendThread`, so `GetThreadContext(GetCurrentThread())` suspended the caller forever. Plutonium's
     bootstrapper does exactly that in its anti-tamper checks and froze on every FEX version. The caller is now
     only suspended for an explicit `NtSuspendThread` syscall (its number is read from the 32-bit ntdll stub);
-    otherwise the call succeeds without suspending, as on Windows. Upstream FEX 2611 implements only instruction
+    otherwise the call succeeds without suspending, as on Windows. Upstream FEX (2611, 2612) implements only instruction
   breakpoints; this adds the rest of the x86 debug register behaviour programs rely on:
   - Data breakpoints (Dr7 R/W 01 write, 11 read/write), emulated with page protection. The watched page is made
     read-only (write watch) or no-access (read/write watch; reads can't be trapped on executable pages). A guest
@@ -49,6 +49,12 @@ Patches:
     Plutonium's bootstrapper saw EFLAGS 0x80155E07 in a single-step handler and then failed its stack cookie check.
   - FEX's own errors, asserts and unimplemented-function reports go to the Wine log (as `gn-dbg <thread>: FEX ...`)
     even with SilentLog, FEX's default, which otherwise drops every FEX message.
+
+  - Since FEX 2612, WoW64 JIT traps (single steps, int3, generated faults) reach `Exception::RaiseException` through
+    the fault-free `SynchronousExceptionHandler` instead of a host exception; the debug register handling runs in
+    `RaiseException`, so both paths get it. When a trap belonged only to an internal step, the host-fault path resumes
+    through the dispatcher as before and the synchronous path continues at BTCpuSimulate's entry context (`NtContinue`),
+    which re-enters the JIT from the thread state.
 
   Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
   step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't

@@ -16,7 +16,7 @@ spawning.
  1 file changed, 34 insertions(+), 2 deletions(-)
 
 diff --git a/Source/Tools/FEXOfflineCompiler/Main.cpp b/Source/Tools/FEXOfflineCompiler/Main.cpp
-index 0cbb97cea..5fe5b88ff 100644
+index 0cbb97c..5fe5b88 100644
 --- a/Source/Tools/FEXOfflineCompiler/Main.cpp
 +++ b/Source/Tools/FEXOfflineCompiler/Main.cpp
 @@ -387,6 +387,28 @@ static LONG ExceptionHandler(_EXCEPTION_POINTERS* ExceptionInfo) {

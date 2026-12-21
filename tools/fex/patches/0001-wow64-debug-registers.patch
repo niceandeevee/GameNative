@@ -1,8 +1,8 @@
 diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
-index 42f4f25..2ad4d76 100644
+index 757bc80..ab19368 100644
 --- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
-@@ -3795,6 +3795,17 @@ void OpDispatchBuilder::POPFOp(OpcodeArgs) {
+@@ -3796,6 +3796,17 @@ void OpDispatchBuilder::POPFOp(OpcodeArgs) {
    // Add back our flag constants
    // Bit 1 is always 1
    // Bit 9 is always 1 because we always have interrupts enabled
@@ -21,7 +21,7 @@ index 42f4f25..2ad4d76 100644
    Src = _Or(OpSize::i64Bit, Src, Constant(0x202));
  
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index b432e56..3c633a1 100644
+index f7bbdc1..df5911e 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
 @@ -51,7 +51,9 @@ $end_info$
@@ -34,17 +34,17 @@ index b432e56..3c633a1 100644
  #include <type_traits>
  #include <atomic>
  #include <mutex>
-@@ -116,6 +118,9 @@ WOW64_CONTEXT* GetWow64Context() {
- 
- struct FrontendThreadData {
+@@ -118,6 +120,9 @@ struct FrontendThreadData {
+   FEX::Windows::ScopedHandle ThreadHandle;
+   EXCEPTION_RECORD TmpRecord {};
    bool InLockedRWXRead {};
 +  // GameNative: the guest syscall this thread is in (~0 when none) and where its 32-bit ntdll stub returns to.
 +  uint32_t CurrentSyscall {~0U};
 +  uint64_t CurrentSyscallReturn {};
    CHPE_V2_CPU_AREA_INFO CpuArea {};
  
-   FrontendThreadData(const TLS& TLS) {
-@@ -149,6 +154,351 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
+   FrontendThreadData(const TLS& TLS, FEX::Windows::ScopedHandle&& ThreadHandle)
+@@ -152,6 +157,352 @@ std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*> Threads;
  
  decltype(__wine_unix_call_dispatcher) WineUnixCall;
  
@@ -375,6 +375,7 @@ index b432e56..3c633a1 100644
 +
 +// Defined further down, where the JIT helpers it needs are visible.
 +void StartResumeStep(FEXCore::Core::InternalThreadState* Thread, uint64_t Suppress, bool GuestTF);
++bool HandlePendingStep(FEXCore::Core::InternalThreadState* Thread, WOW64_CONTEXT* WowContext, EXCEPTION_RECORD& GuestException);
 +
 +void AfterSyscall() {
 +  if (!WatchedPageCount.load(std::memory_order_relaxed)) {
@@ -396,7 +397,7 @@ index b432e56..3c633a1 100644
  std::pair<NTSTATUS, TLS> GetThreadTLS(HANDLE Thread) {
    THREAD_BASIC_INFORMATION Info;
    const NTSTATUS Err = NtQueryInformationThread(Thread, ThreadBasicInformation, &Info, sizeof(Info), nullptr);
-@@ -212,7 +562,9 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -215,7 +566,9 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.gregs[FEXCore::X86State::REG_RSP] = Context->Esp;
  
    State.rip = Context->Eip;
@@ -407,7 +408,7 @@ index b432e56..3c633a1 100644
  
    State.es_idx = Context->SegEs & 0xffff;
    State.cs_idx = Context->SegCs & 0xffff;
-@@ -247,6 +599,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -257,6 +610,15 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = (XSave->StatusWord >> 11) & 0b111;
    State.AbridgedFTW = XSave->TagWord;
  
@@ -423,7 +424,7 @@ index b432e56..3c633a1 100644
    // If any of the debug register state changed then we need to invalidate.
    const bool Dr0Changed = (Context->Dr0 != State.Dr[0]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 16) | (0b11 << 0)));
    const bool Dr1Changed = (Context->Dr1 != State.Dr[1]) || ((Context->Dr7 ^ State.Dr7) & ((0b1111 << 20) | (0b11 << 2)));
-@@ -302,6 +663,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
+@@ -312,6 +674,25 @@ void LoadStateFromWowContext(FEXCore::Core::InternalThreadState* Thread) {
    State.Dr[3] = Context->Dr3;
    State.Dr6 = Context->Dr6;
    State.Dr7 = Context->Dr7;
@@ -449,7 +450,7 @@ index b432e56..3c633a1 100644
  }
  
  void StoreWowContextFromState(WOW64_CONTEXT* Context) {
-@@ -320,7 +700,9 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -330,7 +711,9 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Esp = State.gregs[FEXCore::X86State::REG_RSP];
  
    Context->Eip = State.rip;
@@ -460,7 +461,7 @@ index b432e56..3c633a1 100644
  
    Context->SegEs = State.es_idx;
    Context->SegCs = State.cs_idx;
-@@ -358,6 +740,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
+@@ -375,6 +758,12 @@ void StoreWowContextFromState(WOW64_CONTEXT* Context) {
    Context->Dr3 = State.Dr[3];
    Context->Dr6 = State.Dr6;
    Context->Dr7 = State.Dr7;
@@ -473,17 +474,106 @@ index b432e56..3c633a1 100644
  }
  
  void FlushThreadStateContext() {
-@@ -503,7 +891,9 @@ public:
+@@ -472,20 +861,73 @@ bool HandleSuspendInterrupt(CONTEXT* Context) {
+ } // namespace Context
+ 
+ namespace Exception {
+-static void RaiseException(FEXCore::Core::InternalThreadState* Thread, const PEXCEPTION_RECORD Rec, WOW64_CONTEXT* GuestContext,
+-                           FEXCore::Core::CpuStateFrame::SynchronousFaultDataStruct& Fault) {
++// GameNative: HostContext is the faulting host context when the exception came from a host fault, null for a synchronous
++// fault. Returns true only with a HostContext, when the trap belonged to an internal debug register step alone and
++// HostContext now resumes the guest; otherwise the exception is raised and this doesn't return.
++static bool RaiseException(FEXCore::Core::InternalThreadState* Thread, const PEXCEPTION_RECORD Rec, WOW64_CONTEXT* WowContext,
++                           FEXCore::Core::CpuStateFrame::SynchronousFaultDataStruct& Fault, CONTEXT* HostContext) {
++  // GameNative: a trap-flag single step (si_code 2, TRAP_TRACE) sets Dr6.BS on hardware.
++  const bool TrapFlagStep = Fault.FaultToTopAndGeneratedException && Fault.Signal == FEXCore::Core::FAULT_SIGTRAP &&
++                            Fault.TrapNo == FEXCore::X86State::X86_TRAPNO_DB && Fault.si_code == 2;
+   auto FrontendData = GetFrontendThreadData(Thread);
+   BOOL FirstChance = TRUE;
+-
+   // Needs to be stored in not a stack-variable otherwise WINE can overwrite it on NtRaiseException.
+-  FrontendData->TmpRecord = FEX::Windows::HandleGuestException(Fault, *Rec, GuestContext->Eip, GuestContext->Eax, GuestContext->Ecx, FirstChance);
+-  if (Rec->ExceptionCode == EXCEPTION_SINGLE_STEP) {
+-    GuestContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
++  FrontendData->TmpRecord = FEX::Windows::HandleGuestException(Fault, *Rec, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
++  auto& GuestException = FrontendData->TmpRecord;
++  if (DebugRegs::HandlePendingStep(Thread, WowContext, GuestException)) {
++    if (HostContext) {
++      // Resume the faulting JIT code's thread from the dispatcher, reloading SRA from the thread state.
++      const auto& Config = SignalDelegator->GetConfig();
++      HostContext->Pc = Config.AbsoluteLoopTopAddressFillSRA;
++      HostContext->X1 = 0;
++      return true;
++    }
++    // Synchronous fault: the thread state is already spilled. Continue at BTCpuSimulate's captured entry context,
++    // as exception dispatch does after NtRaiseException, which re-enters the JIT from the thread state.
++    Context::UnlockJITContext();
++    NtContinue(GetTLS().EntryContext(), FALSE);
++    ERROR_AND_DIE_FMT("NtContinue returned");
++  }
++  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP) {
++    WowContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
++    // Unless a data breakpoint step already reported B0-B3.
++    if (TrapFlagStep && !(WowContext->Dr6 & 0xF)) {
++      Thread->CurrentFrame->State.Dr6 |= 1ULL << 14;
++      WowContext->Dr6 = Thread->CurrentFrame->State.Dr6;
++    }
++  }
++  if (DebugRegs::TraceThreads.load(std::memory_order_relaxed)) {
++    DebugRegs::Log("exception {:X} flags {:X} at {:X} (eip {:X}): eax {:X} ebx {:X} ecx {:X} edx {:X} esi {:X} edi {:X} ebp {:X} esp {:X} "
++                   "eflags {:X} Dr6 {:X} Dr7 {:X}",
++                   GuestException.ExceptionCode, GuestException.ExceptionFlags, reinterpret_cast<uint64_t>(GuestException.ExceptionAddress),
++                   WowContext->Eip, WowContext->Eax, WowContext->Ebx, WowContext->Ecx, WowContext->Edx, WowContext->Esi, WowContext->Edi,
++                   WowContext->Ebp, WowContext->Esp, WowContext->EFlags, WowContext->Dr6, WowContext->Dr7);
++    DebugRegs::Log("  code before eip: {}", DebugRegs::HexBytes(WowContext->Eip - 32, 32));
++    DebugRegs::Log("  code at eip:     {}", DebugRegs::HexBytes(WowContext->Eip, 48));
++    DebugRegs::Log("  stack:           {}", DebugRegs::HexBytes(WowContext->Esp, 64));
++    // Walk the EBP chain: each frame's return address and the bytes before it (the call site).
++    uint32_t FrameEbp = WowContext->Ebp;
++    for (int Frame = 0; Frame < 12 && FrameEbp && !(FrameEbp & 3) && DebugRegs::IsReadable(FrameEbp, 8); ++Frame) {
++      uint32_t SavedEbp, ReturnAddress;
++      memcpy(&SavedEbp, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp)), sizeof(SavedEbp));
++      memcpy(&ReturnAddress, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp) + 4), sizeof(ReturnAddress));
++      DebugRegs::Log("  frame {} ebp {:X} returns to {:X}, call site: {}", Frame, FrameEbp, ReturnAddress,
++                     DebugRegs::HexBytes(static_cast<uint64_t>(ReturnAddress) - 16, 16));
++      if (SavedEbp <= FrameEbp) {
++        break;
++      }
++      FrameEbp = SavedEbp;
++    }
++  }
++  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
++    DebugRegs::Log("raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
++                      WowContext->Dr6, WowContext->Dr7);
+   }
+   // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint
+ 
+   Context::UnlockJITContext();
+   NtRaiseException(&FrontendData->TmpRecord, GetTLS().EntryContext(), FirstChance);
++  return false;
+ }
+ 
+ [[noreturn]]
+@@ -501,7 +943,7 @@ static void SynchronousExceptionHandler(FEXCore::Context::Context* CTX, FEXCore:
+   EXCEPTION_RECORD Record = FEX::Windows::ReconstructExceptionRecordFromSynchronousFault(Frame->SynchronousFaultData);
+ 
+   // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint
+-  RaiseException(Thread, &Record, WowContext, Frame->SynchronousFaultData);
++  RaiseException(Thread, &Record, WowContext, Frame->SynchronousFaultData, nullptr);
+ 
+   ERROR_AND_DIE_FMT("This should always noreturn");
+ }
+@@ -556,7 +998,9 @@ public:
  
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
 +      DebugRegs::BeforeSyscall();
-       ReturnRAX = static_cast<uint64_t>(WineUnixCall(StackArgs->Handle, StackArgs->ID, ULongToPtr(StackArgs->Args)));
+       ReturnRAX = static_cast<uint32_t>(WineUnixCall(StackArgs->Handle, StackArgs->ID, ULongToPtr(StackArgs->Args)));
 +      DebugRegs::AfterSyscall();
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
-     } else if (Frame->State.rip == (uint64_t)BridgeInstrs::Syscall) {
-@@ -515,7 +905,16 @@ public:
+     } else if (Frame->State.rip == static_cast<uint32_t>(reinterpret_cast<uintptr_t>(BridgeInstrs::Syscall))) {
+@@ -568,7 +1012,16 @@ public:
        Context::FlushThreadStateContext();
        Context::UnlockJITContext();
        Wow64ProcessPendingCrossProcessItems();
@@ -494,13 +584,13 @@ index b432e56..3c633a1 100644
 +      auto* FrontendData = GetFrontendThreadData(Frame->Thread);
 +      FrontendData->CurrentSyscall = static_cast<uint32_t>(EntryRAX);
 +      FrontendData->CurrentSyscallReturn = ReturnRIP;
-       ReturnRAX = static_cast<uint64_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
+       ReturnRAX = static_cast<uint32_t>(Wow64SystemServiceEx(static_cast<UINT>(EntryRAX), reinterpret_cast<UINT*>(ReturnRSP + 4)));
 +      FrontendData->CurrentSyscall = ~0U;
 +      DebugRegs::AfterSyscall();
        Context::LockJITContext();
        Frame->State.gregs[FEXCore::X86State::REG_RAX] = ReturnRAX;
  
-@@ -537,6 +936,10 @@ public:
+@@ -590,6 +1043,10 @@ public:
    }
  
    std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t Address) override {
@@ -511,7 +601,7 @@ index b432e56..3c633a1 100644
      return ImageTracker->LookupExecutableFileSection(Address);
    }
  
-@@ -573,6 +976,20 @@ void BTCpuProcessInit() {
+@@ -626,6 +1083,20 @@ void BTCpuProcessInit() {
    FEX::Config::LoadConfig(fextl::string {ExecutableName}, _environ, FEX::ReadPortabilityInformation());
    FEXCore::Config::ReloadMetaLayer();
    FEX::Windows::Logging::Init();
@@ -532,9 +622,9 @@ index b432e56..3c633a1 100644
  
    FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, "0");
    FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "0");
-@@ -688,6 +1105,9 @@ void BTCpuThreadInit() {
- 
-   auto ThreadTID = GetCurrentThreadId();
+@@ -796,6 +1267,9 @@ void BTCpuThreadInit() {
+   Thread->FrontendPtr = new FrontendThreadData(
+     TLS, FEX::Windows::DupHandle(GetCurrentThread(), THREAD_QUERY_INFORMATION | THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT));
    Threads.emplace(ThreadTID, Thread);
 +  if (DebugRegs::TraceThreads.load(std::memory_order_relaxed)) {
 +    DebugRegs::Log("thread init");
@@ -542,7 +632,7 @@ index b432e56..3c633a1 100644
    if (StatAllocHandler) {
      Thread->ThreadStats = StatAllocHandler->AllocateSlot(ThreadTID);
    }
-@@ -706,6 +1126,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -814,6 +1288,9 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
    }
  
    LogMan::Msg::IFmt("Terminating {}", Info.ClientId.UniqueThread);
@@ -552,7 +642,7 @@ index b432e56..3c633a1 100644
    const auto ThreadTID = reinterpret_cast<uint64_t>(Info.ClientId.UniqueThread);
    bool Self = ThreadTID == GetCurrentThreadId();
    if (!Self) {
-@@ -731,6 +1154,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
+@@ -839,6 +1316,7 @@ void BTCpuThreadTerm(HANDLE Thread, LONG ExitCode) {
      }
  
      Threads.erase(it);
@@ -560,7 +650,7 @@ index b432e56..3c633a1 100644
      if (StatAllocHandler) {
        StatAllocHandler->DeallocateSlot(TLS.ThreadState()->ThreadStats);
      }
-@@ -796,10 +1220,271 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
+@@ -904,10 +1382,268 @@ extern "C" void BTCpuSimulateImpl(CONTEXT* entry_context) {
    Context::UnlockJITContext();
  }
  
@@ -790,8 +880,8 @@ index b432e56..3c633a1 100644
 +}
 +
 +// A guest exception is about to be raised. Finishes an internal step if one was running. Returns true when the
-+// trap belonged to the internal step alone, Context now resuming the guest without an exception.
-+bool HandlePendingStep(FEXCore::Core::InternalThreadState* Thread, CONTEXT* Context, WOW64_CONTEXT* WowContext, EXCEPTION_RECORD& GuestException) {
++// trap belonged to the internal step alone: the caller then resumes the guest from its thread state without an exception.
++bool HandlePendingStep(FEXCore::Core::InternalThreadState* Thread, WOW64_CONTEXT* WowContext, EXCEPTION_RECORD& GuestException) {
 +  if (!AnyStepping.load(std::memory_order_relaxed)) {
 +    return false;
 +  }
@@ -813,9 +903,6 @@ index b432e56..3c633a1 100644
 +  if (!Done.PendingDr6 && !Done.GuestTF) {
 +    State.flags[FEXCore::X86State::RFLAG_TF_RAW_LOC] = 0;
 +    WowContext->EFlags &= ~RFLAG_TF;
-+    const auto& Config = SignalDelegator->GetConfig();
-+    Context->Pc = Config.AbsoluteLoopTopAddressFillSRA;
-+    Context->X1 = 0;
 +    return true;
 +  }
 +
@@ -832,7 +919,7 @@ index b432e56..3c633a1 100644
  // Returns true if exception dispatch should be halted and the execution context restored to Ptrs->Context
  bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
-@@ -837,6 +1522,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -945,6 +1681,10 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
        return true;
      }
  
@@ -843,53 +930,13 @@ index b432e56..3c633a1 100644
      if (Thread) {
        std::scoped_lock Lock(ThreadCreationMutex);
        FEXCORE_PROFILE_INSTANT_INCREMENT(Thread, AccumulatedSMCCount, 1);
-@@ -885,11 +1574,49 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -992,8 +1732,7 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   WOW64_CONTEXT* WowContext = Context::ReconstructWowContext(Context);
+ 
    LogMan::Msg::DFmt("pc: {:X} eip: {:X} code: {:X}", Context->Pc, WowContext->Eip, Exception->ExceptionCode);
+-  Exception::RaiseException(Thread, Ptrs->ExceptionRecord, WowContext, Thread->CurrentFrame->SynchronousFaultData);
+-  return false;
++  return Exception::RaiseException(Thread, Ptrs->ExceptionRecord, WowContext, Thread->CurrentFrame->SynchronousFaultData, Context);
+ }
  
-   auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
-+  // GameNative: a trap-flag single step (si_code 2, TRAP_TRACE) sets Dr6.BS on hardware.
-+  const bool TrapFlagStep = Fault.FaultToTopAndGeneratedException && Fault.Signal == FEXCore::Core::FAULT_SIGTRAP &&
-+                            Fault.TrapNo == FEXCore::X86State::X86_TRAPNO_DB && Fault.si_code == 2;
-   BOOL FirstChance = TRUE;
-   EXCEPTION_RECORD GuestException =
-     FEX::Windows::HandleGuestException(Fault, *Exception, WowContext->Eip, WowContext->Eax, WowContext->Ecx, FirstChance);
-+  if (DebugRegs::HandlePendingStep(Thread, Context, WowContext, GuestException)) {
-+    return true;
-+  }
-   if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP) {
-     WowContext->EFlags &= ~(1 << FEXCore::X86State::RFLAG_TF_RAW_LOC);
-+    // Unless a data breakpoint step already reported B0-B3.
-+    if (TrapFlagStep && !(WowContext->Dr6 & 0xF)) {
-+      Thread->CurrentFrame->State.Dr6 |= 1ULL << 14;
-+      WowContext->Dr6 = Thread->CurrentFrame->State.Dr6;
-+    }
-+  }
-+  if (DebugRegs::TraceThreads.load(std::memory_order_relaxed)) {
-+    DebugRegs::Log("exception {:X} flags {:X} at {:X} (eip {:X}): eax {:X} ebx {:X} ecx {:X} edx {:X} esi {:X} edi {:X} ebp {:X} esp {:X} "
-+                   "eflags {:X} Dr6 {:X} Dr7 {:X}",
-+                   GuestException.ExceptionCode, GuestException.ExceptionFlags, reinterpret_cast<uint64_t>(GuestException.ExceptionAddress),
-+                   WowContext->Eip, WowContext->Eax, WowContext->Ebx, WowContext->Ecx, WowContext->Edx, WowContext->Esi, WowContext->Edi,
-+                   WowContext->Ebp, WowContext->Esp, WowContext->EFlags, WowContext->Dr6, WowContext->Dr7);
-+    DebugRegs::Log("  code before eip: {}", DebugRegs::HexBytes(WowContext->Eip - 32, 32));
-+    DebugRegs::Log("  code at eip:     {}", DebugRegs::HexBytes(WowContext->Eip, 48));
-+    DebugRegs::Log("  stack:           {}", DebugRegs::HexBytes(WowContext->Esp, 64));
-+    // Walk the EBP chain: each frame's return address and the bytes before it (the call site).
-+    uint32_t FrameEbp = WowContext->Ebp;
-+    for (int Frame = 0; Frame < 12 && FrameEbp && !(FrameEbp & 3) && DebugRegs::IsReadable(FrameEbp, 8); ++Frame) {
-+      uint32_t SavedEbp, ReturnAddress;
-+      memcpy(&SavedEbp, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp)), sizeof(SavedEbp));
-+      memcpy(&ReturnAddress, reinterpret_cast<const void*>(static_cast<uint64_t>(FrameEbp) + 4), sizeof(ReturnAddress));
-+      DebugRegs::Log("  frame {} ebp {:X} returns to {:X}, call site: {}", Frame, FrameEbp, ReturnAddress,
-+                     DebugRegs::HexBytes(static_cast<uint64_t>(ReturnAddress) - 16, 16));
-+      if (SavedEbp <= FrameEbp) {
-+        break;
-+      }
-+      FrameEbp = SavedEbp;
-+    }
-+  }
-+  if (GuestException.ExceptionCode == EXCEPTION_SINGLE_STEP || GuestException.ExceptionCode == EXCEPTION_BREAKPOINT) {
-+    DebugRegs::Log("raising {:X} at eip {:X} Dr6 {:X} Dr7 {:X}", GuestException.ExceptionCode, WowContext->Eip,
-+                      WowContext->Dr6, WowContext->Dr7);
-   }
-   // wow64.dll will handle adjusting PC in the dispatched context after a breakpoint
- 
+ NTSTATUS BTCpuResetToConsistentState(EXCEPTION_POINTERS* Ptrs) {

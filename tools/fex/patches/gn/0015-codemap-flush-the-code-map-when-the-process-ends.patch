@@ -15,20 +15,24 @@ because a terminated thread can hold it. After the first call each append
 writes its data at once, so code compiled during DLL detach is kept too.
 
 The flush does not close the map and does not change the map format.
+
+Rebased onto FEX-2612.1: upstream's ProcessTerm/BTCpuProcessTerm now suspend every other thread on the
+first call (71444c94b). The flush runs before that suspension, so it never waits for a lock held by a
+suspended thread.
 ---
  FEXCore/Source/Interface/Context/Context.h  |  6 ++++
  FEXCore/Source/Interface/Core/CodeCache.cpp | 32 +++++++++++++++++++++
  FEXCore/include/FEXCore/Core/CodeCache.h    | 11 +++++++
  FEXCore/include/FEXCore/Core/Context.h      |  2 ++
- Source/Windows/ARM64EC/Module.cpp           |  8 +++++-
- Source/Windows/WOW64/Module.cpp             |  8 +++++-
- 6 files changed, 65 insertions(+), 2 deletions(-)
+ Source/Windows/ARM64EC/Module.cpp           |  6 ++++
+ Source/Windows/WOW64/Module.cpp             |  6 ++++
+ 6 files changed, 63 insertions(+)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 23e165a..bf623bf 100644
+index b372d4a..9419b2e 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -228,6 +228,12 @@ public:
+@@ -229,6 +229,12 @@ public:
      }
    }
  
@@ -128,10 +132,10 @@ index 391dfc7..a59cdb5 100644
  
    // std::nullopt: We haven't requested a CodeMapFD yet
 diff --git a/FEXCore/include/FEXCore/Core/Context.h b/FEXCore/include/FEXCore/Core/Context.h
-index 1784634..19f9ce3 100644
+index 9cdf4ca..fdc95bb 100644
 --- a/FEXCore/include/FEXCore/Core/Context.h
 +++ b/FEXCore/include/FEXCore/Core/Context.h
-@@ -143,6 +143,8 @@ public:
+@@ -144,6 +144,8 @@ public:
    virtual AbstractCodeCache& GetCodeCache() = 0;
    virtual void SetCodeMapWriter(fextl::unique_ptr<CodeMapWriter>) = 0;
    virtual void FlushAndCloseCodeMap() = 0;
@@ -141,40 +145,36 @@ index 1784634..19f9ce3 100644
    FEX_DEFAULT_VISIBILITY virtual void ClearCodeCache(FEXCore::Core::InternalThreadState* Thread, bool NewCodeBuffer = true) = 0;
    FEX_DEFAULT_VISIBILITY virtual void InvalidateCodeBuffersCodeRange(uint64_t Start, uint64_t Length) = 0;
 diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
-index c6d9f65..86b382b 100644
+index 2cb85a5..81eff02 100644
 --- a/Source/Windows/ARM64EC/Module.cpp
 +++ b/Source/Windows/ARM64EC/Module.cpp
-@@ -1272,7 +1272,13 @@ NTSTATUS ProcessInit() {
-   return STATUS_SUCCESS;
+@@ -1300,6 +1300,12 @@ static void SuspendAllThreads() {
  }
  
--void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {}
-+void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
+ void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
 +  // ntdll calls this with a null handle when the process ends itself: once before the other threads are terminated,
-+  // and once after. The second call must not wait for a lock that a terminated thread can hold.
++  // and once after. The second call must not wait for a lock that a terminated thread can hold. The first flush runs
++  // before the threads are suspended below, so it can't wait on a lock held by a suspended thread either.
 +  if (!Handle && CTX) {
 +    CTX->FlushCodeMapAtExit(!After);
 +  }
-+}
- 
- class ScopedCallbackDisable {
- private:
+   if (After == false) {
+     // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
+     // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index 1c06828..a24d0c4 100644
+index 4e13c6d..9268c1a 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -641,7 +641,13 @@ void BTCpuProcessInit() {
-   }
+@@ -739,6 +739,12 @@ static void SuspendAllThreads() {
  }
  
--void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {}
-+void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
+ void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
 +  // wow64 calls this with a null handle when the process ends itself: once before the other threads are terminated,
-+  // and once after. The second call must not wait for a lock that a terminated thread can hold.
++  // and once after. The second call must not wait for a lock that a terminated thread can hold. The first flush runs
++  // before the threads are suspended below, so it can't wait on a lock held by a suspended thread either.
 +  if (!Handle && CTX) {
 +    CTX->FlushCodeMapAtExit(!After);
 +  }
-+}
- 
- void BTCpuThreadInit() {
-   static constexpr size_t DefaultWow64CS {4};
+   if (After == false) {
+     // Someone called `NtTerminateProcess`. It is FEX's responsibility to spin down the threads in this moment.
+     // After we return from this, WINE will start indiscriminately killing threads with SIGQUIT.

@@ -8,10 +8,10 @@ on:
     inputs:
       fex_ref:
         description: Upstream FEX tag or commit
-        default: FEX-2611.1
+        default: FEX-2612.1
       version_name:
         description: Version name shown in GameNative
-        default: 2611-bp
+        default: 2612-bp
       version_code:
         description: Version code (raise it for every new build)
         default: '1'

@@ -13,7 +13,7 @@ user configuration.
  1 file changed, 4 insertions(+)
 
 diff --git a/Source/Tools/FEXOfflineCompiler/Main.cpp b/Source/Tools/FEXOfflineCompiler/Main.cpp
-index e28a295d0..0cbb97cea 100644
+index e28a295..0cbb97c 100644
 --- a/Source/Tools/FEXOfflineCompiler/Main.cpp
 +++ b/Source/Tools/FEXOfflineCompiler/Main.cpp
 @@ -844,6 +844,10 @@ int main(int argc, char** argv) {

@@ -37,10 +37,10 @@ APITests: a test vector for kind 6.
  6 files changed, 115 insertions(+), 2 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 2e627f8..c0c714a 100644
+index 53a8e3c..fe5eefa 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -231,6 +231,7 @@ public:
+@@ -232,6 +232,7 @@ public:
      RecordExecutedBlocks = Writer && Writer->IsExtensionEnabled(CodeMap::ExecutedBlocks::Kind);
      RecordBlockRuns = Writer && Writer->IsExtensionEnabled(CodeMap::BlockRuns::Kind) && EmitBlockRunCounters();
      RecordInstructionFamiliesEnabled = Writer && Writer->IsExtensionEnabled(CodeMap::InstructionFamilies::Kind);
@@ -48,7 +48,7 @@ index 2e627f8..c0c714a 100644
      if (RecordBlockRuns) {
        BlockRunsContext = this;
        CPU::CodeBuffer::OnFree = &ContextImpl::CodeBufferFreed;
-@@ -615,6 +616,17 @@ public:
+@@ -616,6 +617,17 @@ public:
    void WriteCodeMapStateOnSchedule(FEXCore::Core::InternalThreadState* Thread);
    std::atomic<uint64_t> CodeMapStateWrittenMS {CodeMapStartMS};
  
@@ -92,7 +92,7 @@ index 04b56a5..734842b 100644
    // See CodeMap::ExternalLibraryInfo
    auto ExternalFileId = FileInfo.FileId;
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 579ebff..738c03b 100644
+index 83d8681..720bcf1 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -950,6 +950,33 @@ void ContextImpl::WriteCodeMapStateOnSchedule(FEXCore::Core::InternalThreadState
@@ -243,6 +243,3 @@ index 02b1226..65c0167 100644
 +  REQUIRE(Bytes.size() == 40 + 12 + Kind6.size());
 +  CHECK(std::vector<uint8_t>(Bytes.begin() + 52, Bytes.end()) == Kind6);
 +}
--- 
-2.43.0
-
