@@ -1,0 +1,23 @@
+name: Publish components
+# Publishes assets/* (graphics component packages) as release components-2026-12. Runs on push to this branch only.
+on:
+  push:
+    branches: [claude/components-publish]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify checksums
+        run: cd assets && sha256sum -c SHA256SUMS
+      - name: Create release and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(jq -r .tag_name assets/rel.json)
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target master --title "$(jq -r .name assets/rel.json)" --notes "$(jq -r .body assets/rel.json)"
+          fi
+          gh release upload "$tag" assets/*.tzst assets/*.zip assets/SHA256SUMS --clobber
