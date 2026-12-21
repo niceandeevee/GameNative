@@ -146,22 +146,13 @@ fn valid_lzma_props(props: &[u8]) -> bool {
     props.len() == 5 && props[0] < 225
 }
 
-/// Adler-32 with a zero seed (Steam's chunk checksum). The modulo is taken once per 5552 bytes,
-/// the most that can be summed without overflowing u32, instead of twice per byte.
+/// Adler-32 with a zero seed (Steam's chunk checksum): standard Adler-32 starts with a = 1, Steam
+/// starts both sums at 0. The single implementation used for downloads and Verify Files; NEON on
+/// arm64 (simd-adler32), SSE/AVX on x86 hosts.
 pub fn steam_adler_hash(data: &[u8]) -> u32 {
-    const MOD: u32 = 65_521;
-    const NMAX: usize = 5552;
-    let mut a = 0u32;
-    let mut b = 0u32;
-    for block in data.chunks(NMAX) {
-        for byte in block {
-            a += *byte as u32;
-            b += a;
-        }
-        a %= MOD;
-        b %= MOD;
-    }
-    a | (b << 16)
+    let mut adler = simd_adler32::Adler32::from_checksum(0);
+    adler.write(data);
+    adler.finish()
 }
 
 fn fail(msg: impl Into<String>) -> DepotChunkResult {
@@ -268,6 +259,42 @@ mod tests {
         assert_eq!(steam_adler_hash(&all_ff), reference(&all_ff));
         let mixed: Vec<u8> = (0..1_000_003u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
         assert_eq!(steam_adler_hash(&mixed), reference(&mixed));
+    }
+
+    /// The previous scalar implementation (zero seed, modulo once per 5552 bytes).
+    fn scalar_steam_adler(data: &[u8]) -> u32 {
+        const MOD: u32 = 65_521;
+        let (mut a, mut b) = (0u32, 0u32);
+        for block in data.chunks(5552) {
+            for byte in block {
+                a += *byte as u32;
+                b += a;
+            }
+            a %= MOD;
+            b %= MOD;
+        }
+        a | (b << 16)
+    }
+
+    #[test]
+    fn adler_matches_scalar_on_random_data() {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(0x5eed_ad1e);
+        // Lengths around the SIMD block and NMAX boundaries, plus large chunk-sized buffers.
+        let mut lens: Vec<usize> = (0..=130).collect();
+        lens.extend([5551, 5552, 5553, 11_104, 65_535, 65_536, 1 << 20, (1 << 20) + 7]);
+        for _ in 0..64 {
+            lens.push(rng.gen_range(0..300_000));
+        }
+        for len in lens {
+            let mut buf = vec![0u8; len];
+            rng.fill(&mut buf[..]);
+            assert_eq!(steam_adler_hash(&buf), scalar_steam_adler(&buf), "len {len}");
+            // Unaligned start.
+            if len > 3 {
+                assert_eq!(steam_adler_hash(&buf[3..]), scalar_steam_adler(&buf[3..]), "len {len} +3");
+            }
+        }
     }
 
     #[test]

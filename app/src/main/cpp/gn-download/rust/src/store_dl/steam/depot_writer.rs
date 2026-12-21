@@ -722,19 +722,9 @@ pub fn unchanged_chunks(previous: &ContentManifest, new: &ContentManifest) -> Ve
     out
 }
 
+/// Steam chunk Adler-32; same function as the download path's check (`depot_chunk::steam_adler_hash`).
 pub fn depot_adler_hash(data: &[u8]) -> u32 {
-    const BLOCK: usize = 5552;
-    let mut a = 0u32;
-    let mut b = 0u32;
-    for chunk in data.chunks(BLOCK) {
-        for byte in chunk {
-            a += *byte as u32;
-            b += a;
-        }
-        a %= 65521;
-        b %= 65521;
-    }
-    a | (b << 16)
+    crate::store_dl::steam::depot_chunk::steam_adler_hash(data)
 }
 
 pub fn path_is_safe(rel: &str) -> bool {
