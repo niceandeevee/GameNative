@@ -6,6 +6,7 @@ import android.util.SparseArray;
 import com.winlator.xserver.events.Event;
 import com.winlator.xserver.events.PropertyNotify;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +33,21 @@ public class Window extends XResource {
     public final XClient originClient;
     public final WindowAttributes attributes = new WindowAttributes(this);
     private final SparseArray<Property> properties = new SparseArray<>();
+    private static final int WM_CLASS_ATOM = Atom.getId("WM_CLASS");
+
+    /** Decoded WM_CLASS, cached because pointer motion and the renderers ask for it constantly. */
+    private static final class ClassNameCache {
+        final Property property;
+        final ByteBuffer data;
+        final String value;
+
+        ClassNameCache(Property property, ByteBuffer data, String value) {
+            this.property = property;
+            this.data = data;
+            this.value = value;
+        }
+    }
+    private volatile ClassNameCache classNameCache;
     private final ArrayList<Window> children = new ArrayList<>();
     private final List<Window> immutableChildren = Collections.unmodifiableList(children);
     private final ArrayList<EventListener> eventListeners = new ArrayList<>();
@@ -112,6 +128,7 @@ public class Window extends XResource {
 
     public void removeProperty(int id) {
         properties.remove(id);
+        if (id == WM_CLASS_ATOM) classNameCache = null;
         sendEvent(Event.PROPERTY_CHANGE, new PropertyNotify(this, id, true));
     }
 
@@ -140,6 +157,7 @@ public class Window extends XResource {
         }
 
         if (modified) {
+            if (atom == WM_CLASS_ATOM) classNameCache = null;
             sendEvent(Event.PROPERTY_CHANGE, new PropertyNotify(this, atom, false));
             return property;
         }
@@ -152,8 +170,15 @@ public class Window extends XResource {
     }
 
     public String getClassName() {
-        Property property = getProperty(Atom.getId("WM_CLASS"));
-        return property != null ? property.toString() : "";
+        Property property = getProperty(WM_CLASS_ATOM);
+        if (property == null) return "";
+        // Valid only while it is the same Property with the same data buffer (replace/append/prepend swap the buffer).
+        ClassNameCache cache = classNameCache;
+        ByteBuffer data = property.data;
+        if (cache != null && cache.property == property && cache.data == data) return cache.value;
+        String value = property.toString();
+        classNameCache = new ClassNameCache(property, data, value);
+        return value;
     }
 
     public int getWMHintsValue(WMHints wmHints) {

@@ -760,8 +760,17 @@ class SteamAppScreen : BaseAppScreen() {
     ): List<AppMenuOption> {
         val gameId = libraryItem.gameId
         val appId = libraryItem.appId
-        val appInfo = SteamService.getAppInfoOf(gameId) ?: return emptyList()
-        val isDownloadInProgress = SteamService.getDownloadingAppInfoOf(gameId) != null
+        // Room reads off the main thread. Re-read when the install state or the live download job changes,
+        // which is when these values can change. Until loaded, no Steam options are shown (as when appInfo is null).
+        val hasDownloadJob = SteamService.getAppDownloadInfo(gameId) != null
+        val steamMenuState by produceState<Pair<Boolean, Boolean>?>(null, gameId, isInstalled, hasDownloadJob) {
+            value = Pair(
+                SteamService.getAppInfoOfSuspend(gameId) != null,
+                SteamService.getDownloadingAppInfoOfSuspend(gameId) != null,
+            )
+        }
+        val (hasAppInfo, isDownloadInProgress) = steamMenuState ?: return emptyList()
+        if (!hasAppInfo) return emptyList()
         val scope = rememberCoroutineScope()
         val options = mutableListOf<AppMenuOption>(
             AppMenuOption(

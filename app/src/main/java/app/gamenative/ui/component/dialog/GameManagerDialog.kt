@@ -94,6 +94,8 @@ fun GameManagerDialog(
     val enabledAppIds = remember { mutableStateMapOf<Int, Boolean>() }
     // Owned DLC with no download of its own: the content ships in the base game.
     val includedDlcApps = remember { mutableStateListOf<Pair<Int, String>>() }
+    // DLC app names, loaded off the main thread with the depots (was a blocking DB read per row per recomposition).
+    val dlcAppNames = remember { mutableStateMapOf<Int, String>() }
 
     val displayInfo = onGetDisplayInfo(context)
     val gameId = displayInfo.gameId
@@ -119,6 +121,7 @@ fun GameManagerDialog(
         downloadableDepots.clear()
         allDownloadableApps.clear()
         includedDlcApps.clear()
+        dlcAppNames.clear()
 
         // Get Downloadable Depots
         val allPossibleDownloadableDepots = withContext(Dispatchers.IO) { SteamService.getDownloadableDepots(gameId) }
@@ -141,12 +144,11 @@ fun GameManagerDialog(
                 // Installs from before the per-depot record: fall back to the old markers.
                 return SteamService.isAppInstalled(dlcAppId) || installedDlcIds.contains(dlcAppId)
             }
-            val dlcDepotIds = downloadableDepots.values.filter { it.dlcAppId == dlcAppId }.map { it.depotId }
+            val dlcDepotIds = allPossibleDownloadableDepots.values.filter { it.dlcAppId == dlcAppId }.map { it.depotId }
             return dlcDepotIds.isNotEmpty() && recordedDepots.containsAll(dlcDepotIds)
         }
 
-        // Add DLCs
-        downloadableDepots
+        val dlcDepots = allPossibleDownloadableDepots
             .toSortedMap()
             .filter { (_, depot) ->
                 return@filter depot.dlcAppId != INVALID_APP_ID // Skip Main App
@@ -154,9 +156,20 @@ fun GameManagerDialog(
                 .groupBy { it.dlcAppId }
                 .mapValues { it.value.first() }
                 .toMap()
+
+        // Install markers and names come from disk/DB: read them on IO before the rows are shown.
+        val (dlcInstalledById, dlcNamesById) = withContext(Dispatchers.IO) {
+            val ids = dlcDepots.values.map { it.dlcAppId }
+            ids.associateWith { dlcInstalled(it) } to
+                ids.mapNotNull { id -> SteamService.getAppInfoOfSuspend(id)?.let { id to it.name } }.toMap()
+        }
+        dlcAppNames.putAll(dlcNamesById)
+
+        // Add DLCs
+        dlcDepots
             .forEach { (_, depotInfo) ->
                 allDownloadableApps.add(Pair(depotInfo.dlcAppId, depotInfo))
-                val installed = dlcInstalled(depotInfo.dlcAppId)
+                val installed = dlcInstalledById[depotInfo.dlcAppId] == true
                 selectedAppIds[depotInfo.dlcAppId] =
                         installed ||
                         ( !indirectDlcAppIds.contains(depotInfo.dlcAppId) && !optionalDlcIds.contains(depotInfo.dlcAppId) ) // Not in indirect DLC and not in optional DLC ids
@@ -192,10 +205,7 @@ fun GameManagerDialog(
             return displayInfo.name
         }
 
-        val app = SteamService.getAppInfoOf(depotInfo.dlcAppId)
-        if (app != null) {
-            return app.name
-        }
+        dlcAppNames[depotInfo.dlcAppId]?.let { return it }
 
         return "DLC ${depotInfo.dlcAppId}"
     }

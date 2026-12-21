@@ -258,7 +258,12 @@ public class PulseAudioComponent extends EnvironmentComponent {
 
         String command = nativeLibraryDir+"/libpulseaudio.so";
         command += " --system=false";
+        // Shared memory stays off: the core pool is POSIX shm (no /dev/shm on Android), and memfd transport
+        // also needs the guest's libpulse to support it, which can't be checked here.
         command += " --disable-shm=true";
+        // Nice -11 for the server so it isn't starved by emulator threads. Non-fatal: PulseAudio only logs if
+        // the kernel refuses.
+        command += " --high-priority=true";
         command += " --fail=false";
         command += " -n --file=default.pa";
         command += " --daemonize=true";

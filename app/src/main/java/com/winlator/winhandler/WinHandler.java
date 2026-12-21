@@ -543,8 +543,63 @@ public class WinHandler {
         });
     }
 
+    /**
+     * A plain relative move (flags == MOVE) waiting in the queue. While it is still the newest queued action,
+     * further plain moves are added into it instead of queueing another packet; nothing waits longer than before.
+     */
+    private final class PendingMouseMove implements Runnable {
+        // Guarded by actions.
+        int dx;
+        int dy;
+
+        @Override
+        public void run() {
+            final int dx;
+            final int dy;
+            synchronized (actions) {
+                if (pendingMouseMove == this) pendingMouseMove = null;
+                dx = this.dx;
+                dy = this.dy;
+            }
+            sendData.rewind();
+            sendData.put(RequestCodes.MOUSE_EVENT);
+            sendData.putInt(10);
+            sendData.putInt(MouseEventFlags.MOVE);
+            sendData.putShort((short) dx);
+            sendData.putShort((short) dy);
+            sendData.putShort((short) 0);
+            sendData.put((byte) 1); // cursor pos feedback
+            sendPacket(CLIENT_PORT);
+        }
+    }
+
+    // Guarded by actions.
+    private PendingMouseMove pendingMouseMove;
+
     public void mouseEvent(final int flags, final int dx, final int dy, final int wheelDelta) {
         if (this.initReceived) {
+            if (flags == MouseEventFlags.MOVE && wheelDelta == 0) {
+                synchronized (this.actions) {
+                    PendingMouseMove pending = this.pendingMouseMove;
+                    if (pending != null && this.actions.peekLast() == pending) {
+                        int sumX = pending.dx + dx;
+                        int sumY = pending.dy + dy;
+                        // Merge only while the sum still fits the packet's 16-bit fields.
+                        if (sumX == (short) sumX && sumY == (short) sumY) {
+                            pending.dx = sumX;
+                            pending.dy = sumY;
+                            return;
+                        }
+                    }
+                    pending = new PendingMouseMove();
+                    pending.dx = dx;
+                    pending.dy = dy;
+                    this.pendingMouseMove = pending;
+                    this.actions.add(pending);
+                    this.actions.notify();
+                }
+                return;
+            }
             addAction(() -> {
                 this.sendData.rewind();
                 this.sendData.put(RequestCodes.MOUSE_EVENT);

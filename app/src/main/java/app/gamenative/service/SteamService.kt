@@ -831,6 +831,10 @@ class SteamService : Service(), IChallengeUrlChanged {
             return runBlocking(Dispatchers.IO) { instance?.downloadingAppInfoDao?.getDownloadingApp(appId) }
         }
 
+        /** Suspend form of [getDownloadingAppInfoOf]. */
+        suspend fun getDownloadingAppInfoOfSuspend(appId: Int): DownloadingAppInfo? =
+            withContext(Dispatchers.IO) { instance?.downloadingAppInfoDao?.getDownloadingApp(appId) }
+
         fun getDownloadableDlcAppsOf(appId: Int): List<SteamApp>? {
             return runBlocking(Dispatchers.IO) { instance?.appDao?.findDownloadableDLCApps(appId) }
         }

@@ -25,6 +25,7 @@ public class ClientSocket {
 
     // A dup of fd, only for poll(): android.system.Os needs a FileDescriptor, not an int
     private ParcelFileDescriptor pollFd;
+    private StructPollfd[] pollFds;
 
     /**
      * True when the socket has room to send without blocking (POLLOUT). The socket itself is
@@ -34,10 +35,16 @@ public class ClientSocket {
     public synchronized boolean isWritable() {
         try {
             if (pollFd == null) pollFd = ParcelFileDescriptor.fromFd(fd);
-            StructPollfd pfd = new StructPollfd();
-            pfd.fd = pollFd.getFileDescriptor();
-            pfd.events = (short) OsConstants.POLLOUT;
-            return Os.poll(new StructPollfd[]{pfd}, 0) > 0 && (pfd.revents & OsConstants.POLLOUT) != 0;
+            // Reused across calls (this runs for every droppable event); guarded by this object's lock.
+            if (pollFds == null) {
+                StructPollfd pfd = new StructPollfd();
+                pfd.fd = pollFd.getFileDescriptor();
+                pfd.events = (short) OsConstants.POLLOUT;
+                pollFds = new StructPollfd[]{pfd};
+            }
+            StructPollfd pfd = pollFds[0];
+            pfd.revents = 0;
+            return Os.poll(pollFds, 0) > 0 && (pfd.revents & OsConstants.POLLOUT) != 0;
         }
         catch (Exception e) {
             return true;
@@ -53,6 +60,7 @@ public class ClientSocket {
         catch (IOException ignored) {
         }
         pollFd = null;
+        pollFds = null;
     }
 
     public boolean hasAncillaryFds() {

@@ -52,7 +52,7 @@
             android:launchMode="singleTop"
             android:screenOrientation="${screenOrientation}"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|touchscreen|colorMode"
             android:theme="@style/Theme.Pluvia">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

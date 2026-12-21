@@ -258,7 +258,7 @@ object PrefManager {
 
     private val GRAPHICS_DRIVER = stringPreferencesKey("graphics_driver")
     var graphicsDriver: String
-        get() = getPref(GRAPHICS_DRIVER, Container.DEFAULT_GRAPHICS_DRIVER)
+        get() = getPref(GRAPHICS_DRIVER, Container.getDefaultGraphicsDriver())
         set(value) {
             setPref(GRAPHICS_DRIVER, value)
         }
@@ -272,7 +272,7 @@ object PrefManager {
 
     private val GRAPHICS_DRIVER_CONFIG = stringPreferencesKey("graphics_driver_config")
     var graphicsDriverConfig: String
-        get() = getPref(GRAPHICS_DRIVER_CONFIG, Container.DEFAULT_GRAPHICSDRIVERCONFIG)
+        get() = getPref(GRAPHICS_DRIVER_CONFIG, Container.getDefaultGraphicsDriverConfig())
         set(value) {
             setPref(GRAPHICS_DRIVER_CONFIG, value)
         }
@@ -467,7 +467,7 @@ object PrefManager {
 
     private val DXWRAPPER_CONFIG = stringPreferencesKey("dxwrapperConfig")
     var dxWrapperConfig: String
-        get() = getPref(DXWRAPPER_CONFIG, Container.DEFAULT_DXWRAPPERCONFIG)
+        get() = getPref(DXWRAPPER_CONFIG, Container.getDefaultDxWrapperConfig())
         set(value) {
             setPref(DXWRAPPER_CONFIG, value)
         }

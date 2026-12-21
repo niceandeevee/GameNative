@@ -13,7 +13,7 @@ data class XServerState(
     val dxwrapperConfig: KeyValueSet? = null,
     val screenSize: String = PluviaApp.getDefaultScreenSize(),
     val wineInfo: WineInfo = WineInfo.MAIN_WINE_VERSION,
-    val graphicsDriver: String = Container.DEFAULT_GRAPHICS_DRIVER,
+    val graphicsDriver: String = Container.getDefaultGraphicsDriver(),
     val graphicsDriverVersion: String = "",
     val audioDriver: String = Container.DEFAULT_AUDIO_DRIVER,
 ) {

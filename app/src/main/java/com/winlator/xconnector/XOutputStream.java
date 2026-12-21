@@ -135,7 +135,14 @@ public class XOutputStream {
     private void ensureSpaceIsAvailable(int length) {
         int position = buffer.position();
         if ((buffer.capacity() - position) >= length) return;
-        ByteBuffer newBuffer = ByteBuffer.allocateDirect(buffer.capacity() + length).order(buffer.order());
+        // Grow geometrically (doubling, capped at 16 MiB past what is needed) so a growing reply doesn't
+        // reallocate and copy the buffer on every write.
+        int capacity = buffer.capacity();
+        long needed = (long) capacity + length;
+        long grown = Math.max(needed, Math.min((long) capacity * 2, needed + (16 << 20)));
+        int newCapacity = (int) Math.min(grown, Integer.MAX_VALUE - 8);
+        if (newCapacity < needed) newCapacity = (int) needed;
+        ByteBuffer newBuffer = ByteBuffer.allocateDirect(newCapacity).order(buffer.order());
         buffer.rewind();
         newBuffer.put(buffer).position(position);
         buffer = newBuffer;

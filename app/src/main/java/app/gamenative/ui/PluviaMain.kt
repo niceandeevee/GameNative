@@ -168,19 +168,20 @@ private sealed class GameResolutionResult {
     ) : GameResolutionResult()
 }
 
-private fun resolveGameAppId(context: Context, appId: String): GameResolutionResult {
+// DB and disk checks run on IO so an intent launch doesn't block the main thread.
+private suspend fun resolveGameAppId(context: Context, appId: String): GameResolutionResult {
     val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val isInstalled = when (gameSource) {
+    val isInstalled = withContext(Dispatchers.IO) { when (gameSource) {
         GameSource.STEAM -> {
             // isAppInstalled uses getAppInfoOf internally to derive the game dir name.
             // if the service hasn't started yet (instance==null), getAppInfoOf returns
             // null → empty dir name → marker check fails → false negative.
             // skip the redundant DB query and fall back to container existence.
-            val steamApp = SteamService.getAppInfoOf(gameId)
+            val steamApp = SteamService.getAppInfoOfSuspend(gameId)
             if (steamApp != null) {
                 // Reuse the row instead of a second lookup inside isAppInstalled(gameId).
-                SteamService.isAppInstalled(steamApp, SteamService.getInstalledApp(gameId))
+                SteamService.isAppInstalled(steamApp, SteamService.getInstalledAppSuspend(gameId))
             } else {
                 ContainerUtils.hasContainer(context, appId)
             }
@@ -192,7 +193,7 @@ private fun resolveGameAppId(context: Context, appId: String): GameResolutionRes
         GameSource.CUSTOM_GAME -> {
             CustomGameScanner.isGameInstalled(gameId)
         }
-    }
+    } }
 
     if (!isInstalled) {
         return GameResolutionResult.NotFound(
@@ -346,7 +347,7 @@ fun PluviaMain(
     // afterSignIn: the library is still syncing right after a sign-in, and a launch before the
     // game's info arrives starts the container with no executable.
     val resolveIntentLaunch: (appId: String, afterSignIn: Boolean, onInstalled: (finalAppId: String) -> Unit) -> Unit = { appId, afterSignIn, onInstalled ->
-        val resolve = {
+        val resolve: suspend () -> Unit = {
             when (val resolution = resolveGameAppId(context, appId)) {
                 is GameResolutionResult.Success -> onInstalled(resolution.finalAppId)
 
@@ -384,7 +385,7 @@ fun PluviaMain(
                 resolve()
             }
         } else {
-            resolve()
+            scope.launch { resolve() }
         }
     }
 
@@ -1635,11 +1636,11 @@ fun preLaunchApp(
                 ).await()
             }
             if (gameSource == GameSource.STEAM && container.isLaunchRealSteam && !isOffline && !container.isSteamOfflineMode &&
-                SteamService.getInstalledApp(gameId) != null
+                SteamService.getInstalledAppSuspend(gameId) != null
             ) {
                 // The Valve client refuses to start a build behind its own manifest and never
                 // downloads itself. Offline launches trust the manifest the app wrote, so they skip this.
-                val branch = SteamService.getInstalledApp(gameId)?.branch ?: "public"
+                val branch = SteamService.getInstalledAppSuspend(gameId)?.branch ?: "public"
                 if (SteamService.isUpdatePending(gameId, branch)) {
                     val userChoice = CompletableDeferred<Boolean>()
                     setLoadingDialogVisible(false)
@@ -1658,7 +1659,7 @@ fun preLaunchApp(
                     steamUpdateDeferred = null
                     setMessageDialogState(MessageDialogState(false))
                     if (update) {
-                        val dlcAppIds = SteamService.getInstalledApp(gameId)?.dlcDepots.orEmpty()
+                        val dlcAppIds = SteamService.getInstalledAppSuspend(gameId)?.dlcDepots.orEmpty()
                         SteamService.downloadApp(gameId, dlcAppIds, branch = branch, mode = SteamDownloadMode.UPDATE)
                     }
                     return@launch
@@ -1723,7 +1724,7 @@ fun preLaunchApp(
             try {
                 val currentPlaying = SteamService.getSelfCurrentlyPlayingAppId()
                 if (!isOffline && currentPlaying != null && currentPlaying != gameId) {
-                    val otherApp = SteamService.getAppInfoOf(currentPlaying)
+                    val otherApp = SteamService.getAppInfoOfSuspend(currentPlaying)
                     if (otherApp != null) {
                         setLoadingDialogVisible(false)
                         setMessageDialogState(

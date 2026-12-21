@@ -14,7 +14,7 @@ data class ContainerData(
     val name: String = "",
     val screenSize: String = PluviaApp.getDefaultScreenSize(),
     val envVars: String = Container.DEFAULT_ENV_VARS,
-    val graphicsDriver: String = Container.DEFAULT_GRAPHICS_DRIVER,
+    val graphicsDriver: String = Container.getDefaultGraphicsDriver(),
     val graphicsDriverVersion: String = "",
     val graphicsDriverConfig: String = "",
     val rendererPresentMode: String = "mailbox",

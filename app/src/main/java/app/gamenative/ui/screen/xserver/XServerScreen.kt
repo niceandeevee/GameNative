@@ -619,7 +619,8 @@ fun XServerScreen(
     onWindowUnmapped: ((Window) -> Unit)? = null,
     onGameLaunchError: ((String) -> Unit)? = null,
 ) {
-    Timber.i("Starting up XServerScreen")
+    // Once per entry, not on every recomposition.
+    LaunchedEffect(Unit) { Timber.i("Starting up XServerScreen") }
     remember { PluviaApp.awaitSystemLibraries() }
     val context = LocalContext.current
     val view = LocalView.current
@@ -629,7 +630,9 @@ fun XServerScreen(
     }
 
     // PluviaApp.events.emit(AndroidEvent.SetAppBarVisibility(false))
-    PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(false))
+    LaunchedEffect(Unit) {
+        PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(false))
+    }
 
     // seems to be used to indicate when a custom wine is being installed (intent extra "generate_wineprefix")
     // val generateWinePrefix = false
@@ -690,12 +693,15 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
-    PluviaApp.events.emit(
-        AndroidEvent.SetAllowedOrientation(
-            if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
-            else PrefManager.allowedOrientation,
-        ),
-    )
+    val isPortraitMode = container.isPortraitMode
+    LaunchedEffect(isPortraitMode) {
+        PluviaApp.events.emit(
+            AndroidEvent.SetAllowedOrientation(
+                if (isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
+                else PrefManager.allowedOrientation,
+            ),
+        )
+    }
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
         mutableStateOf(
@@ -722,12 +728,12 @@ fun XServerScreen(
     // }
     // var pointerEventListener by remember { mutableStateOf<Callback<MotionEvent>?>(null) }
 
-    val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
-    val appLaunchInfo = SteamService.getAppInfoOf(gameId)?.let { appInfo ->
-        SteamService.getWindowsLaunchInfos(gameId).firstOrNull()
+    val gameId = remember(appId) { ContainerUtils.extractGameIdFromContainerId(appId) }
+    // Looked up once per game instead of on every recomposition (these are blocking Room queries).
+    val currentAppInfo = remember(gameId) { SteamService.getAppInfoOf(gameId) }
+    val appLaunchInfo = remember(gameId, currentAppInfo) {
+        currentAppInfo?.let { SteamService.getWindowsLaunchInfos(gameId).firstOrNull() }
     }
-
-    var currentAppInfo = SteamService.getAppInfoOf(gameId)
 
 
 

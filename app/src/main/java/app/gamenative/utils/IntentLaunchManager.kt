@@ -276,7 +276,7 @@ object IntentLaunchManager {
             name = if (json.has("name")) json.getString("name") else "",
             screenSize = if (json.has("screenSize")) json.getString("screenSize") else PluviaApp.getDefaultScreenSize(),
             envVars = if (json.has("envVars")) json.getString("envVars") else Container.DEFAULT_ENV_VARS,
-            graphicsDriver = if (json.has("graphicsDriver")) json.getString("graphicsDriver") else Container.DEFAULT_GRAPHICS_DRIVER,
+            graphicsDriver = if (json.has("graphicsDriver")) json.getString("graphicsDriver") else Container.getDefaultGraphicsDriver(),
             graphicsDriverVersion = if (json.has("graphicsDriverVersion")) json.getString("graphicsDriverVersion") else "",
             dxwrapper = if (json.has("dxwrapper")) json.getString("dxwrapper") else Container.DEFAULT_DXWRAPPER,
             dxwrapperConfig = if (json.has("dxwrapperConfig")) {
@@ -347,7 +347,7 @@ object IntentLaunchManager {
             // Not part of the intent override schema: always the container's own setting.
             gamescopeOutputResolution = base.gamescopeOutputResolution,
             envVars = if (override.envVars != Container.DEFAULT_ENV_VARS) override.envVars else base.envVars,
-            graphicsDriver = if (override.graphicsDriver != Container.DEFAULT_GRAPHICS_DRIVER) {
+            graphicsDriver = if (override.graphicsDriver != Container.getDefaultGraphicsDriver()) {
                 override.graphicsDriver
             } else {
                 base.graphicsDriver
