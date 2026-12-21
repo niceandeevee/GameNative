@@ -5,3 +5,25 @@ HSPLcom/winlator/**->**(**)**
 Lcom/winlator/**;
 HSPLapp/gamenative/**->**(**)**
 Lapp/gamenative/**;
+# Libraries that ship no profile of their own and run on login, library sync and downloads.
+# JavaSteam's 5,000+ generated protobuf classes are left out (large, mostly unused).
+HSPLin/dragonbra/javasteam/steam/**->**(**)**
+Lin/dragonbra/javasteam/steam/**;
+HSPLin/dragonbra/javasteam/networking/**->**(**)**
+Lin/dragonbra/javasteam/networking/**;
+HSPLin/dragonbra/javasteam/base/**->**(**)**
+Lin/dragonbra/javasteam/base/**;
+HSPLin/dragonbra/javasteam/util/**->**(**)**
+Lin/dragonbra/javasteam/util/**;
+HSPLin/dragonbra/javasteam/types/**->**(**)**
+Lin/dragonbra/javasteam/types/**;
+HSPLin/dragonbra/javasteam/rpc/**->**(**)**
+Lin/dragonbra/javasteam/rpc/**;
+HSPLin/dragonbra/javasteam/depotdownloader/**->**(**)**
+Lin/dragonbra/javasteam/depotdownloader/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;

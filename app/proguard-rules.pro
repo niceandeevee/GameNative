@@ -319,3 +319,39 @@
 -keep class com.wireguard.android.backend.** { *; }
 -keep class com.wireguard.config.** { *; }
 -keep class com.wireguard.crypto.** { *; }
+
+# --- Release-only speed rules -------------------------------------------------------------------
+# Debug/verbose logs: ReleaseTree drops anything below INFO, so remove the calls (and the message
+# strings they build) instead of building them only to throw them away. Kotlin calls go through
+# Timber.Forest, Java through the static Timber methods, tagged logs through Timber.Tree.
+-assumenosideeffects class timber.log.Timber {
+    public static void d(...);
+    public static void v(...);
+}
+-assumenosideeffects class timber.log.Timber$Forest {
+    public void d(...);
+    public void v(...);
+}
+-assumenosideeffects class timber.log.Timber$Tree {
+    public void d(...);
+    public void v(...);
+}
+
+# Kotlin's generated null checks on parameters and platform-type values (app and libraries). A null
+# would still fail, just at first use instead of at the method entry. Explicit !! checks
+# (Intrinsics.checkNotNull) are left in.
+-assumenosideeffects class kotlin.jvm.internal.Intrinsics {
+    public static void checkParameterIsNotNull(java.lang.Object, java.lang.String);
+    public static void checkNotNullParameter(java.lang.Object, java.lang.String);
+    public static void checkExpressionValueIsNotNull(java.lang.Object, java.lang.String);
+    public static void checkNotNullExpressionValue(java.lang.Object, java.lang.String);
+    public static void checkReturnedValueIsNotNull(java.lang.Object, java.lang.String);
+    public static void checkReturnedValueIsNotNull(java.lang.Object, java.lang.String, java.lang.String);
+    public static void checkFieldIsNotNull(java.lang.Object, java.lang.String);
+    public static void checkFieldIsNotNull(java.lang.Object, java.lang.String, java.lang.String);
+}
+
+# Move every class R8 may rename into one package: shorter names, smaller dex, faster class lookup.
+# Classes reached by name (native code, reflection, the manifest) are pinned by the rules above.
+-allowaccessmodification
+-repackageclasses 'gn'
