@@ -29,7 +29,7 @@ class WorkshopManagerTest {
     fun setUp() {
         prefs = installFakePrefManager(FakeDataStore())
         tempDir = createTempDirectory("workshop_test").toFile()
-        workshopContentDir = File(tempDir, "content")
+        workshopContentDir = File(tempDir, "workshop/content/480")
         workshopContentDir.mkdirs()
     }
 
@@ -57,9 +57,12 @@ class WorkshopManagerTest {
         fileUrl = fileUrl,
     )
 
+    private fun markerFile(itemId: Long): File =
+        File(WorkshopManager.itemStateDir(File(workshopContentDir, itemId.toString())), "workshop_complete")
+
     private fun markComplete(itemId: Long, timestamp: Long = 1000L) {
-        val dir = File(workshopContentDir, itemId.toString()).apply { mkdirs() }
-        File(dir, ".workshop_complete").writeText(timestamp.toString())
+        File(workshopContentDir, itemId.toString()).mkdirs()
+        markerFile(itemId).apply { parentFile?.mkdirs() }.writeText(timestamp.toString())
     }
 
     private fun addContent(itemId: Long, fileName: String = "data.bin") {
@@ -289,8 +292,7 @@ class WorkshopManagerTest {
 
         WorkshopManager.updateMarkerTimestamps(items, workshopContentDir)
 
-        val marker = File(File(workshopContentDir, "111"), ".workshop_complete")
-        assertEquals("2000", marker.readText().trim())
+        assertEquals("2000", markerFile(111).readText().trim())
     }
 
     @Test
@@ -301,8 +303,7 @@ class WorkshopManagerTest {
 
         WorkshopManager.updateMarkerTimestamps(items, workshopContentDir)
 
-        val marker = File(File(workshopContentDir, "111"), ".workshop_complete")
-        assertEquals("1000", marker.readText().trim())
+        assertEquals("1000", markerFile(111).readText().trim())
     }
 
     @Test
@@ -325,19 +326,38 @@ class WorkshopManagerTest {
         WorkshopManager.updateMarkerTimestamps(items, workshopContentDir)
 
         // Should remain unchanged
-        val marker = File(File(workshopContentDir, "111"), ".workshop_complete")
-        assertEquals("1000", marker.readText().trim())
+        assertEquals("1000", markerFile(111).readText().trim())
     }
 
     @Test
     fun updateMarker_writesWhenMarkerHasNoTimestamp() {
-        val itemDir = File(workshopContentDir, "111").apply { mkdirs() }
-        File(itemDir, ".workshop_complete").writeText("")
+        markComplete(111)
+        markerFile(111).writeText("")
         val items = listOf(makeItem(111, timeUpdated = 5000L))
 
         WorkshopManager.updateMarkerTimestamps(items, workshopContentDir)
 
-        assertEquals("5000", File(itemDir, ".workshop_complete").readText().trim())
+        assertEquals("5000", markerFile(111).readText().trim())
+    }
+
+    @Test
+    fun migrateLegacyItemState_movesBookkeepingOutOfItemDir() {
+        addContent(111, "character.json")
+        val itemDir = File(workshopContentDir, "111")
+        File(itemDir, ".workshop_complete").writeText("1000")
+        File(itemDir, ".zip_extracted").createNewFile()
+        File(itemDir, "preview.jpg").writeText("img")
+        File(itemDir, ".DepotDownloader").mkdirs()
+
+        WorkshopManager.migrateLegacyItemState(workshopContentDir)
+
+        assertEquals(listOf("character.json"), itemDir.list()!!.toList())
+        val stateDir = WorkshopManager.itemStateDir(itemDir)
+        assertEquals(File(tempDir, "workshop/gamenative/480/111").canonicalPath, stateDir.canonicalPath)
+        assertEquals("1000", File(stateDir, "workshop_complete").readText())
+        assertTrue(File(stateDir, "zip_extracted").exists())
+        assertTrue(File(stateDir, "preview.jpg").exists())
+        assertTrue(WorkshopManager.getItemsNeedingSync(listOf(makeItem(111)), workshopContentDir).isEmpty())
     }
 
     // ── configureModSymlinks: deselected mod cleanup ────────────────────
