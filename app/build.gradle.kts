@@ -264,3 +264,4 @@ androidComponents {
         variant.outputs.forEach { it.versionCode.set(versionCodeOverride.orElse(DEFAULT_VERSION_CODE)) }
     }
 }
+
