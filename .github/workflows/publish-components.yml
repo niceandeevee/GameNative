@@ -20,4 +20,5 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target master --title "$(jq -r .name assets/rel.json)" --notes "$(jq -r .body assets/rel.json)"
           fi
+          gh release edit "$tag" --notes "$(jq -r .body assets/rel.json)"
           gh release upload "$tag" assets/*.tzst assets/*.zip assets/SHA256SUMS --clobber

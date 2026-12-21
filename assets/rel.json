@@ -2,7 +2,7 @@
   "tag_name": "components-2026-12",
   "target_commitish": "master",
   "name": "Components 2026-12",
-  "body": "Graphics component packages used by the app's download lists.\n\n- `dxvk-2.7.1-gplasync.tzst`: official dxvk-gplasync v2.7.1-1 release (gitlab.com/Ph42oN/dxvk-gplasync), x64 in system32, x32 in syswow64.\n- `vkd3d-3.2.tzst`: official vkd3d-proton v3.2 release (HansKristian-Work/vkd3d-proton), x64 in system32, x86 in syswow64, plus profile.json.\n- `Turnip_v27.0.0-R4_LTO.zip`: StevenMXZ Turnip v27.0.0-R4 (A7xx variant, freedreno_turnip-CI tag v27-r4, Mesa da3f9ea9b11fc3cf1967a4893a6a78d284652d52) rebuilt with NDK r30 (API 30 target), -O3, full LTO (-flto=full), -march=armv8.6-a+fp16 -mtune=cortex-x4, 16 KB page alignment. For Adreno 7xx with ARMv8.6+ CPUs.",
+  "body": "Graphics component packages used by the app's download lists.\n\n- `dxvk-2.7.1-gplasync.tzst`: official dxvk-gplasync v2.7.1-1 release (gitlab.com/Ph42oN/dxvk-gplasync), x64 in system32, x32 in syswow64.\n- `vkd3d-3.2.tzst`: official vkd3d-proton v3.2 release (HansKristian-Work/vkd3d-proton), x64 in system32, x86 in syswow64, plus profile.json.\n- `Turnip_v27.0.0-R4_LTO.zip`: StevenMXZ Turnip v27.0.0-R4 (A7xx variant, freedreno_turnip-CI tag v27-r4, Mesa da3f9ea9b11fc3cf1967a4893a6a78d284652d52) rebuilt with NDK r30 (API 30 target), -O3, full LTO (-flto=full), -march=armv8.6-a+fp16 -mtune=cortex-x4, 16 KB page alignment. For Adreno 7xx with ARMv8.6+ CPUs.\n- `dxvk-2.7.1-gplasync-arm64ec.tzst`: dxvk-gplasync v2.7.1-1 built as native ARM64EC (llvm-mingw 20261215, meson release, stripped) in system32, so 64-bit games call DXVK without x86 emulation; syswow64 holds the official x32 build.",
   "draft": false,
   "prerelease": false
 }
