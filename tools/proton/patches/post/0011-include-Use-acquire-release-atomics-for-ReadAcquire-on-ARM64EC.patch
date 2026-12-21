@@ -1,0 +1,29 @@
+From: GameNative <noreply@gamenative.app>
+Subject: [PATCH] include: Use acquire/release atomics for ReadAcquire and WriteRelease on ARM64EC.
+
+Clang defines __x86_64__ for ARM64EC, so the GCC branch took the x86 path:
+plain loads and stores with only a compiler barrier, which give no hardware
+ordering on ARM. Use __atomic_load/__atomic_store (LDAR/STLR) there instead.
+---
+diff --git a/include/winnt.h b/include/winnt.h
+index 9041572..8afef09 100644
+--- a/include/winnt.h
++++ b/include/winnt.h
+@@ -7509,7 +7509,7 @@ static FORCEINLINE void MemoryBarrier(void)
+     __sync_synchronize();
+ }
+ 
+-#if defined(__x86_64__) || defined(__i386__)
++#if (defined(__x86_64__) && !defined(__arm64ec__)) || defined(__i386__)
+ /* On x86, Support old GCC with either no or buggy (GCC BZ#81316) __atomic_* support */
+ #define __WINE_ATOMIC_LOAD_ACQUIRE(ptr, ret) do { C_ASSERT(sizeof(*(ptr)) <= sizeof(void *)); *(ret) = *(ptr); __asm__ __volatile__( "" ::: "memory" ); } while (0)
+ #define __WINE_ATOMIC_LOAD_RELAXED(ptr, ret) do { C_ASSERT(sizeof(*(ptr)) <= sizeof(void *)); *(ret) = *(ptr); } while (0)
+@@ -7520,7 +7520,7 @@ static FORCEINLINE void MemoryBarrier(void)
+ #define __WINE_ATOMIC_LOAD_RELAXED(ptr, ret) __atomic_load(ptr, ret, __ATOMIC_RELAXED)
+ #define __WINE_ATOMIC_STORE_RELEASE(ptr, val) __atomic_store(ptr, val, __ATOMIC_RELEASE)
+ #define __WINE_ATOMIC_STORE_RELAXED(ptr, val) __atomic_store(ptr, val, __ATOMIC_RELAXED)
+-#endif  /* defined(__x86_64__) || defined(__i386__) */
++#endif  /* (defined(__x86_64__) && !defined(__arm64ec__)) || defined(__i386__) */
+ 
+ static FORCEINLINE LONG ReadAcquire( LONG const volatile *src )
+ {
