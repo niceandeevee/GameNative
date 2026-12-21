@@ -20,7 +20,7 @@
 # Prerequisites:
 #   - git submodule update --init --recursive app/src/main/cpp/extras/adrenotools app/src/main/cpp/lsfg-vk-android
 #   - cmake, ninja, patch, glslangValidator on PATH
-#   - Android NDK 27.3.13750724 (matches ndkVersion in app/build.gradle.kts); set ANDROID_NDK_HOME
+#   - Android NDK 30.0.16248370 (matches ndkVersion in app/build.gradle.kts); set ANDROID_NDK_HOME
 #     or let the script probe the default SDK locations.
 #
 # Build settings: API 26, static libc++, 16 KB pages, Release. With an empty patch directory
@@ -35,7 +35,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CPP="$REPO/app/src/main/cpp"
-NDK_VERSION="27.3.13750724"
+NDK_VERSION="30.0.16248370"
 NDK="${ANDROID_NDK_HOME:-}"
 if [ -z "$NDK" ]; then
     for candidate in "$HOME/Library/Android/sdk/ndk/$NDK_VERSION" "$HOME/Android/Sdk/ndk/$NDK_VERSION"; do

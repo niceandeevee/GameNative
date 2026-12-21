@@ -2,7 +2,7 @@
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$(cd "$HERE/../../../.." && pwd)"
-NDK="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/27.3.13750724}"
+NDK="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/30.0.16248370}"
 HOST="$(ls "$NDK/toolchains/llvm/prebuilt" | head -n 1)"
 BIN="$NDK/toolchains/llvm/prebuilt/$HOST/bin"
 OUT="$HERE/out/bionic"

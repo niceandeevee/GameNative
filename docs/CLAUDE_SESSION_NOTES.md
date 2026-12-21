@@ -25,7 +25,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 
 ## Components
 - vkBasalt fork: `app/src/main/cpp/vkbasalt` → `jniLibs/arm64-v8a/libvkbasalt_gn.so` (checked in; rebuild with
-  `ANDROID_NDK_HOME=/opt/android-sdk/ndk/27.3.13750724 bash build-android.sh`, note the new sha).
+  `ANDROID_NDK_HOME=/opt/android-sdk/ndk/30.0.16248370 bash build-android.sh`, note the new sha).
   Design and log format: `GAMENATIVE.md`. Host test build: cmake/ninja + `test/cleartest.cpp` on lavapipe,
   env switches GN_SEC, GN_INTERLEAVE, GN_MSAA, GN_NOCLEAR, GN_MT, GN_LAZY, GN_QUERY, GN_MULTI (GN_QUERY rpmid
   reads CLEARED by design). Expected result: SCENE-DEPTH (left=64 right=191).

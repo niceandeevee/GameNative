@@ -4,12 +4,12 @@
 # after a change under virglrenderer/ and commit the result.
 #
 # Build settings: API 26, 16 KB pages, Release, CPU tuning and full LTO from ../lto.cmake.
-# Prerequisites: cmake, ninja; Android NDK 27.3.13750724 (set ANDROID_NDK_HOME or let the script probe).
+# Prerequisites: cmake, ninja; Android NDK 30.0.16248370 (set ANDROID_NDK_HOME or let the script probe).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CPP="$REPO/app/src/main/cpp"
-NDK_VERSION="27.3.13750724"
+NDK_VERSION="30.0.16248370"
 NDK="${ANDROID_NDK_HOME:-}"
 if [ -z "$NDK" ]; then
     for candidate in "$HOME/Library/Android/sdk/ndk/$NDK_VERSION" "$HOME/Android/Sdk/ndk/$NDK_VERSION" "/opt/android-sdk/ndk/$NDK_VERSION"; do
