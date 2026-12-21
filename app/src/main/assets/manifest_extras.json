@@ -16,6 +16,12 @@
         "name": "DXVK 2.7.1-gplasync",
         "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/dxvk-2.7.1-gplasync.tzst",
         "variant": "bionic"
+      },
+      {
+        "id": "2.7.1-gplasync-arm64ec",
+        "name": "DXVK 2.7.1-gplasync (native ARM64EC)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/dxvk-2.7.1-gplasync-arm64ec.tzst",
+        "variant": "bionic"
       }
     ],
     "vkd3d": [
