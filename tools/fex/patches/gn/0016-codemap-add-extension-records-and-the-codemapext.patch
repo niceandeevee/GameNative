@@ -30,7 +30,7 @@ CodeMapWriter and parses them back.
  create mode 100644 unittests/APITests/CodeMap.cpp
 
 diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
-index 2ef0836..b10e3bd 100644
+index f708317..c511c74 100644
 --- a/FEXCore/Source/Interface/Config/Config.json.in
 +++ b/FEXCore/Source/Interface/Config/Config.json.in
 @@ -45,6 +45,16 @@
@@ -51,10 +51,10 @@ index 2ef0836..b10e3bd 100644
          "Type": "bool",
          "Default": "false",
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index bf623bf..b963ca0 100644
+index 9419b2e..2c99707 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -219,6 +219,9 @@ public:
+@@ -220,6 +220,9 @@ public:
    }
  
    void SetCodeMapWriter(fextl::unique_ptr<CodeMapWriter> Writer) override {
@@ -64,7 +64,7 @@ index bf623bf..b963ca0 100644
      CodeMapWriter = std::move(Writer);
    }
  
-@@ -368,6 +371,7 @@ public:
+@@ -369,6 +372,7 @@ public:
      FEX_CONFIG_OPT(Multiblock, MULTIBLOCK);
      FEX_CONFIG_OPT(CodeMapIndirectBranches, CODEMAPINDIRECTBRANCHES);
      FEX_CONFIG_OPT(CodeMapIndirectResampleMS, CODEMAPINDIRECTRESAMPLEMS);

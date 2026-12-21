@@ -23,7 +23,7 @@ generated code and is not part of the code cache key.
  4 files changed, 86 insertions(+), 7 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
-index 8c75346..1e69f8f 100644
+index feb55ae..6733ae5 100644
 --- a/FEXCore/Source/Interface/Config/Config.json.in
 +++ b/FEXCore/Source/Interface/Config/Config.json.in
 @@ -26,6 +26,15 @@
@@ -61,7 +61,7 @@ index 0e5dbc9..b8a3b7d 100644
    struct FEX_PACKED Entry {
      CodeMapFileId FileId;
 diff --git a/Source/Windows/Common/ImageTracker.cpp b/Source/Windows/Common/ImageTracker.cpp
-index d48b4ee..00527d7 100644
+index dd4a1da..29e1c01 100644
 --- a/Source/Windows/Common/ImageTracker.cpp
 +++ b/Source/Windows/Common/ImageTracker.cpp
 @@ -170,7 +170,8 @@ FEXCore::ExecutableFileSectionInfo ImageTracker::HandleImageMap(std::string_view

@@ -34,7 +34,7 @@ the env var; only the fast raise into KiUserExceptionDispatcher stays, hooked in
  12 files changed, 825 insertions(+), 8 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 9b91055bd..01b1f8133 100644
+index cce4d51..7ae2ed4 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
 @@ -152,6 +152,10 @@ public:
@@ -48,7 +48,7 @@ index 9b91055bd..01b1f8133 100644
    uint32_t ReconstructCompactedEFLAGS(FEXCore::Core::InternalThreadState* Thread, bool WasInJIT, const uint64_t* HostGPRs, uint64_t PSTATE) override;
    void SetFlagsFromCompactedEFLAGS(FEXCore::Core::InternalThreadState* Thread, uint32_t EFLAGS) override;
  
-@@ -516,6 +520,32 @@ private:
+@@ -508,6 +512,32 @@ private:
    bool MonoDetected = false;
    std::atomic<uint64_t> MonoBackpatcherBlock;
  
@@ -82,7 +82,7 @@ index 9b91055bd..01b1f8133 100644
    fextl::vector<std::weak_ptr<CPU::CodeBuffer>> CodeBufferList;
  };
 diff --git a/FEXCore/Source/Interface/Core/CPUBackend.h b/FEXCore/Source/Interface/Core/CPUBackend.h
-index 1d19bc123..211933e82 100644
+index 1d19bc1..211933e 100644
 --- a/FEXCore/Source/Interface/Core/CPUBackend.h
 +++ b/FEXCore/Source/Interface/Core/CPUBackend.h
 @@ -138,6 +138,13 @@ namespace CPU {
@@ -100,7 +100,7 @@ index 1d19bc123..211933e82 100644
      // Max spill slot size in bytes. We need at most 32 bytes
      // to be able to handle a 256-bit vector store to a slot.
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 53d81a872..3c6101205 100644
+index 01c3c39..4d0f24c 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -9,6 +9,7 @@ $end_info$
@@ -202,7 +202,7 @@ index 53d81a872..3c6101205 100644
  
        for (uint32_t i = 0; i < InlineTail->NumberOfRIPEntries; ++i) {
          auto Offset = FEXCore::Utils::vl64pair::Decode(RIPEntry);
-@@ -490,6 +561,13 @@ void ContextImpl::OnCodeBufferAllocated(const fextl::shared_ptr<CPU::CodeBuffer>
+@@ -493,6 +564,13 @@ void ContextImpl::OnCodeBufferAllocated(const fextl::shared_ptr<CPU::CodeBuffer>
      std::scoped_lock lk {CodeBufferListLock};
      CodeBufferList.emplace_back(Buffer);
    }
@@ -216,7 +216,7 @@ index 53d81a872..3c6101205 100644
  }
  
  void ContextImpl::ClearCodeCache(FEXCore::Core::InternalThreadState* Thread, bool NewCodeBuffer) {
-@@ -548,6 +626,9 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+@@ -551,6 +629,9 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
      Thread->FrontendDecoder->DecodeLoop(GuestCode);
  
      const auto* BlockInfo = Thread->FrontendDecoder->GetDecodedBlockInfo();
@@ -226,7 +226,7 @@ index 53d81a872..3c6101205 100644
      const auto& CodeBlocks = BlockInfo->Blocks;
  
      Thread->OpDispatcher->BeginFunction(GuestRIP, &CodeBlocks, BlockInfo->TotalInstructionCount, BlockInfo->Is64BitMode,
-@@ -872,6 +953,212 @@ struct CompileDepthScope {
+@@ -875,6 +956,212 @@ struct CompileDepthScope {
  };
  } // namespace
  
@@ -439,7 +439,7 @@ index 53d81a872..3c6101205 100644
  uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP, uint64_t MaxInst) {
    if constexpr (BLOCK_DEBUGGING) {
      // Block debugging logic is hand-written and needs to be handled with care.
-@@ -909,8 +1196,19 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -912,8 +1199,19 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
      Thread->FrontendDecoder->ResetExecutableRangeCache();
    }
  
@@ -459,7 +459,7 @@ index 53d81a872..3c6101205 100644
    std::optional<ExecutableFileSectionInfo> Region = SyscallHandler->LookupExecutableFileSection(Thread, GuestRIP);
    std::optional<DiskCache::CodeHitData> Hit;
    std::optional<uint64_t> DiskCacheGuestCodeKey;
-@@ -1046,6 +1344,19 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -1049,6 +1347,19 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
      Thread->LookupCache->AddBlockMapping(Thread, GuestAddr, CodePages, HostAddr);
    }
  
@@ -479,7 +479,7 @@ index 53d81a872..3c6101205 100644
    // Clear any relocations that might have been generated
    if (!CodeCache.IsGeneratingCache) {
      Thread->CPUBackend->ClearRelocations();
-@@ -1108,7 +1419,14 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
+@@ -1111,7 +1422,14 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
    // Accessing FrontendDecoder is safe as the thread's code invalidation mutex must be locked here.
    Thread->FrontendDecoder->ResetExecutableRangeCache();
  
@@ -496,7 +496,7 @@ index 53d81a872..3c6101205 100644
  
      // This may cause access violations in the thread on Windows as zeroing is not atomic, this is handled by the frontend
 diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
-index 551dc1a08..dd647cfa9 100644
+index fa9c8c8..d4e3fb9 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 @@ -558,6 +558,10 @@ uint64_t Arm64JITCore::ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEX
@@ -511,7 +511,7 @@ index 551dc1a08..dd647cfa9 100644
          return HostCode;
        }
 diff --git a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
-index eee502364..1ee79c179 100644
+index eee5023..1ee79c1 100644
 --- a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
 +++ b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
 @@ -2,6 +2,8 @@
@@ -542,7 +542,7 @@ index eee502364..1ee79c179 100644
    Latest = Buffer;
  
 diff --git a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.h b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.h
-index be7de210b..dd9ce39d2 100644
+index be7de21..dd9ce39 100644
 --- a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.h
 +++ b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.h
 @@ -22,6 +22,8 @@ struct GuestToHostMap;
@@ -555,7 +555,7 @@ index be7de210b..dd9ce39d2 100644
    CodeBuffer(size_t Size, bool ShouldBeNamed);
    CodeBuffer(const CodeBuffer&) = delete;
 diff --git a/FEXCore/include/FEXCore/Core/Context.h b/FEXCore/include/FEXCore/Core/Context.h
-index 8aa448e2e..3524bcede 100644
+index 7e1d307..446f32a 100644
 --- a/FEXCore/include/FEXCore/Core/Context.h
 +++ b/FEXCore/include/FEXCore/Core/Context.h
 @@ -83,6 +83,11 @@ public:
@@ -571,7 +571,7 @@ index 8aa448e2e..3524bcede 100644
    ///< Reconstructs the guest RIP from the passed in thread context and related Host PC.
    FEX_DEFAULT_VISIBILITY virtual uint64_t RestoreRIPFromHostPC(FEXCore::Core::InternalThreadState* Thread, uint64_t HostPC) = 0;
 diff --git a/FEXCore/include/FEXCore/Debug/InternalThreadState.h b/FEXCore/include/FEXCore/Debug/InternalThreadState.h
-index 7d6cb2018..935c7cb73 100644
+index 7d6cb20..935c7cb 100644
 --- a/FEXCore/include/FEXCore/Debug/InternalThreadState.h
 +++ b/FEXCore/include/FEXCore/Debug/InternalThreadState.h
 @@ -114,6 +114,11 @@ struct alignas(FEXCore::Utils::FEX_PAGE_SIZE) InternalThreadState : public FEXCo
@@ -587,7 +587,7 @@ index 7d6cb2018..935c7cb73 100644
    uint64_t JITGuardOverflowArgument {};
    FEXCore::UncheckedLongJump::JumpBuf RestartJump;
 diff --git a/Source/Windows/ARM64EC/Module.S b/Source/Windows/ARM64EC/Module.S
-index 4d9fd8b7e..0ceed511b 100644
+index 4d9fd8b..0ceed51 100644
 --- a/Source/Windows/ARM64EC/Module.S
 +++ b/Source/Windows/ARM64EC/Module.S
 @@ -147,6 +147,32 @@ DIRECT_SYSCALL_WRAPPER("#NtRaiseExceptionNative", WineNtRaiseExceptionSyscallId)
@@ -624,7 +624,7 @@ index 4d9fd8b7e..0ceed511b 100644
    // A replacement for the standard ARM64EC call checker that ignores any FFS patches and always redirects to a function's
    // native implementation. As the only library FEX calls into is NTDLL, this is done using a LUT generated at init time.
 diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
-index 2af511082..b7b236750 100644
+index 70bf2fe..8e9db85 100644
 --- a/Source/Windows/ARM64EC/Module.cpp
 +++ b/Source/Windows/ARM64EC/Module.cpp
 @@ -91,8 +91,27 @@ uint64_t WineNtContinueSyscallId;
@@ -655,7 +655,7 @@ index 2af511082..b7b236750 100644
  NTSTATUS NtAllocateVirtualMemoryNative(HANDLE, PVOID*, ULONG_PTR, SIZE_T*, ULONG, ULONG);
  NTSTATUS NtProtectVirtualMemoryNative(HANDLE, PVOID*, SIZE_T*, ULONG, ULONG*);
  NTSTATUS NtRaiseExceptionNative(EXCEPTION_RECORD*, ARM64_NT_CONTEXT*, BOOL);
-@@ -270,6 +289,8 @@ void ParseWineSyscallNumbers(HMODULE NtDll) {
+@@ -273,6 +292,8 @@ void ParseWineSyscallNumbers(HMODULE NtDll) {
        WineNtProtectVirtualMemorySyscallId = CurSyscallId;
      } else if (strcmp(it->Name, "NtRaiseException") == 0) {
        WineNtRaiseExceptionSyscallId = CurSyscallId;
@@ -664,7 +664,7 @@ index 2af511082..b7b236750 100644
      }
    }
  }
-@@ -326,6 +347,7 @@ bool InitSyscalls() {
+@@ -329,6 +350,7 @@ bool InitSyscalls() {
  
    const auto WineSyscallDispatcherPtr = reinterpret_cast<void**>(GetProcAddress(NtDll, "__wine_syscall_dispatcher"));
    if (WineSyscallDispatcherPtr) {
@@ -672,7 +672,7 @@ index 2af511082..b7b236750 100644
      WineSyscallDispatcher = *WineSyscallDispatcherPtr;
      ParseWineSyscallNumbers(NtDll);
    } else {
-@@ -655,6 +677,33 @@ static ARM64_NT_CONTEXT StoreStateToPackedECContext(FEXCore::Core::InternalThrea
+@@ -653,6 +675,33 @@ static ARM64_NT_CONTEXT StoreStateToPackedECContext(FEXCore::Core::InternalThrea
    return ECContext;
  }
  
@@ -706,7 +706,7 @@ index 2af511082..b7b236750 100644
  static void RaiseException(FEXCore::Core::InternalThreadState* Thread, const EXCEPTION_RECORD& Rec, ARM64_NT_CONTEXT& GuestContext) {
    auto& Fault = Thread->CurrentFrame->SynchronousFaultData;
  
-@@ -674,7 +723,11 @@ static void RaiseException(FEXCore::Core::InternalThreadState* Thread, const EXC
+@@ -672,7 +721,11 @@ static void RaiseException(FEXCore::Core::InternalThreadState* Thread, const EXC
      GuestContext.Pc -= 1;
    }
  
@@ -719,7 +719,7 @@ index 2af511082..b7b236750 100644
  }
  
  static void RethrowGuestException(FEXCore::Core::InternalThreadState* Thread, const EXCEPTION_RECORD& Rec, ARM64_NT_CONTEXT& HostContext) {
-@@ -907,6 +960,197 @@ public:
+@@ -891,6 +944,197 @@ public:
  };
  } // namespace Exception
  
@@ -917,7 +917,7 @@ index 2af511082..b7b236750 100644
  extern "C" void SyncThreadContext(CONTEXT* Context) {
    ProcessPendingCrossProcessEmulatorWork();
    auto* Thread = GetCPUArea().ThreadState();
-@@ -985,6 +1229,30 @@ NTSTATUS ProcessInit() {
+@@ -970,6 +1214,30 @@ NTSTATUS ProcessInit() {
                                                            PAGE_EXECUTE_READ);
    *reinterpret_cast<uint8_t*>(X64ReturnInstr) = 0xc3;
  
@@ -949,7 +949,7 @@ index 2af511082..b7b236750 100644
    Exception::KiUserExceptionDispatcher = NtDllRedirectionLUT[KiUserExceptionDispatcherFFS - NtDllBase] + NtDllBase;
  
 diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
-index b9cfb25ff..304f29e8e 100644
+index b9cfb25..304f29e 100644
 --- a/Source/Windows/Common/InvalidationTracker.cpp
 +++ b/Source/Windows/Common/InvalidationTracker.cpp
 @@ -50,6 +50,9 @@ void InvalidationTracker::HandleMemoryProtectionNotification(uint64_t Address, u
@@ -1147,7 +1147,7 @@ index b9cfb25ff..304f29e8e 100644
 +
  } // namespace FEX::Windows
 diff --git a/Source/Windows/Common/InvalidationTracker.h b/Source/Windows/Common/InvalidationTracker.h
-index d2a80bcaa..7b00dff49 100644
+index d2a80bc..7b00dff 100644
 --- a/Source/Windows/Common/InvalidationTracker.h
 +++ b/Source/Windows/Common/InvalidationTracker.h
 @@ -41,6 +41,12 @@ public:

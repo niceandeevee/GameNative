@@ -28,7 +28,7 @@ path on Linux pass the offset of its staging window.
  3 files changed, 24 insertions(+), 6 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 01b1f8133..d8834c6ef 100644
+index 7ae2ed4..df2e03d 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
 @@ -122,11 +122,13 @@ public:
@@ -47,7 +47,7 @@ index 01b1f8133..d8834c6ef 100644
    // Same but on disk cache packed relocations
    [[nodiscard]]
 diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
-index 87a110c84..7ddcf1899 100644
+index 87a110c..7ddcf18 100644
 --- a/FEXCore/Source/Interface/Core/CodeCache.cpp
 +++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
 @@ -298,6 +298,8 @@ bool CodeCache::SaveData(Core::InternalThreadState& Thread, int fd, const Execut
@@ -109,7 +109,7 @@ index 87a110c84..7ddcf1899 100644
    }
  
 diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
-index dd647cfa9..d5d5b13be 100644
+index d4e3fb9..e8c23a2 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 @@ -1143,6 +1143,13 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size

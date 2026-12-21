@@ -17,7 +17,7 @@ it afterwards.
  1 file changed, 3 insertions(+)
 
 diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
-index 67bdb8961..d9ee36b44 100644
+index 67bdb89..d9ee36b 100644
 --- a/FEXCore/Source/Interface/Core/CodeCache.cpp
 +++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
 @@ -395,9 +395,12 @@ void CodeCache::Validate(const ExecutableFileSectionInfo& Section, fextl::set<ui

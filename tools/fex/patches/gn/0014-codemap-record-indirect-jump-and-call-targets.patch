@@ -32,7 +32,7 @@ ParseCodeMap skips the new record.
  13 files changed, 259 insertions(+), 18 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
-index a6451085b..2ef0836b9 100644
+index e7daf23..f708317 100644
 --- a/FEXCore/Source/Interface/Config/Config.json.in
 +++ b/FEXCore/Source/Interface/Config/Config.json.in
 @@ -26,6 +26,25 @@
@@ -62,7 +62,7 @@ index a6451085b..2ef0836b9 100644
          "Type": "bool",
          "Default": "false",
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index d8a0b1b51..23e165aa2 100644
+index 336b740..b372d4a 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
 @@ -21,6 +21,7 @@
@@ -73,7 +73,7 @@ index d8a0b1b51..23e165aa2 100644
  #include <cstddef>
  #include <cstdint>
  #include <mutex>
-@@ -359,6 +360,8 @@ public:
+@@ -360,6 +361,8 @@ public:
      bool NeedsPendingInterruptFaultCheck {false};
  
      FEX_CONFIG_OPT(Multiblock, MULTIBLOCK);
@@ -82,7 +82,7 @@ index d8a0b1b51..23e165aa2 100644
      FEX_CONFIG_OPT(SingleStepConfig, SINGLESTEP);
      FEX_CONFIG_OPT(GdbServer, GDBSERVER);
      FEX_CONFIG_OPT(Is64BitMode, IS64BIT_MODE);
-@@ -438,6 +441,21 @@ public:
+@@ -439,6 +442,21 @@ public:
    uintptr_t CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP, uint64_t MaxInst = 0);
    uintptr_t CompileSingleStep(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP);
  
@@ -105,7 +105,7 @@ index d8a0b1b51..23e165aa2 100644
  
    FEXCore::Utils::PooledAllocatorVirtual OpDispatcherAllocator {"FEXMem_OpDispatcher"};
 diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
-index 1fbaa12c9..d4c1dd908 100644
+index 1fbaa12..d4c1dd9 100644
 --- a/FEXCore/Source/Interface/Core/CodeCache.cpp
 +++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
 @@ -121,6 +121,12 @@ fextl::map<CodeMapFileId, CodeMap::ParsedContents> CodeMap::ParseCodeMap(std::if
@@ -182,7 +182,7 @@ index 1fbaa12c9..d4c1dd908 100644
  
  void CodeMapWriter::AppendLibraryLoad(const FEXCore::ExecutableFileInfo& FileInfo) {
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index b5aa4ac90..d5931ec7c 100644
+index 221b613..33f6be0 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -512,10 +512,81 @@ FEXCore::Core::InternalThreadState* ContextImpl::CreateThread(const FEXCore::Cor
@@ -268,10 +268,10 @@ index b5aa4ac90..d5931ec7c 100644
                                       Allocator::ProtectOptions::Read | Allocator::ProtectOptions::Write);
    delete Thread;
 diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-index 6ed397b4f..fda249c79 100644
+index 1fb812a..3d1827f 100644
 --- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-@@ -146,6 +146,22 @@ void Dispatcher::EmitDispatcher() {
+@@ -147,6 +147,22 @@ void Dispatcher::EmitDispatcher() {
    // Load in our RIP
    ldr(RipReg, STATE_PTR(CpuStateFrame, State.rip));
  
@@ -294,7 +294,7 @@ index 6ed397b4f..fda249c79 100644
  #ifdef ARCHITECTURE_arm64ec
    // Clobbers TMP1/2
    // Check the EC code bitmap incase we need to exit the JIT to call into native code.
-@@ -348,6 +364,39 @@ void Dispatcher::EmitDispatcher() {
+@@ -349,6 +365,39 @@ void Dispatcher::EmitDispatcher() {
      br(TMP1);
    }
  
@@ -334,7 +334,7 @@ index 6ed397b4f..fda249c79 100644
    {
      (void)Bind(&CompileSingleStep);
  
-@@ -661,6 +710,11 @@ void Dispatcher::EmitDispatcher() {
+@@ -708,6 +757,11 @@ void Dispatcher::EmitDispatcher() {
    dc64(reinterpret_cast<uintptr_t>(CTX));
    (void)Bind(&l_Sleep);
    dc64(reinterpret_cast<uint64_t>(SleepThread));
@@ -347,7 +347,7 @@ index 6ed397b4f..fda249c79 100644
    FEXCore::Utils::MemberFunctionToPointerCast PMFCompileBlock(&FEXCore::Context::ContextImpl::CompileBlock);
    dc64(PMFCompileBlock.GetConvertedPointer());
 diff --git a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp
-index c2b1d8e28..65b3e21e8 100644
+index ae3ed51..b8b3a3b 100644
 --- a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp
 @@ -217,6 +217,10 @@ DEF_OP(ExitFunction) {
@@ -362,7 +362,7 @@ index c2b1d8e28..65b3e21e8 100644
      (void)Bind(&SkipFullLookup);
      if (Op->Hint == IR::BranchHint::Call) {
 diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
-index 391d48560..8a2d8d897 100644
+index 391d485..8a2d8d8 100644
 --- a/FEXCore/Source/Interface/Core/LookupCache.h
 +++ b/FEXCore/Source/Interface/Core/LookupCache.h
 @@ -307,6 +307,19 @@ public:
@@ -386,7 +386,7 @@ index 391d48560..8a2d8d897 100644
    void InvalidateCache(uint64_t Address, const LookupCacheWriteLockToken& lk) {
      // Do L1
 diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
-index 0807f46c0..42f4f2541 100644
+index ea1936a..757bc80 100644
 --- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
 @@ -521,13 +521,16 @@ void OpDispatchBuilder::CALLAbsoluteOp(OpcodeArgs) {
@@ -423,10 +423,10 @@ index 0807f46c0..42f4f2541 100644
  
  void OpDispatchBuilder::JUMPFARIndirectOp(OpcodeArgs) {
 diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
-index a72131779..918ea073f 100644
+index baa8277..7f68ce8 100644
 --- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
 +++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
-@@ -204,9 +204,9 @@ public:
+@@ -206,9 +206,9 @@ public:
      return _ExitFunction(GetOpSize(NewRIP), NewRIP, Hint, InvalidNode, InvalidNode);
    }
    IRPair<IROp_ExitFunction> ExitFunction(Ref NewRIP, BranchHint Hint, Ref CallReturnAddress, Ref CallReturnBlock,
@@ -439,7 +439,7 @@ index a72131779..918ea073f 100644
    IRPair<IROp_Break> Break(BreakDefinition Reason, Ref RelocatedPC = nullptr) {
      FlushRegisterCache();
 diff --git a/FEXCore/Source/Interface/IR/IR.json b/FEXCore/Source/Interface/IR/IR.json
-index 16c29e759..648c7cf5e 100644
+index 4b79cf3..fe7483b 100644
 --- a/FEXCore/Source/Interface/IR/IR.json
 +++ b/FEXCore/Source/Interface/IR/IR.json
 @@ -313,8 +313,9 @@
@@ -455,7 +455,7 @@ index 16c29e759..648c7cf5e 100644
          "Inline": ["Any"],
          "HasSideEffects": true,
 diff --git a/FEXCore/include/FEXCore/Core/CodeCache.h b/FEXCore/include/FEXCore/Core/CodeCache.h
-index a09c574fe..391dfc7e0 100644
+index a09c574..391dfc7 100644
 --- a/FEXCore/include/FEXCore/Core/CodeCache.h
 +++ b/FEXCore/include/FEXCore/Core/CodeCache.h
 @@ -110,6 +110,16 @@ struct CodeMap {
@@ -492,10 +492,10 @@ index a09c574fe..391dfc7e0 100644
    // Call Flush() to commit the data to disk.
    void AppendData(std::span<const std::byte> Data);
 diff --git a/FEXCore/include/FEXCore/Core/CoreState.h b/FEXCore/include/FEXCore/Core/CoreState.h
-index c1cb5f03c..b8ba7fb4b 100644
+index 7c02605..3be70ae 100644
 --- a/FEXCore/include/FEXCore/Core/CoreState.h
 +++ b/FEXCore/include/FEXCore/Core/CoreState.h
-@@ -472,12 +472,20 @@ struct CpuStateFrame {
+@@ -478,12 +478,20 @@ struct CpuStateFrame {
  
    // Pointers that the JIT needs to load to remove relocations
    JITPointers Pointers;
@@ -517,7 +517,7 @@ index c1cb5f03c..b8ba7fb4b 100644
  static_assert(sizeof(CpuStateFrame::SynchronousFaultData) == 16, "This needs to be 16 bytes");
  static_assert(alignof(CpuStateFrame::SynchronousFaultDataStruct) == 8, "This needs to be 8 bytes");
 diff --git a/FEXCore/include/FEXCore/Debug/InternalThreadState.h b/FEXCore/include/FEXCore/Debug/InternalThreadState.h
-index 935c7cb73..cb8f69da2 100644
+index 935c7cb..cb8f69d 100644
 --- a/FEXCore/include/FEXCore/Debug/InternalThreadState.h
 +++ b/FEXCore/include/FEXCore/Debug/InternalThreadState.h
 @@ -118,6 +118,9 @@ struct alignas(FEXCore::Utils::FEX_PAGE_SIZE) InternalThreadState : public FEXCo

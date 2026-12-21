@@ -23,10 +23,10 @@ overcommit faults and leave everything else to the regular dispatch.
  1 file changed, 10 insertions(+)
 
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index 5660dcf39..d633c196a 100644
+index c0a35ae..c80deae 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -793,6 +793,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -901,6 +901,16 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
    auto* Context = Ptrs->ContextRecord;
    auto* Exception = Ptrs->ExceptionRecord;
    auto Thread = GetTLS().ThreadState();

@@ -57,10 +57,10 @@ record splits, the parser skip, and decoder checks for bad payloads.
  14 files changed, 611 insertions(+), 1 deletion(-)
 
 diff --git a/FEXCore/Source/Interface/Config/Config.cpp b/FEXCore/Source/Interface/Config/Config.cpp
-index cd452b9..63e578c 100644
+index 7398a02..b7ea39c 100644
 --- a/FEXCore/Source/Interface/Config/Config.cpp
 +++ b/FEXCore/Source/Interface/Config/Config.cpp
-@@ -550,6 +550,13 @@ fextl::string SerializeForCache() {
+@@ -551,6 +551,13 @@ fextl::string SerializeForCache() {
  #define OPT_STRARRAY(group, enum, json, default) // Unsupported.
  #define OPT_STRENUM(group, enum, json, default)  // Unsupported.
  #include <FEXCore/Config/ConfigValues.inl>
@@ -75,7 +75,7 @@ index cd452b9..63e578c 100644
  }
  
 diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
-index b10e3bd..32743e0 100644
+index c511c74..e114dbd 100644
 --- a/FEXCore/Source/Interface/Config/Config.json.in
 +++ b/FEXCore/Source/Interface/Config/Config.json.in
 @@ -51,7 +51,9 @@
@@ -90,10 +90,10 @@ index b10e3bd..32743e0 100644
          ]
        },
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index f0f788a..1e635f5 100644
+index dcf7722..93b03fb 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -225,6 +225,7 @@ public:
+@@ -226,6 +226,7 @@ public:
      }
      RecordCodeWrites = Writer && Writer->IsExtensionEnabled(CodeMap::CodeWrite::Kind);
      RecordEntryFlagsEnabled = Writer && Writer->IsExtensionEnabled(CodeMap::EntryFlags::Kind);
@@ -101,7 +101,7 @@ index f0f788a..1e635f5 100644
      CodeMapWriter = std::move(Writer);
    }
  
-@@ -242,6 +243,7 @@ public:
+@@ -243,6 +244,7 @@ public:
  
    void FlushCodeMapAtExit(bool MayBlock) override {
      if (CodeMapWriter) {
@@ -109,7 +109,7 @@ index f0f788a..1e635f5 100644
        CodeMapWriter->FlushAtExit(MayBlock);
      }
    }
-@@ -492,6 +494,40 @@ public:
+@@ -493,6 +495,40 @@ public:
    // Address << 2 | flag for each entry and flag that was recorded.
    fextl::unordered_set<uint64_t> EntryFlagsSeen;
  
@@ -374,7 +374,7 @@ index f745ec4..05bc3e0 100644
    // See CodeMap::ExternalLibraryInfo
    auto ExternalFileId = FileInfo.FileId;
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 7227950..368809c 100644
+index d9319da..5fae65b 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -66,6 +66,7 @@ $end_info$
@@ -497,7 +497,7 @@ index 7227950..368809c 100644
  void ContextImpl::RecordEntryFlags(FEXCore::Core::InternalThreadState* Thread, uint64_t Address, uint32_t Flags) {
    if (!RecordEntryFlagsEnabled || !CodeMapWriter || Address >= (1ULL << 62)) {
      return;
-@@ -816,6 +922,13 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+@@ -819,6 +925,13 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
      }
  #endif
  
@@ -511,7 +511,7 @@ index 7227950..368809c 100644
      for (size_t j = 0; j < CodeBlocks.size(); ++j) {
        const auto& Block = CodeBlocks[j];
  
-@@ -854,6 +967,9 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+@@ -857,6 +970,9 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
        Thread->OpDispatcher->StartNewBlock();
  
        const uint64_t InstsInBlock = Block.NumInstructions;
@@ -522,10 +522,10 @@ index 7227950..368809c 100644
          // Special case for an empty instruction block.
          Thread->OpDispatcher->ExitFunction(Thread->OpDispatcher->_InlineEntrypointOffset(GPRSize, Block.Entry - GuestRIP));
 diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-index 4a64e42..06e3c87 100644
+index 9202b35..c61db80 100644
 --- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-@@ -684,6 +684,37 @@ void Dispatcher::EmitDispatcher() {
+@@ -731,6 +731,37 @@ void Dispatcher::EmitDispatcher() {
      (void)b(&LoopTop);
    }
  
@@ -563,7 +563,7 @@ index 4a64e42..06e3c87 100644
    EmitF64Sin();
    EmitF64Cos();
    EmitF64Tan();
-@@ -2783,6 +2814,8 @@ void Dispatcher::InitThreadPointers(FEXCore::Core::InternalThreadState* Thread)
+@@ -2828,6 +2859,8 @@ void Dispatcher::InitThreadPointers(FEXCore::Core::InternalThreadState* Thread)
      Ptrs.F64FPREMHandler = F64FPREMHandlerAddress;
      Ptrs.F64FPREM1Handler = F64FPREM1HandlerAddress;
  
@@ -573,19 +573,19 @@ index 4a64e42..06e3c87 100644
      InterpreterOps::FillFallbackIndexPointers(Ptrs.FallbackHandlerPointers, &ABIPointers[0]);
    }
 diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.h b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.h
-index 6f460fc..835a85b 100644
+index 649d5f7..bc60bd2 100644
 --- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.h
 +++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.h
-@@ -83,6 +83,7 @@ private:
-   uint64_t ThreadPauseHandlerAddressSpillSRA {};
+@@ -84,6 +84,7 @@ private:
    uint64_t ThreadDispatchSyscallHandler {};
+   uint64_t ThreadDispatchCPUIDHandler {};
    uint64_t ThreadDispatchRemoveCodeEntry {};
 +  uint64_t CodeMapBlockMarkerHandler {};
    uint64_t ExitFunctionLinkerAddress {};
    uint64_t SignalHandlerReturnAddress {};
    uint64_t SignalHandlerReturnAddressRT {};
 diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
-index bc0672f..4865adc 100644
+index e8c23a2..956a3ed 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
 @@ -887,6 +887,7 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
@@ -619,10 +619,10 @@ index bc0672f..4865adc 100644
    for (auto& PendingJumpThunk : PendingJumpThunks) {
      // Align as 64-bit atomics are used on the HostCode field.
 diff --git a/FEXCore/Source/Interface/Core/JIT/JITClass.h b/FEXCore/Source/Interface/Core/JIT/JITClass.h
-index 980a832..385bd48 100644
+index 5528685..f3fa120 100644
 --- a/FEXCore/Source/Interface/Core/JIT/JITClass.h
 +++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h
-@@ -110,6 +110,14 @@ private:
+@@ -114,6 +114,14 @@ private:
    };
    fextl::vector<PendingJumpThunk> PendingJumpThunks;
  
@@ -638,7 +638,7 @@ index 980a832..385bd48 100644
  
    static uint64_t ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEXCore::Context::ExitFunctionLinkData* Record);
 diff --git a/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp b/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
-index 137c99c..dc086a5 100644
+index d15ef9a..687016f 100644
 --- a/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
 +++ b/FEXCore/Source/Interface/Core/JIT/MiscOps.cpp
 @@ -45,6 +45,15 @@ DEF_OP(GuestOpcode) {
@@ -658,7 +658,7 @@ index 137c99c..dc086a5 100644
    auto Op = IROp->C<IR::IROp_Fence>();
    switch (Op->Fence) {
 diff --git a/FEXCore/Source/Interface/IR/IR.json b/FEXCore/Source/Interface/IR/IR.json
-index 648c7cf..8767da5 100644
+index fe7483b..07e7a37 100644
 --- a/FEXCore/Source/Interface/IR/IR.json
 +++ b/FEXCore/Source/Interface/IR/IR.json
 @@ -195,6 +195,12 @@
@@ -730,10 +730,10 @@ index d89e46d..fa78178 100644
    void AppendEntryFlags(const FEXCore::ExecutableFileSectionInfo&, uint64_t Address, uint32_t Flags);
  
 diff --git a/FEXCore/include/FEXCore/Core/CoreState.h b/FEXCore/include/FEXCore/Core/CoreState.h
-index b8ba7fb..20f30b1 100644
+index 3be70ae..0fea1ce 100644
 --- a/FEXCore/include/FEXCore/Core/CoreState.h
 +++ b/FEXCore/include/FEXCore/Core/CoreState.h
-@@ -479,6 +479,9 @@ struct CpuStateFrame {
+@@ -485,6 +485,9 @@ struct CpuStateFrame {
    uint64_t IndirectBranchSite {};
    uint64_t IndirectBranchCountdown {};
    uint64_t* IndirectBranchSeen {};
@@ -743,7 +743,7 @@ index b8ba7fb..20f30b1 100644
  };
  static_assert(offsetof(CpuStateFrame, State) == 0, "CPUState must be first member in CpuStateFrame");
  static_assert(offsetof(CpuStateFrame, Pointers) % 8 == 0, "JITPointers need to be aligned to 8 bytes");
-@@ -486,6 +489,7 @@ static_assert(offsetof(CpuStateFrame, Pointers) + sizeof(CpuStateFrame::Pointers
+@@ -492,6 +495,7 @@ static_assert(offsetof(CpuStateFrame, Pointers) + sizeof(CpuStateFrame::Pointers
                                                                                              "than architecture maximum 32768");
  
  static_assert(offsetof(CpuStateFrame, IndirectBranchSeen) <= 32760, "Indirect branch sampling fields need an ldr immediate offset");

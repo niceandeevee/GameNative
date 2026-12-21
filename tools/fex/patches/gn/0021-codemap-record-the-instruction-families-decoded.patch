@@ -39,10 +39,10 @@ their families.
  5 files changed, 550 insertions(+), 31 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index 1aec42d..2e627f8 100644
+index 62c7edd..53a8e3c 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
-@@ -230,6 +230,7 @@ public:
+@@ -231,6 +231,7 @@ public:
      RecordEntryFlagsEnabled = Writer && Writer->IsExtensionEnabled(CodeMap::EntryFlags::Kind);
      RecordExecutedBlocks = Writer && Writer->IsExtensionEnabled(CodeMap::ExecutedBlocks::Kind);
      RecordBlockRuns = Writer && Writer->IsExtensionEnabled(CodeMap::BlockRuns::Kind) && EmitBlockRunCounters();
@@ -50,7 +50,7 @@ index 1aec42d..2e627f8 100644
      if (RecordBlockRuns) {
        BlockRunsContext = this;
        CPU::CodeBuffer::OnFree = &ContextImpl::CodeBufferFreed;
-@@ -253,6 +254,7 @@ public:
+@@ -254,6 +255,7 @@ public:
      if (CodeMapWriter) {
        WriteExecutedBlocksAtExit(MayBlock);
        WriteBlockRunsAtExit(MayBlock);
@@ -58,7 +58,7 @@ index 1aec42d..2e627f8 100644
        CodeMapWriter->FlushAtExit(MayBlock);
      }
    }
-@@ -594,6 +596,25 @@ public:
+@@ -595,6 +597,25 @@ public:
    size_t BlockRunsPendingDone {};
    uint64_t BlockRunsPendingSinceMS {};
  
@@ -310,7 +310,7 @@ index 3b55a9e..04b56a5 100644
    // See CodeMap::ExternalLibraryInfo
    auto ExternalFileId = FileInfo.FileId;
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 5dd166c..579ebff 100644
+index ac7fcec..83d8681 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -588,6 +588,7 @@ void ContextImpl::BlockRunMarker(FEXCore::Core::InternalThreadState* Thread, Cod
@@ -525,7 +525,7 @@ index 5dd166c..579ebff 100644
  void ContextImpl::RecordEntryFlags(FEXCore::Core::InternalThreadState* Thread, uint64_t Address, uint32_t Flags) {
    if (!RecordEntryFlagsEnabled || !CodeMapWriter || Address >= (1ULL << 62)) {
      return;
-@@ -1087,6 +1197,13 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+@@ -1090,6 +1200,13 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
        Thread->ReuseDecodeHash = HashDecodedBlocks(BlockInfo);
      }
      const auto& CodeBlocks = BlockInfo->Blocks;
@@ -746,6 +746,3 @@ index 9ab260e..02b1226 100644
 +  CHECK(Families("") == 0);
 +  CHECK(Families("c4e2") == 0);
 +}
--- 
-2.43.0
-

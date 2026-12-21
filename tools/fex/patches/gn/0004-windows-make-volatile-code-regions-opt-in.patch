@@ -12,7 +12,7 @@ only for FEX_EXP_VOLATILE=1; titles that need it (Age of Empires IV) set it.
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
-index 304f29e8e..26e56352e 100644
+index 304f29e..26e5635 100644
 --- a/Source/Windows/Common/InvalidationTracker.cpp
 +++ b/Source/Windows/Common/InvalidationTracker.cpp
 @@ -258,7 +258,7 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread

@@ -23,7 +23,7 @@ up a thread state, and overcommit ranges committed in that window.
  3 files changed, 48 insertions(+), 23 deletions(-)
 
 diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
-index d9ee36b44..1fbaa12c9 100644
+index d9ee36b..1fbaa12 100644
 --- a/FEXCore/Source/Interface/Core/CodeCache.cpp
 +++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
 @@ -401,6 +401,7 @@ void CodeCache::Validate(const ExecutableFileSectionInfo& Section, fextl::set<ui
@@ -80,10 +80,10 @@ index d9ee36b44..1fbaa12c9 100644
  }
  
 diff --git a/Source/Windows/Common/ImageTracker.cpp b/Source/Windows/Common/ImageTracker.cpp
-index c459c446f..fbe74eef2 100644
+index 0ffc930..f46a3f8 100644
 --- a/Source/Windows/Common/ImageTracker.cpp
 +++ b/Source/Windows/Common/ImageTracker.cpp
-@@ -246,29 +246,36 @@ void ImageTracker::LoadAOTImages(MappedImageInfo& ImageInfo) {
+@@ -249,29 +249,36 @@ void ImageTracker::LoadAOTImages(MappedImageInfo& ImageInfo) {
    ScopedHandle FileHandle;
    if (NT_SUCCESS(NtOpenFile(&*FileHandle, GENERIC_READ | SYNCHRONIZE, &FileAttr, &IOSB, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT))) {
      ScopedHandle SectionHandle;
@@ -144,10 +144,10 @@ index c459c446f..fbe74eef2 100644
    }
  }
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index d633c196a..57beb255e 100644
+index c80deae..4e13c6d 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -798,8 +798,12 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+@@ -906,8 +906,12 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
      // BTCpuProcessInit runs before any thread state exists, and loading code caches there can touch overcommitted memory
      if (Exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && OvercommitTracker &&
          OvercommitTracker->HandleAccessViolation(static_cast<uint64_t>(Exception->ExceptionInformation[1]))) {

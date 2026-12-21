@@ -14,7 +14,7 @@ HandleImageMap, so the Wine side must stay silent for it.
  3 files changed, 6 insertions(+)
 
 diff --git a/Source/Windows/ARM64EC/BTInterface.h b/Source/Windows/ARM64EC/BTInterface.h
-index d57603079..67f351139 100644
+index d576030..67f3511 100644
 --- a/Source/Windows/ARM64EC/BTInterface.h
 +++ b/Source/Windows/ARM64EC/BTInterface.h
 @@ -15,6 +15,7 @@ void STDMETHODCALLTYPE NotifyMemoryAlloc(void* Address, SIZE_T Size, ULONG Type,
@@ -26,10 +26,10 @@ index d57603079..67f351139 100644
  void STDMETHODCALLTYPE FlushInstructionCacheHeavy(const void* Address, SIZE_T Size);
  void STDMETHODCALLTYPE BTCpu64FlushInstructionCache(const void* Address, SIZE_T Size);
 diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
-index b7b236750..f604db1a6 100644
+index 8e9db85..2cb85a5 100644
 --- a/Source/Windows/ARM64EC/Module.cpp
 +++ b/Source/Windows/ARM64EC/Module.cpp
-@@ -1526,6 +1526,10 @@ void NotifyMemoryProtect(void* Address, SIZE_T Size, ULONG NewProt, BOOL After,
+@@ -1574,6 +1574,10 @@ void NotifyMemoryProtect(void* Address, SIZE_T Size, ULONG NewProt, BOOL After,
    }
  }
  
@@ -41,7 +41,7 @@ index b7b236750..f604db1a6 100644
    if (!InvalidationTracker || !GetCPUArea().ThreadState()) {
      return STATUS_SUCCESS;
 diff --git a/Source/Windows/ARM64EC/libarm64ecfex.def b/Source/Windows/ARM64EC/libarm64ecfex.def
-index bb51ca889..797c6f4a8 100644
+index bb51ca8..797c6f4 100644
 --- a/Source/Windows/ARM64EC/libarm64ecfex.def
 +++ b/Source/Windows/ARM64EC/libarm64ecfex.def
 @@ -11,6 +11,7 @@ EXPORTS

@@ -42,7 +42,7 @@ With the option off nothing is recorded and no hash is kept.
  10 files changed, 213 insertions(+)
 
 diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
-index b963ca0..e12ea7d 100644
+index 2c99707..8a0c15b 100644
 --- a/FEXCore/Source/Interface/Context/Context.h
 +++ b/FEXCore/Source/Interface/Context/Context.h
 @@ -18,6 +18,7 @@
@@ -53,7 +53,7 @@ index b963ca0..e12ea7d 100644
  #include <FEXCore/fextl/vector.h>
  
  #include <atomic>
-@@ -222,6 +223,7 @@ public:
+@@ -223,6 +224,7 @@ public:
      if (Writer) {
        Writer->SetExtensionMask(Config.CodeMapExtensions);
      }
@@ -61,7 +61,7 @@ index b963ca0..e12ea7d 100644
      CodeMapWriter = std::move(Writer);
    }
  
-@@ -231,6 +233,8 @@ public:
+@@ -232,6 +234,8 @@ public:
      }
    }
  
@@ -70,7 +70,7 @@ index b963ca0..e12ea7d 100644
    void FlushCodeMapAtExit(bool MayBlock) override {
      if (CodeMapWriter) {
        CodeMapWriter->FlushAtExit(MayBlock);
-@@ -466,6 +470,19 @@ public:
+@@ -467,6 +471,19 @@ public:
    fextl::set<std::pair<uint64_t, uint64_t>> IndirectBranchPairs;
    uint64_t IndirectSampleStartMS {};
  
@@ -118,7 +118,7 @@ index 0e9f2ca..3f737ef 100644
    // See CodeMap::ExternalLibraryInfo
    auto ExternalFileId = FileInfo.FileId;
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index d5931ec..ae5c914 100644
+index 33f6be0..8c5e4cd 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
 @@ -567,6 +567,76 @@ void ContextImpl::RecordIndirectBranch(FEXCore::Core::InternalThreadState* Threa
@@ -198,7 +198,7 @@ index d5931ec..ae5c914 100644
  void ContextImpl::ResampleIndirectBranches(FEXCore::Core::InternalThreadState* Thread) {
    const uint64_t IntervalMS = Config.CodeMapIndirectResampleMS;
    if (!IntervalMS) {
-@@ -1404,6 +1474,10 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -1407,6 +1477,10 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
          SyscallHandler->MarkGuestExecutableRange(Thread, CodePage, FEXCore::Utils::FEX_PAGE_SIZE);
        }
      }
@@ -285,10 +285,10 @@ index c0f0365..b4c0fc6 100644
    void Flush(size_t Offset);
  
 diff --git a/FEXCore/include/FEXCore/Core/Context.h b/FEXCore/include/FEXCore/Core/Context.h
-index 19f9ce3..d8f7751 100644
+index fdc95bb..834c73d 100644
 --- a/FEXCore/include/FEXCore/Core/Context.h
 +++ b/FEXCore/include/FEXCore/Core/Context.h
-@@ -145,6 +145,10 @@ public:
+@@ -146,6 +146,10 @@ public:
    virtual void FlushAndCloseCodeMap() = 0;
    // Commits buffered code map data when the process ends; the code map stays open. See CodeMapWriter::FlushAtExit.
    virtual void FlushCodeMapAtExit(bool MayBlock) = 0;
@@ -300,10 +300,10 @@ index 19f9ce3..d8f7751 100644
    FEX_DEFAULT_VISIBILITY virtual void ClearCodeCache(FEXCore::Core::InternalThreadState* Thread, bool NewCodeBuffer = true) = 0;
    FEX_DEFAULT_VISIBILITY virtual void InvalidateCodeBuffersCodeRange(uint64_t Start, uint64_t Length) = 0;
 diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
-index 86b382b..22bc1d1 100644
+index 81eff02..38d7cdc 100644
 --- a/Source/Windows/ARM64EC/Module.cpp
 +++ b/Source/Windows/ARM64EC/Module.cpp
-@@ -1588,6 +1588,8 @@ void FlushInstructionCacheHeavy(const void* Address, SIZE_T Size) {
+@@ -1631,6 +1631,8 @@ void FlushInstructionCacheHeavy(const void* Address, SIZE_T Size) {
    }
  
    std::scoped_lock Lock(ThreadCreationMutex);
@@ -312,7 +312,7 @@ index 86b382b..22bc1d1 100644
    InvalidationTracker->InvalidateAlignedInterval(reinterpret_cast<uint64_t>(Address), static_cast<uint64_t>(Size), false);
  }
  
-@@ -1597,6 +1599,8 @@ void BTCpu64FlushInstructionCache(const void* Address, SIZE_T Size) {
+@@ -1640,6 +1642,8 @@ void BTCpu64FlushInstructionCache(const void* Address, SIZE_T Size) {
    }
  
    std::scoped_lock Lock(ThreadCreationMutex);
@@ -321,7 +321,7 @@ index 86b382b..22bc1d1 100644
    InvalidationTracker->InvalidateAlignedInterval(reinterpret_cast<uint64_t>(Address), static_cast<uint64_t>(Size), false);
  }
  
-@@ -1606,6 +1610,8 @@ void BTCpu64NotifyMemoryDirty(void* Address, SIZE_T Size) {
+@@ -1649,6 +1653,8 @@ void BTCpu64NotifyMemoryDirty(void* Address, SIZE_T Size) {
    }
  
    std::scoped_lock Lock(ThreadCreationMutex);
@@ -354,10 +354,10 @@ index 26e5635..d519f83 100644
  
        // Invalidate, then unprotect the faulting page with the compilation lock held to ensure that any racing invalidations are not dropped.
 diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
-index a24d0c4..0937fc1 100644
+index 9268c1a..e7a2077 100644
 --- a/Source/Windows/WOW64/Module.cpp
 +++ b/Source/Windows/WOW64/Module.cpp
-@@ -902,16 +902,19 @@ NTSTATUS BTCpuResetToConsistentState(EXCEPTION_POINTERS* Ptrs) {
+@@ -1000,16 +1000,19 @@ NTSTATUS BTCpuResetToConsistentState(EXCEPTION_POINTERS* Ptrs) {
  
  void BTCpuFlushInstructionCache2(const void* Address, SIZE_T Size) {
    std::scoped_lock Lock(ThreadCreationMutex);
