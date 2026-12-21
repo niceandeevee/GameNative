@@ -36,7 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -499,7 +499,7 @@ private fun ManageModsTabs(
     val tabs = ManageModsTab.entries
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val compact = maxWidth < 420.dp
-        TabRow(
+        SecondaryTabRow(
             selectedTabIndex = tabs.indexOf(selectedTab),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -1269,7 +1269,7 @@ fun NexusModsDialog(
                     if (report?.issues.isNullOrEmpty()) {
                         context.getString(R.string.nexus_no_install_health_issues)
                     } else {
-                        context.getString(R.string.nexus_found_install_health_issues, report?.issues?.size ?: 0)
+                        context.getString(R.string.nexus_found_install_health_issues, report.issues.size)
                     },
                 )
             } catch (e: Exception) {

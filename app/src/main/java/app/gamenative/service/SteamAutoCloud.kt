@@ -774,7 +774,7 @@ object SteamAutoCloud {
                                         "Failed to upload part of %s: %s, %s",
                                         file.prefixPath,
                                         response.message,
-                                        response?.body.toString(),
+                                        response.body.toString(),
                                     )
 
                                     uploadFileSuccess = false
@@ -1421,7 +1421,7 @@ object SteamAutoCloud {
 
             val downloaded = withTimeout(SteamService.responseTimeout) {
                 if (fileDownloadInfo.fileSize != fileDownloadInfo.rawFileSize) {
-                    response.body?.byteStream()?.use { inputStream ->
+                    response.body.byteStream().use { inputStream ->
                         ZipInputStream(inputStream).use { zipInput ->
                             val entry = zipInput.nextEntry
 
@@ -1436,11 +1436,11 @@ object SteamAutoCloud {
                                 Timber.e("Downloaded user file $prefixedPath has more than one zip entry")
                             }
                         }
-                    } ?: return@withTimeout false
+                    }
                 } else {
-                    response.body?.byteStream()?.use { inputStream ->
+                    response.body.byteStream().use { inputStream ->
                         if (!copyToFile(inputStream)) return@withTimeout false
-                    } ?: return@withTimeout false
+                    }
                 }
                 true
             }

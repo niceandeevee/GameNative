@@ -50,7 +50,7 @@ object GameNativeDrm {
 
     /** The scan-out pool layout the running session chose, "bgra" or "rgba"; valid after [nativeStart]. */
     @JvmStatic
-    external fun nativeScanoutLayout(): String
+    external fun nativeScanoutLayout(): String?
 
     /**
      * Adopt a new display window for a RUNNING session without ending it: rebuild the publish

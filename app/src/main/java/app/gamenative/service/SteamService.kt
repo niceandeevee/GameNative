@@ -888,7 +888,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 val steamApps = importedAppIds
                     .chunked(900)
                     .flatMap { ids -> findSteamAppWithAppIds(ids).orEmpty() }
-                steamApps?.forEach { steamApp ->
+                steamApps.forEach { steamApp ->
                     dirs += getAppDirName(steamApp)
                 }
             }
@@ -1505,7 +1505,7 @@ class SteamService : Service(), IChallengeUrlChanged {
 
             /* launch targets (lower-case) */
             val launchTargets = appInfo.config.launch.forBranch { getInstalledApp(appId)?.branch }
-                .mapNotNull { it.executable.lowercase() }.toSet() ?: emptySet()
+                .mapNotNull { it.executable.lowercase() }.toSet()
 
             Timber.i("Launch targets from appinfo: $launchTargets")
 
@@ -1546,7 +1546,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                     f.fileName.lowercase() in launchTargets && !f.isStub()
                 }?.let {
                     Timber.i("Picked via launch entry: ${it.fileName}")
-                    return it.fileName.replace('\\', '/').toString()
+                    return it.fileName.replace('\\', '/')
                 }
 
                 /* collect for later */
@@ -1576,7 +1576,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 .maxByOrNull { it.first.totalSize }
                 ?.let {
                     Timber.i("Picked via largest-depot fallback: ${it.first.fileName}")
-                    return it.first.fileName.replace('\\', '/').toString()
+                    return it.first.fileName.replace('\\', '/')
                 }
 
             /* 4️⃣ last resort */
@@ -1802,7 +1802,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 Timber.w("downloadApp: no app info for $appId (mode $mode)")
                 return refuse(appId, DownloadRefusal.NO_APP_INFO)
             }
-            return appInfoOrNull?.let { appInfo ->
+            return appInfoOrNull.let { appInfo ->
                 val container = ContainerManager(instance!!.applicationContext).getContainerById("STEAM_${appId}")
                 val containerLanguage = if (container != null) {
                     container.language
@@ -1862,7 +1862,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 val req = Request.Builder().url(url).build()
                 http.newCall(req).execute().use { rsp ->
                     check(rsp.isSuccessful) { "HTTP ${rsp.code}" }
-                    val body = rsp.body ?: error("empty body")
+                    val body = rsp.body
                     val total = body.contentLength()
                     tmp.outputStream().use { out ->
                         body.byteStream().copyTo(out, 8 * 1024) { read ->
@@ -2385,7 +2385,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                                             return@use
                                         }
 
-                                        val responseBody = response.body?.string()
+                                        val responseBody = response.body.string()
                                         if (responseBody.isNullOrEmpty()) {
                                             Timber.w(
                                                 "Empty response body for steam controller config " +
@@ -4381,7 +4381,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             return
         }
 
-        val dao = appDao ?: return
+        val dao = appDao
         val pendingAppIds = dao.getAppsWithPendingWorkshopDownloads()
         if (pendingAppIds.isEmpty()) return
 
@@ -5163,7 +5163,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             }
 
             // Request new ticket from Steam
-            val steamApps = instance?._steamApps ?: null
+            val steamApps = instance?._steamApps
             val response = try {
                 withTimeout(5_000) {
                     steamApps?.requestEncryptedAppTicket(appId)?.await()
@@ -5188,10 +5188,10 @@ class SteamService : Service(), IChallengeUrlChanged {
             val ticket = EncryptedAppTicket(
                 appId = appId,
                 result = response.result.code(),
-                ticketVersionNo = ticketProto!!.ticketVersionNo.toInt(),
-                crcEncryptedTicket = ticketProto.crcEncryptedticket.toInt(),
-                cbEncryptedUserData = ticketProto.cbEncrypteduserdata.toInt(),
-                cbEncryptedAppOwnershipTicket = ticketProto.cbEncryptedAppownershipticket.toInt(),
+                ticketVersionNo = ticketProto!!.ticketVersionNo,
+                crcEncryptedTicket = ticketProto.crcEncryptedticket,
+                cbEncryptedUserData = ticketProto.cbEncrypteduserdata,
+                cbEncryptedAppOwnershipTicket = ticketProto.cbEncryptedAppownershipticket,
                 encryptedTicket = ticketProto.toByteArray(),
                 timestamp = now,
             )

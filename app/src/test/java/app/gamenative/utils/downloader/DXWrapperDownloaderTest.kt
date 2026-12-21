@@ -123,9 +123,10 @@ class DXWrapperDownloaderTest {
             .decodeFromString<DXWrapperDownloader.DXWrapperManifest>(manifestJson)
 
         manifest.components.forEach { component ->
+            // Packages built here are GitHub release assets on this repo (components-<date>); mirror ones live under dxwrapper/.
             assertTrue(
-                "Component ${component.id} URL should contain 'dxwrapper/'",
-                component.url.contains("dxwrapper/")
+                "Component ${component.id} URL should contain 'dxwrapper/' or be a GameNative components release asset",
+                component.url.contains("dxwrapper/") || component.url.contains(GITHUB_COMPONENTS_RELEASE)
             )
             assertTrue(
                 "Component ${component.id} URL should end with .tzst",
@@ -256,7 +257,8 @@ class DXWrapperDownloaderTest {
 
         val validDomains = listOf(
             "downloads.gamenative.app",
-            "pub-9fcd5294bd0d4b85a9d73615bf98f3b5.r2.dev"
+            "pub-9fcd5294bd0d4b85a9d73615bf98f3b5.r2.dev",
+            GITHUB_COMPONENTS_RELEASE,
         )
 
         manifest.components.forEach { component ->
@@ -310,5 +312,9 @@ class DXWrapperDownloaderTest {
             "DXWrapper and WinComponent manifests should not have overlapping IDs",
             overlap.isEmpty()
         )
+    }
+
+    private companion object {
+        const val GITHUB_COMPONENTS_RELEASE = "github.com/niceandeevee/GameNative/releases/download/components-"
     }
 }

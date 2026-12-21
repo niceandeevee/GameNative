@@ -3,7 +3,7 @@ package app.gamenative.ui.enums
 import androidx.annotation.StringRes
 import app.gamenative.R
 
-enum class AppOptionMenuType(@StringRes val title: Int) {
+enum class AppOptionMenuType(@param:StringRes val title: Int) {
     StorePage(R.string.option_open_store_page),
     CreateShortcut(R.string.create_shortcut),
     ExportFrontend(R.string.option_export_for_frontend),

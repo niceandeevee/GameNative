@@ -905,7 +905,7 @@ object GameDownloadService {
                 appId, accessToken, branch, branchKey,
             ).await()
             val gidNode = privateBeta.depotSection[depotId.toString()]["manifests"][branch]["gid"]
-            gidNode.asUnsignedLong()?.toLong() ?: 0L
+            gidNode.asUnsignedLong().toLong()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "private beta gid resolution failed for depot $depotId")
             0L

@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
         // Atomically set a new pending launch request
         fun setPendingLaunchRequest(request: IntentLaunchManager.LaunchRequest) {
             synchronized(this) {
-                Timber.d("[IntentLaunch]: Setting pending launch request for app ${request?.appId}")
+                Timber.d("[IntentLaunch]: Setting pending launch request for app ${request.appId}")
                 pendingLaunchRequest = request
             }
         }

@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.MaterialTheme
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import androidx.compose.material3.DropdownMenuItem
@@ -257,7 +257,7 @@ fun ContentsManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .onConfirmKey { typeExpanded = !typeExpanded },
                         placeholder = { Text(stringResource(R.string.select_type)) }
                     )

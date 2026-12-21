@@ -61,7 +61,7 @@ object GameFixesRegistry {
 
     fun applyFor(context: Context, appId: String, container: Container) {
         val source = ContainerUtils.extractGameSourceFromContainerId(appId)
-        val gameId = ContainerUtils.extractGameIdFromContainerId(appId)?.toString() ?: return
+        val gameId = ContainerUtils.extractGameIdFromContainerId(appId).toString()
         val catalogId = when (source) {
             // Custom game ids are a hash of the install folder, so key on the launch executable's file name.
             GameSource.CUSTOM_GAME -> {

@@ -189,7 +189,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         centerY: Float,
         active: Boolean,
     ) {
-        val angleRad = Math.toRadians((-90.0 + index * sweep).toDouble())
+        val angleRad = Math.toRadians(-90.0 + index * sweep)
         val textX = centerX + cos(angleRad).toFloat() * textRadiusPx
         val textY = centerY + sin(angleRad).toFloat() * textRadiusPx
         textPaint.color = readableTextColor(primaryColor)

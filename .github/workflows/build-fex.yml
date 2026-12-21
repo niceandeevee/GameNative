@@ -185,7 +185,7 @@ jobs:
           tar -C "$pkg" -cf - profile.json system32 | zstd -19 -o "$out"
           echo "WCP=$out" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.WCP }}
           path: ${{ env.WCP }}

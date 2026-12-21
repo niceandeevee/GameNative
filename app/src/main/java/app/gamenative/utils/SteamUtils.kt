@@ -1633,10 +1633,10 @@ object SteamUtils {
         http.newCall(Request.Builder().url(url).build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = callback(-1)
 
-            override fun onResponse(call: Call, res: Response) {
-                res.use {
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
                     try {
-                        val body = it.body?.string() ?: run { callback(-1); return }
+                        val body = it.body.string()
                         Timber.i("[DX Fetch] Raw body fetchDirect3DMajor for body=%s", body)
                         val arr = JSONObject(body)
                             .optJSONArray("cargoquery") ?: run { callback(-1); return }
@@ -1800,7 +1800,7 @@ object SteamUtils {
     }
 
     fun getSteamId64(): Long? {
-        return SteamService.userSteamId?.convertToUInt64()?.toLong()
+        return SteamService.userSteamId?.convertToUInt64()
             ?: PrefManager.steamUserSteamId64.takeIf { it != 0L }
     }
 
@@ -1820,7 +1820,7 @@ object SteamUtils {
         )
 
     fun getSteam3AccountId(): Long? {
-        return SteamService.userSteamId?.accountID?.toLong()
+        return SteamService.userSteamId?.accountID
             ?: PrefManager.steamUserAccountId.takeIf { it != 0 }?.toLong()
     }
 

@@ -1084,14 +1084,14 @@ object WorkshopManager {
                         autoStartDownload = false,
                     )
                     dd.addListener(object : IDownloadListener {
-                        override fun onDownloadStarted(dl: DownloadItem) {
-                            Timber.tag(TAG).i("[DL] onDownloadStarted: $dl")
+                        override fun onDownloadStarted(item: DownloadItem) {
+                            Timber.tag(TAG).i("[DL] onDownloadStarted: $item")
                         }
-                        override fun onDownloadCompleted(dl: DownloadItem) {
-                            Timber.tag(TAG).i("[DL] onDownloadCompleted: $dl")
+                        override fun onDownloadCompleted(item: DownloadItem) {
+                            Timber.tag(TAG).i("[DL] onDownloadCompleted: $item")
                         }
-                        override fun onDownloadFailed(dl: DownloadItem, error: Throwable) {
-                            Timber.tag(TAG).e(error, "[DL] onDownloadFailed: $dl")
+                        override fun onDownloadFailed(item: DownloadItem, error: Throwable) {
+                            Timber.tag(TAG).e(error, "[DL] onDownloadFailed: $item")
                         }
                         override fun onStatusUpdate(message: String) {
                             Timber.tag(TAG).d("[DL] onStatusUpdate: $message")
@@ -1277,7 +1277,7 @@ object WorkshopManager {
                 val request = Request.Builder().url(item.previewUrl).build()
                 Net.http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@withContext
-                    val body = response.body ?: return@withContext
+                    val body = response.body
                     body.byteStream().use { input ->
                         previewFile.outputStream().use { output ->
                             input.copyTo(output)
@@ -1352,7 +1352,6 @@ object WorkshopManager {
             }
 
             val body = response.body
-                ?: throw WorkshopDownloadException("Empty response body for '${item.title}'")
 
             // If server returned 200 instead of 206, it doesn't support Range —
             // discard the partial file and download from scratch.
@@ -1760,7 +1759,6 @@ object WorkshopManager {
                     val targetDirs = when (strategy) {
                         is WorkshopModPathStrategy.SymlinkIntoDir -> strategy.effectiveDirs
                         is WorkshopModPathStrategy.CopyIntoDir -> strategy.effectiveDirs
-                        else -> emptyList()
                     }
                     val symlinker = WorkshopSymlinker()
                     symlinker.sync(strategy, emptyMap(), workshopBase)

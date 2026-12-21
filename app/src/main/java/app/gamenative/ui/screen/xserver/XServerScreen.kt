@@ -321,8 +321,9 @@ private fun initialFpsLimiterTarget(container: Container): Int =
  * listener below.
  */
 internal fun detectRefreshRateHz(context: Context, attachedView: View?): Int {
+    // Context.getDisplay() throws for contexts not tied to a display, so the DisplayManager fallback needs the catch.
     val display = attachedView?.display
-        ?: context.display
+        ?: runCatching { context.display }.getOrNull()
         ?: ContextCompat.getSystemService(context, DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
     return display?.physicalRefreshRate()
         ?.roundToInt()
@@ -1882,7 +1883,7 @@ fun XServerScreen(
                     handled = winHandler.onGenericMotionEvent(it.event)
                 } else {
                     winHandler.setCurrentController(it.event.device.id)
-                    handled = ui.physicalControllerHandler?.onGenericMotionEvent(it.event!!) == true
+                    handled = ui.physicalControllerHandler?.onGenericMotionEvent(it.event) == true
                     if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
                     // Final fallback to WinHandler passthrough
                     if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
@@ -2308,7 +2309,7 @@ fun XServerScreen(
                 })
 
                 // Add invisible IME receiver to capture system keyboard input when keyboard is on external display
-                val imeDisplayContext = context.display?.let { display ->
+                val imeDisplayContext = context.display.let { display ->
                     context.createDisplayContext(display)
                 } ?: context
 
@@ -4659,7 +4660,7 @@ private fun setupXEnvironment(
     }
 
     fun chainPreInstallSteps(remaining: List<PreInstallSteps.PreInstallCommand>) {
-        (guestProgramLauncherComponent as? BionicProgramLauncherComponent)?.setFEXCorePreset(
+        guestProgramLauncherComponent.setFEXCorePreset(
             container.fexCorePreset,
         )
         if (remaining.isEmpty()) {
@@ -4912,7 +4913,7 @@ private fun getWineStartCommand(
                 Timber.tag("XServerScreen").e("Could not find A: drive for Custom Game: $appId")
                 return "winhandler.exe \"wfm.exe\""
             }
-            val auto = CustomGameScanner.findUniqueExeRelativeToFolder(gameFolderPath!!)
+            val auto = CustomGameScanner.findUniqueExeRelativeToFolder(gameFolderPath)
             if (auto != null) {
                 Timber.tag("XServerScreen").i("Auto-selected Custom Game exe: $auto")
                 executablePath = auto

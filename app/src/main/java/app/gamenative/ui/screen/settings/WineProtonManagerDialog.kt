@@ -30,7 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import app.gamenative.ui.component.NoExtractOutlinedTextField
@@ -651,7 +651,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 .onConfirmKey { isExpanded = !isExpanded },
                         )
 
@@ -1054,7 +1054,7 @@ private suspend fun loadWineProtonManifest(
 
         val response = Net.http.newCall(request).execute()
         if (response.isSuccessful) {
-            val jsonString = response.body?.string() ?: "{}"
+            val jsonString = response.body.string()
             val jsonObject = Json.decodeFromString<JsonObject>(jsonString)
 
             val manifest = jsonObject.entries

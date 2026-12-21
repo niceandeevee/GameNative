@@ -129,7 +129,7 @@ object StoreDetailsRepository {
                     Timber.tag(TAG).d("Store request returned ${response.code}: $url")
                     null
                 } else {
-                    response.body?.string()?.removePrefix("\uFEFF")
+                    response.body.string().removePrefix("\uFEFF")
                 }
             }
         } catch (e: Exception) {

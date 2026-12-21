@@ -148,7 +148,7 @@ object ContainerStorageManager {
         )
         val installedGames = loadInstalledGames(context, entryPoint)
         val claimedInstallPaths = installedGames.values
-            .mapNotNull { it.installPath?.let(::normalizePath) }
+            .mapNotNull { normalizePath(it.installPath) }
             .toSet()
 
         Timber.tag("ContainerStorageManager").i(

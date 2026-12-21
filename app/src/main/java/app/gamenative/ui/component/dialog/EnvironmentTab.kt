@@ -186,7 +186,7 @@ fun EnvironmentTabContent(state: ContainerConfigState) {
                                         expanded = suggestionsExpanded,
                                         onDismissRequest = { suggestionsExpanded = false },
                                     ) {
-                                        selectedEnvVarInfo!!.possibleValues.forEach { suggestion ->
+                                        selectedEnvVarInfo.possibleValues.forEach { suggestion ->
                                             // suggestion box headers
                                             if (suggestion.startsWith("---")) {
                                                 DropdownMenuItem(

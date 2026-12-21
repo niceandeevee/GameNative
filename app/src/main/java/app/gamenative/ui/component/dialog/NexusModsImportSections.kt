@@ -51,7 +51,7 @@ import app.gamenative.ui.component.RingTextButton
 import app.gamenative.ui.component.ringClickable
 import app.gamenative.utils.StorageUtils
 
-private enum class CollectionDisplayFilter(@StringRes val labelRes: Int) {
+private enum class CollectionDisplayFilter(@param:StringRes val labelRes: Int) {
     ALL(R.string.nexus_filter_all),
     AUTO(R.string.nexus_filter_downloadable),
     PLACEMENT(R.string.nexus_filter_placement),

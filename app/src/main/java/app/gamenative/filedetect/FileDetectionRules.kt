@@ -59,7 +59,7 @@ object FileDetectionRules {
                     Timber.tag("FileDetect").w("Rules fetch failed: HTTP ${response.code}")
                     return
                 }
-                val text = response.body?.string() ?: return
+                val text = response.body.string()
                 val fresh = load(text)
                 if (fresh.ruleSet.rules.isEmpty()) {
                     Timber.tag("FileDetect").w("Fetched rules parsed to zero rules, ignoring")

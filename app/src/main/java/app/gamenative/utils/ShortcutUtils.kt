@@ -71,8 +71,8 @@ private fun createAdaptiveIconBitmap(context: Context, src: Bitmap): Bitmap {
 
     // Center-fit scale to keep entire icon visible inside the padded area
     val scale = minOf(
-        availSize.toFloat() / src.width.coerceAtLeast(1),
-        availSize.toFloat() / src.height.coerceAtLeast(1),
+        availSize / src.width.coerceAtLeast(1),
+        availSize / src.height.coerceAtLeast(1),
     )
     val drawW = src.width * scale
     val drawH = src.height * scale

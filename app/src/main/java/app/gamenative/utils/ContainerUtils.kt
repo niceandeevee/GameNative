@@ -362,7 +362,7 @@ object ContainerUtils {
             cpuList = container.cpuList,
             cpuListWoW64 = container.cpuListWoW64,
             wow64Mode = container.isWoW64Mode,
-            startupSelection = container.startupSelection.toByte(),
+            startupSelection = container.startupSelection,
             desktopTheme = container.desktopTheme,
             containerVariant = container.containerVariant,
             wineVersion = container.wineVersion,

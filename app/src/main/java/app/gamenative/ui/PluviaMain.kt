@@ -490,7 +490,7 @@ fun PluviaMain(
 
                 MainViewModel.MainUiEvent.OnBackPressed -> {
                     if (SteamService.keepAlive){
-                        gameBackAction?.invoke() ?: run { navController.popBackStack() }
+                        gameBackAction() ?: run { navController.popBackStack() }
                     } else if (hasBack) {
                         // TODO: check if back leads to log out and present confidence modal
                         navController.popBackStack()

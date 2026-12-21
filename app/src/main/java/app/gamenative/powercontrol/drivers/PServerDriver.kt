@@ -292,7 +292,7 @@ class PServerDriver(private val context: Context? = null) : PerformanceDriver() 
                 Timber.tag(TAG).e("Failed to execute batch script: ${execResult.exceptionOrNull()?.message}")
             } else {
                 // When using auto-tuning, this log can spam around, suppress it
-                if (PowerManager.currentProfile?.enableAutoTuning == false) {
+                if (PowerManager.currentProfile.enableAutoTuning == false) {
                     Timber.tag(TAG).d("Successfully executed ${batchCommands.size} batched commands")
                 }
             }

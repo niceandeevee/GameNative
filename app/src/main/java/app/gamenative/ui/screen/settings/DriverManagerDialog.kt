@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -134,7 +134,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
 
                 val response = Net.http.newCall(request).execute()
                 if (response.isSuccessful) {
-                    val jsonString = response.body?.string() ?: "{}"
+                    val jsonString = response.body.string()
                     val jsonObject = Json.decodeFromString<JsonObject>(jsonString)
 
                     // Convert to map of String to String
@@ -319,7 +319,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 .onConfirmKey { isExpanded = !isExpanded },
                             placeholder = { Text(stringResource(R.string.select_a_driver)) }
                         )
@@ -456,7 +456,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                             ) {
                                 val meta = driverMeta[id]
                                 val display = buildString {
-                                    if (!meta?.first.isNullOrEmpty()) append(meta?.first) else append(id)
+                                    if (!meta?.first.isNullOrEmpty()) append(meta.first) else append(id)
                                 }
                                 Text(
                                     text = display,

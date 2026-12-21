@@ -305,7 +305,7 @@ class NexusApiClient(
                 continue
             }
         }
-        throw lastError ?: NexusApiException("Nexus collection was not found", 404)
+        throw lastError
     }
 
     private suspend fun getCollectionRevisionGraph(reference: NexusCollectionReference): NexusCollectionInfo {

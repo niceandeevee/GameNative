@@ -36,7 +36,7 @@ import timber.log.Timber
 
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
     private val steamAppDao: SteamAppDao,
 ) : ViewModel() {
 

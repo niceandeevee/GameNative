@@ -366,7 +366,7 @@ object SteamSaveTransfer {
     }
 
     private fun resolveSteamAccountId(container: Container, appId: Int): Long? {
-        SteamService.userSteamId?.accountID?.toLong()?.let { return it }
+        SteamService.userSteamId?.accountID?.let { return it }
         PrefManager.steamUserAccountId.takeIf { it != 0 }?.toLong()?.let { return it }
 
         val userdataRoot = Paths.get(

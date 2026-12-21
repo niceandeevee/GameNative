@@ -69,7 +69,7 @@ object PicsAppInfo {
                         Timber.w("PICS app $id: HTTP appinfo fetch failed with ${response.code} for $uri")
                         return@withContext null
                     }
-                    val body = response.body ?: return@withContext null
+                    val body = response.body
                     // Like the inline CM buffer, the file ends with a NUL byte that the text reader
                     // would otherwise take for the start of a second root key.
                     val bytes = decompressIfGzip(body.byteStream()).use { it.readBytes() }
