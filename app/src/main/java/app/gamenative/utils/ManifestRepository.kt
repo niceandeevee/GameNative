@@ -25,7 +25,43 @@ object ManifestRepository {
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshLock = Mutex()
 
-    suspend fun loadManifest(context: Context): ManifestData {
+    // Components this build adds on top of the shared upstream list (fetched from MANIFEST_URL), so new
+    // defaults can be offered and downloaded without editing that list. Entries whose id is already in
+    // the fetched list are ignored.
+    private const val LOCAL_EXTRAS_ASSET = "manifest_extras.json"
+
+    @Volatile
+    private var localExtras: ManifestData? = null
+
+    suspend fun loadManifest(context: Context): ManifestData =
+        mergeExtras(loadBaseManifest(context), loadLocalExtras(context))
+
+    private fun loadLocalExtras(context: Context): ManifestData {
+        localExtras?.let { return it }
+        val parsed = try {
+            context.assets.open(LOCAL_EXTRAS_ASSET).bufferedReader().use { parseManifest(it.readText()) }
+        } catch (e: Exception) {
+            Timber.w(e, "ManifestRepository: no local extras")
+            null
+        } ?: ManifestData.empty()
+        localExtras = parsed
+        return parsed
+    }
+
+    /** [base] with each of [extras]' entries appended to its type's list unless that id is already there. */
+    fun mergeExtras(base: ManifestData, extras: ManifestData): ManifestData {
+        if (extras.items.isEmpty()) return base
+        val items = LinkedHashMap(base.items)
+        for ((type, entries) in extras.items) {
+            val existing = items[type].orEmpty()
+            val ids = existing.mapTo(HashSet()) { it.id.lowercase() }
+            val added = entries.filter { ids.add(it.id.lowercase()) }
+            if (added.isNotEmpty()) items[type] = existing + added
+        }
+        return base.copy(items = items)
+    }
+
+    private suspend fun loadBaseManifest(context: Context): ManifestData {
         if (BuildConfig.DEBUG) {
             readLocalManifest(context)?.let {
                 Timber.i("ManifestRepository: using local debug manifest")

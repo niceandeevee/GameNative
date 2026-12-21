@@ -229,6 +229,12 @@ public abstract class GPUInformation {
         return r.contains("adreno") && r.matches(".*\\b(710|720|732)\\b.*");
     }
 
+    /** Adreno 700-709 (entry-level parts paired with older CPU cores). */
+    public static boolean isAdreno70x(Context context) {
+        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
+        return r.contains("adreno") && r.matches(".*\\b70[0-9]\\b.*");
+    }
+
     public static boolean isAdreno740(Context context) {
         String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
         return r.contains("adreno") && r.matches(".*\\b740\\b.*");

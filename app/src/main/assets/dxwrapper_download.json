@@ -53,6 +53,11 @@
       "url": "https://downloads.gamenative.app/dxwrapper/dxvk-2.6.1-gplasync.tzst"
     },
     {
+      "id": "dxvk-2.7.1-gplasync",
+      "name": "dxvk-2.7.1-gplasync.tzst",
+      "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/dxvk-2.7.1-gplasync.tzst"
+    },
+    {
       "id": "dxvk-2.7.1",
       "name": "dxvk-2.7.1.tzst",
       "url": "https://downloads.gamenative.app/dxwrapper/dxvk-2.7.1.tzst"
@@ -81,6 +86,11 @@
       "id": "vkd3d-3.0b",
       "name": "vkd3d-3.0b.tzst",
       "url": "https://downloads.gamenative.app/dxwrapper/vkd3d-3.0b.tzst"
+    },
+    {
+      "id": "vkd3d-3.2",
+      "name": "vkd3d-3.2.tzst",
+      "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/vkd3d-3.2.tzst"
     }
   ]
 }
