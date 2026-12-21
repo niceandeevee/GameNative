@@ -1,6 +1,7 @@
 package app.gamenative.utils
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class ManifestEntry(
@@ -9,6 +10,8 @@ data class ManifestEntry(
     val url: String,
     val variant: String? = null,
     val arch: String? = null,
+    /** One of this build's own components (manifest_extras.json): listed before the shared upstream ones. */
+    @Transient val pinned: Boolean = false,
 )
 
 @Serializable

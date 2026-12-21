@@ -170,12 +170,17 @@ object ManifestComponentHelper {
 
     fun buildVersionOptionList(base: List<String>, installed: List<String>, manifest: List<ManifestEntry>, ): VersionOptionList {
         val options = LinkedHashMap<String, VersionOption>()
+        val availableIds = (base + installed).toSet()
 
-        (base + installed).forEach { label ->
-            options[label] = VersionOption(label, label, false, true)
+        // This build's own components first, so they aren't lost at the end of a long list.
+        manifest.filter { it.pinned }.forEach { entry ->
+            options[entry.id] = VersionOption(entry.id, entry.id, isManifest = true, isInstalled = entry.id in availableIds)
         }
 
-        val availableIds = options.keys.toSet()
+        (base + installed).forEach { label ->
+            if (!options.containsKey(label)) options[label] = VersionOption(label, label, false, true)
+        }
+
         manifest.forEach { entry ->
             if (!options.containsKey(entry.id)) {
                 val isInstalled = availableIds.contains(entry.id)

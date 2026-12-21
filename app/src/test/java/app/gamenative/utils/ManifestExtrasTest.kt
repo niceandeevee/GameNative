@@ -15,7 +15,9 @@ class ManifestExtrasTest {
         val base = ManifestData(1, "x", mapOf("driver" to listOf(entry("A"))))
         val extras = ManifestData(1, "y", mapOf("driver" to listOf(entry("B")), "vkd3d" to listOf(entry("3.2"))))
         val merged = ManifestRepository.mergeExtras(base, extras)
-        assertEquals(listOf("A", "B"), merged.items["driver"]!!.map { it.id })
+        assertEquals(listOf("B", "A"), merged.items["driver"]!!.map { it.id })
+        assertTrue(merged.items["driver"]!![0].pinned)
+        assertFalse(merged.items["driver"]!![1].pinned)
         assertEquals(listOf("3.2"), merged.items["vkd3d"]!!.map { it.id })
         assertEquals(1, merged.version)
         assertEquals("x", merged.updatedAt)
@@ -45,5 +47,14 @@ class ManifestExtrasTest {
                 "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/vkd3d-3.2.tzst",
             ),
         )
+    }
+
+    @Test
+    fun pinnedEntriesComeFirstInVersionLists() {
+        val upstream = entry("2611-gn-13")
+        val ours = entry("2612-full-lto-1").copy(pinned = true)
+        val list = ManifestComponentHelper.buildVersionOptionList(listOf("base"), listOf("2611-gn-9", "2612-full-lto-1"), listOf(ours, upstream))
+        assertEquals(listOf("2612-full-lto-1", "base", "2611-gn-9", "2611-gn-13"), list.ids)
+        assertEquals(listOf(false, false, false, true), list.muted)
     }
 }

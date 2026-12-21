@@ -48,15 +48,15 @@ object ManifestRepository {
         return parsed
     }
 
-    /** [base] with each of [extras]' entries appended to its type's list unless that id is already there. */
+    /** [base] with each of [extras]' entries, marked [ManifestEntry.pinned], put first in its type's list unless that id is already there. */
     fun mergeExtras(base: ManifestData, extras: ManifestData): ManifestData {
         if (extras.items.isEmpty()) return base
         val items = LinkedHashMap(base.items)
         for ((type, entries) in extras.items) {
             val existing = items[type].orEmpty()
             val ids = existing.mapTo(HashSet()) { it.id.lowercase() }
-            val added = entries.filter { ids.add(it.id.lowercase()) }
-            if (added.isNotEmpty()) items[type] = existing + added
+            val added = entries.filter { ids.add(it.id.lowercase()) }.map { it.copy(pinned = true) }
+            if (added.isNotEmpty()) items[type] = added + existing
         }
         return base.copy(items = items)
     }
