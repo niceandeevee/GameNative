@@ -45,6 +45,14 @@
         "url": "https://github.com/niceandeevee/GameNative/releases/download/fex-2611-full-lto/FEXCore-2611-full-lto-1.wcp",
         "variant": "bionic"
       }
+    ],
+    "proton": [
+      {
+        "id": "proton-11.0-3-arm64ec-tuned-6",
+        "name": "Proton 11.0-3 ARM64ec tuned (6)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/proton-11.0-3-arm64ec-6-tuned/proton-11.0-3-arm64ec-6-tuned.wcp",
+        "variant": "bionic"
+      }
     ]
   }
 }

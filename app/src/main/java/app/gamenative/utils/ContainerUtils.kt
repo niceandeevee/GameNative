@@ -55,10 +55,28 @@ object ContainerUtils {
             WRAPPER_ADRENO_A12,
         )
 
+    /** Our tuned FEX and Proton builds use ARMv8.6 instructions; older CPUs keep the upstream builds. */
+    internal const val FEXCORE_TUNED = "2612-full-lto-1"
+    internal const val FEXCORE_GENERIC = "2611-gn-9"
+    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-6"
+    internal const val PROTON_GENERIC = "proton-11.0-3-arm64ec-2"
+
+    /** True when /proc/cpuinfo's Features list i8mm and bf16, which every ARMv8.6 CPU has. */
+    internal fun supportsArmv86(cpuinfo: String? = runCatching { File("/proc/cpuinfo").readText() }.getOrNull()): Boolean {
+        val features = cpuinfo?.lineSequence()
+            ?.firstOrNull { it.startsWith("Features") }
+            ?.substringAfter(':')?.trim()?.split(' ')?.toSet()
+            ?: return false
+        return "i8mm" in features && "bf16" in features
+    }
+
     fun setContainerDefaults(context: Context) {
+        val armv86 = supportsArmv86()
+        DefaultVersion.FEXCORE = if (armv86) FEXCORE_TUNED else FEXCORE_GENERIC
+        val proton = if (armv86) PROTON_TUNED else PROTON_GENERIC
         // Override default driver and DXVK version based on Turnip capability
         if (GPUInformation.isTurnipCapable(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             val adreno6xx = GPUInformation.isAdreno6xx(context)
             DefaultVersion.DXVK = if (adreno6xx) "1.11.1-sarek" else "2.7.1-gplasync"
@@ -73,35 +91,35 @@ object ContainerUtils {
             }
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdrenoA12(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_A12
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno85x(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_85X
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8EliteGen5(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE_GEN5
             DefaultVersion.ASYNC_CACHE = "1"
         } else if (GPUInformation.isAdreno8Elite(context)) {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
             DefaultVersion.DXVK = "2.4.1-gplasync"
             DefaultVersion.VKD3D = "2.14.1"
             DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE
             DefaultVersion.ASYNC_CACHE = "1"
         } else {
-            DefaultVersion.WINE_VERSION = "proton-11.0-3-arm64ec-2"
+            DefaultVersion.WINE_VERSION = proton
             DefaultVersion.DEFAULT_GRAPHICS_DRIVER =
                 if (GPUInformation.isAdrenoGPU(context)) "Wrapper" else "Wrapper-gamenative"
             DefaultVersion.DXVK = "async-1.10.3"
