@@ -25,6 +25,20 @@
         "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/vkd3d-3.2.tzst",
         "variant": "bionic"
       }
+    ],
+    "fexcore": [
+      {
+        "id": "2612-full-lto-1",
+        "name": "FEX 2612 tuned LTO (1)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/fex-2612-full-lto/FEXCore-2612-full-lto-1.wcp",
+        "variant": "bionic"
+      },
+      {
+        "id": "2611-full-lto-1",
+        "name": "FEX 2611 tuned LTO (1)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/fex-2611-full-lto/FEXCore-2611-full-lto-1.wcp",
+        "variant": "bionic"
+      }
     ]
   }
 }
