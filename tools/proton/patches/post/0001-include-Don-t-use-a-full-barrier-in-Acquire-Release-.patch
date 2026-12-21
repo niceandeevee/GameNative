@@ -1,0 +1,110 @@
+From a73d9501fce39a959887e146b3ba0ff22a9b9b30 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:08:07 +0000
+Subject: [PATCH 01/10] include: Don't use a full barrier in Acquire/Release
+ functions on ARM64.
+
+(cherry picked from Valve experimental_11.0 commit 9de060ec81, upstream 508682099e;
+conflicts resolved by hand against the proton_11.0 winnt.h layout)
+---
+ include/winnt.h | 50 +++++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 40 insertions(+), 10 deletions(-)
+
+diff --git a/include/winnt.h b/include/winnt.h
+index bdc86af59f..90415724cf 100644
+--- a/include/winnt.h
++++ b/include/winnt.h
+@@ -7196,6 +7196,13 @@ static FORCEINLINE void MemoryBarrier(void)
+ 
+ #elif defined(__aarch64__) || defined(__arm64ec__)
+ 
++#ifndef __clang__
++#pragma intrinsic(__ldar32)
++#pragma intrinsic(__ldar64)
++#pragma intrinsic(__stlr32)
++#pragma intrinsic(__stlr64)
++#endif
++
+ static FORCEINLINE void MemoryBarrier(void)
+ {
+     __dmb(_ARM64_BARRIER_SY);
+@@ -7245,29 +7252,38 @@ static FORCEINLINE void MemoryBarrier(void)
+ void _ReadWriteBarrier(void);
+ #endif  /* defined(__i386__) || defined(__x86_64__) */
+ 
+-static void __wine_memory_barrier_acq_rel(void)
+-{
+-#if defined(__aarch64__) || defined(__arm64ec__)
+-    __dmb(_ARM64_BARRIER_ISH);
+-#elif defined(__i386__) || defined(__x86_64__)
++#if defined(__i386__) || (defined(__x86_64__) && !defined(__arm64ec__))
+ #pragma warning(suppress:4996)
+-    _ReadWriteBarrier();
++static void __wine_memory_barrier_acq_rel(void) { _ReadWriteBarrier(); }
+ #elif defined(__arm__)
+-    __dmb(_ARM_BARRIER_ISH);
++static void __wine_memory_barrier_acq_rel(void) { __dmb(_ARM_BARRIER_ISH); }
+ #endif
+-}
+ 
+ static FORCEINLINE LONG ReadAcquire( LONG const volatile *src )
+ {
++#if defined(__aarch64__) || defined(__arm64ec__)
++#ifdef __clang__
++    return __atomic_load_n( src, __ATOMIC_ACQUIRE );
++#else
++    return (LONG)__ldar32( (unsigned __int32 volatile *)src );
++#endif
++#else
+     LONG value = __WINE_LOAD32_NO_FENCE( (int const volatile *)src );
+     __wine_memory_barrier_acq_rel();
+     return value;
++#endif
+ }
+ 
+ static FORCEINLINE LONG64 ReadAcquire64( LONG64 const volatile *src )
+ {
+     LONG64 value;
+-#if defined(__i386__) && _MSC_VER < 1700
++#if defined(__aarch64__) || defined(__arm64ec__)
++#ifdef __clang__
++    value = __atomic_load_n( src, __ATOMIC_ACQUIRE );
++#else
++    value = (LONG64)__ldar64( (unsigned __int64 volatile *)src );
++#endif
++#elif defined(__i386__) && _MSC_VER < 1700
+     __asm {
+         mov   eax, src
+         fild  qword ptr [eax]
+@@ -7303,13 +7319,27 @@ static FORCEINLINE LONG64 ReadNoFence64( LONG64 const volatile *src )
+ 
+ static FORCEINLINE void WriteRelease( LONG volatile *dest, LONG value )
+ {
++#if defined(__aarch64__) || defined(__arm64ec__)
++#ifdef __clang__
++    __atomic_store_n( dest, value, __ATOMIC_RELEASE );
++#else
++    __stlr32( (unsigned __int32 volatile *)dest, (unsigned __int32)value );
++#endif
++#else
+     __wine_memory_barrier_acq_rel();
+     __WINE_STORE32_NO_FENCE( (int volatile *)dest, value );
++#endif
+ }
+ 
+ static FORCEINLINE void WriteRelease64( LONG64 volatile *dest, LONG64 value )
+ {
+-#if defined(__i386__) && _MSC_VER < 1700
++#if defined(__aarch64__) || defined(__arm64ec__)
++#ifdef __clang__
++    __atomic_store_n( dest, value, __ATOMIC_RELEASE );
++#else
++    __stlr64( (unsigned __int64 volatile *)dest, (unsigned __int64)value );
++#endif
++#elif defined(__i386__) && _MSC_VER < 1700
+     __asm {
+         mov   eax, dest
+         fild  value
+-- 
+2.43.0
+

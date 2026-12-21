@@ -1,0 +1,307 @@
+From 57a169d4f4eeac4bb7ddbf5f07e09ed6bc811512 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:14:32 +0000
+Subject: [PATCH 09/10] ntdll, msvcrt: Use 16-byte vector copies in memcpy and
+ memmove on ARM64 and ARM64EC
+
+---
+ dlls/msvcrt/string.c | 115 ++++++++++++++++++++++++++++++++++++++++
+ dlls/ntdll/string.c  | 121 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 236 insertions(+)
+
+diff --git a/dlls/msvcrt/string.c b/dlls/msvcrt/string.c
+index 6b4ffbf45b..76188f5099 100644
+--- a/dlls/msvcrt/string.c
++++ b/dlls/msvcrt/string.c
+@@ -3042,6 +3042,119 @@ __ASM_GLOBAL_FUNC( sse2_memmove,
+ 
+ #endif
+ 
++#if defined(__aarch64__) || defined(__arm64ec__)
++/* memmove for ARM64 and ARM64EC: unaligned 16-byte vector loads and stores,
++ * 64 bytes per iteration. Every block is loaded before it is stored, and the
++ * head or tail is loaded up front, so overlapping copies in either direction
++ * are safe. no_builtin keeps the compiler from turning the loops back into
++ * calls to this function. */
++typedef unsigned char __arm64_v16 __attribute__((vector_size(16), aligned(1), may_alias));
++typedef uint64_t __attribute__((aligned(1), may_alias)) __arm64_u64;
++typedef uint32_t __attribute__((aligned(1), may_alias)) __arm64_u32;
++typedef uint16_t __attribute__((aligned(1), may_alias)) __arm64_u16;
++
++static void * __attribute__((noinline, no_builtin("memcpy", "memmove", "memset")))
++arm64_memmove( void *dst, const void *src, size_t n )
++{
++    unsigned char *d = dst;
++    const unsigned char *s = src;
++    __arm64_v16 a, b, c, e;
++
++    if (n <= 16)
++    {
++        if (n >= 8)
++        {
++            uint64_t x = *(const __arm64_u64 *)s, y = *(const __arm64_u64 *)(s + n - 8);
++            *(__arm64_u64 *)d = x;
++            *(__arm64_u64 *)(d + n - 8) = y;
++        }
++        else if (n >= 4)
++        {
++            uint32_t x = *(const __arm64_u32 *)s, y = *(const __arm64_u32 *)(s + n - 4);
++            *(__arm64_u32 *)d = x;
++            *(__arm64_u32 *)(d + n - 4) = y;
++        }
++        else if (n >= 2)
++        {
++            uint16_t x = *(const __arm64_u16 *)s, y = *(const __arm64_u16 *)(s + n - 2);
++            *(__arm64_u16 *)d = x;
++            *(__arm64_u16 *)(d + n - 2) = y;
++        }
++        else if (n) *d = *s;
++        return dst;
++    }
++    if (n <= 32)
++    {
++        a = *(const __arm64_v16 *)s;
++        b = *(const __arm64_v16 *)(s + n - 16);
++        *(__arm64_v16 *)d = a;
++        *(__arm64_v16 *)(d + n - 16) = b;
++        return dst;
++    }
++    if (n <= 64)
++    {
++        a = *(const __arm64_v16 *)s;
++        b = *(const __arm64_v16 *)(s + 16);
++        c = *(const __arm64_v16 *)(s + n - 32);
++        e = *(const __arm64_v16 *)(s + n - 16);
++        *(__arm64_v16 *)d = a;
++        *(__arm64_v16 *)(d + 16) = b;
++        *(__arm64_v16 *)(d + n - 32) = c;
++        *(__arm64_v16 *)(d + n - 16) = e;
++        return dst;
++    }
++    if ((size_t)d - (size_t)s >= n)  /* forward: no destination byte lies ahead of the source */
++    {
++        __arm64_v16 t0 = *(const __arm64_v16 *)(s + n - 64), t1 = *(const __arm64_v16 *)(s + n - 48);
++        __arm64_v16 t2 = *(const __arm64_v16 *)(s + n - 32), t3 = *(const __arm64_v16 *)(s + n - 16);
++        unsigned char *end = d + n;
++
++        while (n > 64)
++        {
++            a = *(const __arm64_v16 *)s;
++            b = *(const __arm64_v16 *)(s + 16);
++            c = *(const __arm64_v16 *)(s + 32);
++            e = *(const __arm64_v16 *)(s + 48);
++            *(__arm64_v16 *)d = a;
++            *(__arm64_v16 *)(d + 16) = b;
++            *(__arm64_v16 *)(d + 32) = c;
++            *(__arm64_v16 *)(d + 48) = e;
++            s += 64;
++            d += 64;
++            n -= 64;
++        }
++        *(__arm64_v16 *)(end - 64) = t0;
++        *(__arm64_v16 *)(end - 48) = t1;
++        *(__arm64_v16 *)(end - 32) = t2;
++        *(__arm64_v16 *)(end - 16) = t3;
++    }
++    else  /* backward */
++    {
++        __arm64_v16 h0 = *(const __arm64_v16 *)s, h1 = *(const __arm64_v16 *)(s + 16);
++        __arm64_v16 h2 = *(const __arm64_v16 *)(s + 32), h3 = *(const __arm64_v16 *)(s + 48);
++        unsigned char *start = d;
++
++        while (n > 64)
++        {
++            a = *(const __arm64_v16 *)(s + n - 16);
++            b = *(const __arm64_v16 *)(s + n - 32);
++            c = *(const __arm64_v16 *)(s + n - 48);
++            e = *(const __arm64_v16 *)(s + n - 64);
++            *(__arm64_v16 *)(d + n - 16) = a;
++            *(__arm64_v16 *)(d + n - 32) = b;
++            *(__arm64_v16 *)(d + n - 48) = c;
++            *(__arm64_v16 *)(d + n - 64) = e;
++            n -= 64;
++        }
++        *(__arm64_v16 *)start = h0;
++        *(__arm64_v16 *)(start + 16) = h1;
++        *(__arm64_v16 *)(start + 32) = h2;
++        *(__arm64_v16 *)(start + 48) = h3;
++    }
++    return dst;
++}
++#endif
++
+ /*********************************************************************
+  *                  memmove (MSVCRT.@)
+  */
+@@ -3054,6 +3167,8 @@ void * __cdecl memmove(void *dst, const void *src, size_t n)
+ {
+ #if defined(__x86_64__) && !defined(__arm64ec__)
+     return sse2_memmove(dst, src, n);
++#elif defined(__aarch64__) || defined(__arm64ec__)
++    return arm64_memmove(dst, src, n);
+ #else
+     unsigned char *d = dst;
+     const unsigned char *s = src;
+diff --git a/dlls/ntdll/string.c b/dlls/ntdll/string.c
+index 05c17a17a5..128ee06c36 100644
+--- a/dlls/ntdll/string.c
++++ b/dlls/ntdll/string.c
+@@ -95,6 +95,119 @@ int __cdecl memcmp( const void *ptr1, const void *ptr2, size_t n )
+ }
+ 
+ 
++#if defined(__aarch64__) || defined(__arm64ec__)
++/* memmove for ARM64 and ARM64EC: unaligned 16-byte vector loads and stores,
++ * 64 bytes per iteration. Every block is loaded before it is stored, and the
++ * head or tail is loaded up front, so overlapping copies in either direction
++ * are safe. no_builtin keeps the compiler from turning the loops back into
++ * calls to this function. */
++typedef unsigned char __arm64_v16 __attribute__((vector_size(16), aligned(1), may_alias));
++typedef uint64_t __attribute__((aligned(1), may_alias)) __arm64_u64;
++typedef uint32_t __attribute__((aligned(1), may_alias)) __arm64_u32;
++typedef uint16_t __attribute__((aligned(1), may_alias)) __arm64_u16;
++
++static void * __attribute__((noinline, no_builtin("memcpy", "memmove", "memset")))
++arm64_memmove( void *dst, const void *src, size_t n )
++{
++    unsigned char *d = dst;
++    const unsigned char *s = src;
++    __arm64_v16 a, b, c, e;
++
++    if (n <= 16)
++    {
++        if (n >= 8)
++        {
++            uint64_t x = *(const __arm64_u64 *)s, y = *(const __arm64_u64 *)(s + n - 8);
++            *(__arm64_u64 *)d = x;
++            *(__arm64_u64 *)(d + n - 8) = y;
++        }
++        else if (n >= 4)
++        {
++            uint32_t x = *(const __arm64_u32 *)s, y = *(const __arm64_u32 *)(s + n - 4);
++            *(__arm64_u32 *)d = x;
++            *(__arm64_u32 *)(d + n - 4) = y;
++        }
++        else if (n >= 2)
++        {
++            uint16_t x = *(const __arm64_u16 *)s, y = *(const __arm64_u16 *)(s + n - 2);
++            *(__arm64_u16 *)d = x;
++            *(__arm64_u16 *)(d + n - 2) = y;
++        }
++        else if (n) *d = *s;
++        return dst;
++    }
++    if (n <= 32)
++    {
++        a = *(const __arm64_v16 *)s;
++        b = *(const __arm64_v16 *)(s + n - 16);
++        *(__arm64_v16 *)d = a;
++        *(__arm64_v16 *)(d + n - 16) = b;
++        return dst;
++    }
++    if (n <= 64)
++    {
++        a = *(const __arm64_v16 *)s;
++        b = *(const __arm64_v16 *)(s + 16);
++        c = *(const __arm64_v16 *)(s + n - 32);
++        e = *(const __arm64_v16 *)(s + n - 16);
++        *(__arm64_v16 *)d = a;
++        *(__arm64_v16 *)(d + 16) = b;
++        *(__arm64_v16 *)(d + n - 32) = c;
++        *(__arm64_v16 *)(d + n - 16) = e;
++        return dst;
++    }
++    if ((size_t)d - (size_t)s >= n)  /* forward: no destination byte lies ahead of the source */
++    {
++        __arm64_v16 t0 = *(const __arm64_v16 *)(s + n - 64), t1 = *(const __arm64_v16 *)(s + n - 48);
++        __arm64_v16 t2 = *(const __arm64_v16 *)(s + n - 32), t3 = *(const __arm64_v16 *)(s + n - 16);
++        unsigned char *end = d + n;
++
++        while (n > 64)
++        {
++            a = *(const __arm64_v16 *)s;
++            b = *(const __arm64_v16 *)(s + 16);
++            c = *(const __arm64_v16 *)(s + 32);
++            e = *(const __arm64_v16 *)(s + 48);
++            *(__arm64_v16 *)d = a;
++            *(__arm64_v16 *)(d + 16) = b;
++            *(__arm64_v16 *)(d + 32) = c;
++            *(__arm64_v16 *)(d + 48) = e;
++            s += 64;
++            d += 64;
++            n -= 64;
++        }
++        *(__arm64_v16 *)(end - 64) = t0;
++        *(__arm64_v16 *)(end - 48) = t1;
++        *(__arm64_v16 *)(end - 32) = t2;
++        *(__arm64_v16 *)(end - 16) = t3;
++    }
++    else  /* backward */
++    {
++        __arm64_v16 h0 = *(const __arm64_v16 *)s, h1 = *(const __arm64_v16 *)(s + 16);
++        __arm64_v16 h2 = *(const __arm64_v16 *)(s + 32), h3 = *(const __arm64_v16 *)(s + 48);
++        unsigned char *start = d;
++
++        while (n > 64)
++        {
++            a = *(const __arm64_v16 *)(s + n - 16);
++            b = *(const __arm64_v16 *)(s + n - 32);
++            c = *(const __arm64_v16 *)(s + n - 48);
++            e = *(const __arm64_v16 *)(s + n - 64);
++            *(__arm64_v16 *)(d + n - 16) = a;
++            *(__arm64_v16 *)(d + n - 32) = b;
++            *(__arm64_v16 *)(d + n - 48) = c;
++            *(__arm64_v16 *)(d + n - 64) = e;
++            n -= 64;
++        }
++        *(__arm64_v16 *)start = h0;
++        *(__arm64_v16 *)(start + 16) = h1;
++        *(__arm64_v16 *)(start + 32) = h2;
++        *(__arm64_v16 *)(start + 48) = h3;
++    }
++    return dst;
++}
++#endif
++
+ /*********************************************************************
+  *                  memcpy   (NTDLL.@)
+  *
+@@ -103,6 +216,9 @@ int __cdecl memcmp( const void *ptr1, const void *ptr2, size_t n )
+  */
+ void * __cdecl memcpy( void *dst, const void *src, size_t n )
+ {
++#if defined(__aarch64__) || defined(__arm64ec__)
++    return arm64_memmove( dst, src, n );
++#else
+     unsigned char *d = dst;
+     const unsigned char *s = src;
+ 
+@@ -117,6 +233,7 @@ void * __cdecl memcpy( void *dst, const void *src, size_t n )
+         while (n--) *d-- = *s--;
+     }
+     return dst;
++#endif
+ }
+ 
+ 
+@@ -125,6 +242,9 @@ void * __cdecl memcpy( void *dst, const void *src, size_t n )
+  */
+ void * __cdecl memmove( void *dst, const void *src, size_t n )
+ {
++#if defined(__aarch64__) || defined(__arm64ec__)
++    return arm64_memmove( dst, src, n );
++#else
+     unsigned char *d = dst;
+     const unsigned char *s = src;
+ 
+@@ -139,6 +259,7 @@ void * __cdecl memmove( void *dst, const void *src, size_t n )
+         while (n--) *d-- = *s--;
+     }
+     return dst;
++#endif
+ }
+ 
+ 
+-- 
+2.43.0
+

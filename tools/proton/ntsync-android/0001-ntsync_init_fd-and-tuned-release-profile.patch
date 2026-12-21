@@ -1,0 +1,173 @@
+From 04bfb3f3321802b2607658f902860295f707f9bc Mon Sep 17 00:00:00 2001
+From: GameNative-tuned <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:09:57 +0000
+Subject: [PATCH] Add ntsync_init_fd and a tuned release profile
+
+---
+ .cargo/config.toml    |  5 ++++-
+ Cargo.toml            |  7 +++++++
+ include/ntsync_user.h |  5 +++++
+ src/core.rs           | 34 +++++++++++++++++++++++++++-------
+ src/ffi.rs            | 11 +++++++++++
+ 5 files changed, 54 insertions(+), 8 deletions(-)
+
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+index 3708a85..f86b2ec 100644
+--- a/.cargo/config.toml
++++ b/.cargo/config.toml
+@@ -7,7 +7,10 @@ RUST_TEST_THREADS = "1"
+ 
+ # 16 KB page-size alignment required by Google Play (Android 15+) for native libs.
+ [target.aarch64-linux-android]
+-rustflags = ["-C", "link-args=-Wl,-z,max-page-size=16384"]
++# Snapdragon tuning: inline LSE atomics and LDAPR for the shared-region lock
++# and object words (ARMv8.2+ with RCpc). No target-cpu: cortex-x4 would enable SVE2,
++# which the Snapdragon 8 Gen 3 kernel does not expose.
++rustflags = ["-C", "link-args=-Wl,-z,max-page-size=16384", "-C", "target-feature=+lse,+rcpc"]
+ 
+ [target.armv7-linux-androideabi]
+ rustflags = ["-C", "link-args=-Wl,-z,max-page-size=16384"]
+diff --git a/Cargo.toml b/Cargo.toml
+index bdc1733..22fe668 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,3 +11,10 @@ crate-type = ["cdylib", "rlib", "staticlib"]
+ 
+ [dependencies]
+ libc = "0.2"
++
++[profile.release]
++lto = "fat"
++codegen-units = 1
++# Every exported function is extern "C" with no catch_unwind, so a panic
++# already aborts at the FFI boundary; abort skips the unwind tables.
++panic = "abort"
+diff --git a/include/ntsync_user.h b/include/ntsync_user.h
+index 5578fca..20c5ea6 100644
+--- a/include/ntsync_user.h
++++ b/include/ntsync_user.h
+@@ -90,6 +90,11 @@ struct ntsync_wait_args {
+  * Idempotent; all other functions auto-initialize on first use. */
+ int32_t ntsync_init(const char *path);
+ 
++/* Initialize from an open region file descriptor instead of a path (e.g. a
++ * memfd that wineserver created and passed to its clients). An empty fd is
++ * sized and initialized. The caller keeps ownership of `fd`. */
++int32_t ntsync_init_fd(int32_t fd);
++
+ /* Free all objects whose creator process no longer exists. Userspace has no
+  * fd-close-on-death hook, so a launcher/server should call this after a
+  * process exits. Returns the number of freed objects or a negative errno. */
+diff --git a/src/core.rs b/src/core.rs
+index 3652f11..500ec15 100644
+--- a/src/core.rs
++++ b/src/core.rs
+@@ -649,29 +649,34 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+     if fd < 0 {
+         return Err(errno());
+     }
++    let result = try_map_fd(fd);
++    libc::close(fd);
++    result
++}
++
++/// Map and (if empty) initialize the region backing `fd`. The caller keeps
++/// ownership of `fd`; the mapping stays valid after it is closed.
++/// Returns ESTALE when the file does not match this library's layout.
++unsafe fn try_map_fd(fd: i32) -> Result<Region, i32> {
+     // Serialize initialization across processes.
+     if libc::flock(fd, libc::LOCK_EX) != 0 {
+         let e = errno();
+-        libc::close(fd);
+         return Err(e);
+     }
+     let mut st: libc::stat = std::mem::zeroed();
+     if libc::fstat(fd, &mut st) != 0 {
+         let e = errno();
+         libc::flock(fd, libc::LOCK_UN);
+-        libc::close(fd);
+         return Err(e);
+     }
+     if st.st_size != 0 && st.st_size != region_size() as i64 {
+         libc::flock(fd, libc::LOCK_UN);
+-        libc::close(fd);
+         return Err(libc::ESTALE);
+     }
+     let need_init = st.st_size == 0;
+     if need_init && libc::ftruncate(fd, region_size() as _) != 0 {
+         let e = errno();
+         libc::flock(fd, libc::LOCK_UN);
+-        libc::close(fd);
+         return Err(e);
+     }
+     let base = libc::mmap(
+@@ -685,7 +690,6 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+     if base == libc::MAP_FAILED {
+         let e = errno();
+         libc::flock(fd, libc::LOCK_UN);
+-        libc::close(fd);
+         return Err(e);
+     }
+     let region = Region { base: base as *mut u8 };
+@@ -726,11 +730,9 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+     {
+         libc::munmap(base, region_size());
+         libc::flock(fd, libc::LOCK_UN);
+-        libc::close(fd);
+         return Err(libc::ESTALE);
+     }
+     libc::flock(fd, libc::LOCK_UN);
+-    libc::close(fd);
+     Ok(region)
+ }
+ 
+@@ -748,6 +750,24 @@ pub fn init(path: Option<&str>) -> Result<(), Error> {
+     }
+ }
+ 
++/// Initialize (idempotently) with an already open region file descriptor,
++/// e.g. a memfd that wineserver created and passed over its socket. An empty
++/// fd is sized and initialized; the caller keeps ownership of `fd`.
++pub fn init_fd(fd: i32) -> Result<(), Error> {
++    debug_enabled();
++    let result = REGION.get_or_init(|| {
++        if fd < 0 {
++            Err(libc::EBADF)
++        } else {
++            unsafe { try_map_fd(fd) }
++        }
++    });
++    match result {
++        Ok(_) => Ok(()),
++        Err(e) => Err(Error::Init(*e)),
++    }
++}
++
+ fn region() -> Result<&'static Region, Error> {
+     init(None)?;
+     match REGION.get() {
+diff --git a/src/ffi.rs b/src/ffi.rs
+index c7c9154..ad612ef 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -130,6 +130,17 @@ pub unsafe extern "C" fn ntsync_init(path: *const std::ffi::c_char) -> i32 {
+     }
+ }
+ 
++/// Initialize with an open region file descriptor (e.g. a memfd passed by
++/// wineserver). The caller keeps ownership of `fd`. Returns 0 or a negative
++/// errno. Like ntsync_init, the first successful initialization wins.
++#[no_mangle]
++pub extern "C" fn ntsync_init_fd(fd: i32) -> i32 {
++    match core::init_fd(fd) {
++        Ok(()) => 0,
++        Err(e) => errno(e),
++    }
++}
++
+ /// Free all objects whose creator process no longer exists. Returns the
+ /// number of freed objects, or a negative errno.
+ #[no_mangle]
+-- 
+2.43.0
+

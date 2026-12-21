@@ -1,0 +1,267 @@
+From daa9e06323da56deafd0d8104388ba675007b123 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:11:38 +0000
+Subject: [PATCH 06/10] android: back anonymous sections and the userspace
+ ntsync region with memfds
+
+---
+ android/ntsync_android/ntsync_user.h |  8 +++++
+ dlls/ntdll/unix/server.c             | 12 ++++++++
+ dlls/ntdll/unix/sync.c               |  7 +++++
+ server/inproc_sync.c                 | 44 ++++++++++++++++++++++++++--
+ server/mapping.c                     | 39 ++++++++++++++++++++++--
+ server/thread.c                      |  9 +++++-
+ 6 files changed, 112 insertions(+), 7 deletions(-)
+
+diff --git a/android/ntsync_android/ntsync_user.h b/android/ntsync_android/ntsync_user.h
+index 5578fcacb8..d4c7b3e990 100644
+--- a/android/ntsync_android/ntsync_user.h
++++ b/android/ntsync_android/ntsync_user.h
+@@ -83,6 +83,9 @@ struct ntsync_wait_args {
+  * reply, and passes object handles in the fsync_shm_idx reply field instead
+  * of SCM_RIGHTS fd passing. */
+ #define NTSYNC_ANDROID_USED_BY_SERVER 0x7eadfe01
++/* Same, but the region is a memfd that wineserver sends with this value as
++ * the fd handle; the client maps it with ntsync_init_fd(). */
++#define NTSYNC_ANDROID_REGION_FD_BY_SERVER 0x7eadfe03
+ 
+ /* Initialize the shared region. `path` may be NULL to use
+  * $TMPDIR/ntsync_userspace.shm (the caller must export TMPDIR); a layout
+@@ -90,6 +93,11 @@ struct ntsync_wait_args {
+  * Idempotent; all other functions auto-initialize on first use. */
+ int32_t ntsync_init(const char *path);
+ 
++/* Initialize from an open region file descriptor instead of a path (e.g. a
++ * memfd that wineserver created and passed to its clients). An empty fd is
++ * sized and initialized. The caller keeps ownership of `fd`. */
++int32_t ntsync_init_fd(int32_t fd);
++
+ /* Free all objects whose creator process no longer exists. Userspace has no
+  * fd-close-on-death hook, so a launcher/server should call this after a
+  * process exits. Returns the number of freed objects or a negative errno. */
+diff --git a/dlls/ntdll/unix/server.c b/dlls/ntdll/unix/server.c
+index 6714dddd31..402d2051cc 100644
+--- a/dlls/ntdll/unix/server.c
++++ b/dlls/ntdll/unix/server.c
+@@ -1716,6 +1716,18 @@ size_t server_init_process(void)
+             }
+ #ifdef __ANDROID__
+             /* userspace ntsync: no device fd; attach to the shared region */
++            else if (reply->inproc_device == NTSYNC_ANDROID_REGION_FD_BY_SERVER)
++            {
++                /* userspace ntsync in a server-owned memfd region */
++                int region_fd = wine_server_receive_fd( &handle );
++                assert( handle == reply->inproc_device );
++                if (region_fd >= 0 && !ntsync_init_fd( region_fd ))
++                {
++                    inproc_device_fd = 0;
++                    ntsync_userspace = 1;
++                }
++                if (region_fd >= 0) close( region_fd );
++            }
+             else if (reply->inproc_device == NTSYNC_ANDROID_USED_BY_SERVER)
+             {
+                 if (!ntsync_init( NULL ))
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 83dff50d6f..814c106748 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -3765,6 +3765,13 @@ NTSTATUS WINAPI NtCreateSection( HANDLE *handle, ACCESS_MASK access, const OBJEC
+     default:
+         return STATUS_INVALID_PAGE_PROTECTION;
+     }
++#ifdef __ANDROID__
++    /* tell the server that an anonymous section may be mapped executable, so it
++     * backs it with a file rather than a memfd (file_access is otherwise unused
++     * without a file) */
++    if (!file && (protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
++        file_access |= FILE_EXECUTE;
++#endif
+ 
+     if ((ret = alloc_object_attributes( attr, &objattr, &len ))) return ret;
+ 
+diff --git a/server/inproc_sync.c b/server/inproc_sync.c
+index 6c6b4d4cc0..f358f2921f 100644
+--- a/server/inproc_sync.c
++++ b/server/inproc_sync.c
+@@ -53,13 +53,50 @@
+ #include <unistd.h>
+ 
+ #ifdef __ANDROID__
++#include <sys/syscall.h>
++
+ static int ntsync_userspace;  /* 1 when using libntsync_android instead of /dev/ntsync */
++static int ntsync_region_fd = -1;  /* memfd backing the userspace region, passed to clients */
+ 
+ int ntsync_userspace_active(void)
+ {
+     return ntsync_userspace;
+ }
+ 
++int ntsync_userspace_region_fd(void)
++{
++    return ntsync_region_fd;
++}
++
++/* Back the userspace ntsync region with a memfd (RAM) instead of a file under
++ * $TMPDIR, which sits on flash and gets written back while every wait and
++ * signal is storing to it. Clients receive the memfd in init_first_thread.
++ * x86-64 hybrid clients only know the path, so they keep the file region, as
++ * does WINE_NTSYNC_MEMFD=0. */
++static int init_userspace_region(void)
++{
++    const char *env = getenv( "WINE_NTSYNC_MEMFD" );
++    const char *hybrid = getenv( "WINE_HYBRID_X64_LOADER" );
++    int fd;
++
++    if ((!env || atoi( env )) && !(hybrid && *hybrid))
++    {
++#ifdef __NR_memfd_create
++        fd = syscall( __NR_memfd_create, "wine-ntsync", 1 /* MFD_CLOEXEC */ );
++        if (fd >= 0)
++        {
++            if (!ntsync_init_fd( fd ))
++            {
++                ntsync_region_fd = fd;
++                return 0;
++            }
++            close( fd );
++        }
++#endif
++    }
++    return ntsync_init( NULL );
++}
++
+ static int create_ntsync_event( const struct ntsync_event_args *args )
+ {
+     uint32_t handle;
+@@ -116,7 +153,7 @@ int get_inproc_device_fd(void)
+                 }
+                 else close( probe );
+             }
+-            if (fd < 0 && !ntsync_init( NULL ))
++            if (fd < 0 && !init_userspace_region())
+             {
+                 /* userspace ntsync needs no device fd; objects live in a
+                  * shared-memory region every process attaches to */
+@@ -131,8 +168,9 @@ int get_inproc_device_fd(void)
+ #ifdef __ANDROID__
+             if (ntsync_userspace)
+                 fprintf( stderr, force_userspace
+-                                 ? "ntsync: PROTON_NO_KERNEL_NTSYNC set, using userspace ntsync.\n"
+-                                 : "ntsync: no usable /dev/ntsync, using userspace ntsync.\n" );
++                                 ? "ntsync: PROTON_NO_KERNEL_NTSYNC set, using userspace ntsync%s.\n"
++                                 : "ntsync: no usable /dev/ntsync, using userspace ntsync%s.\n",
++                         ntsync_region_fd >= 0 ? " (memfd region)" : "" );
+             else
+ #endif
+             fprintf( stderr, "ntsync: up and running.\n" );
+diff --git a/server/mapping.c b/server/mapping.c
+index 095cb9fdd9..7cc97cdcf5 100644
+--- a/server/mapping.c
++++ b/server/mapping.c
+@@ -33,6 +33,9 @@
+ #ifdef HAVE_LINUX_MEMFD_H
+ # include <linux/memfd.h>
+ #endif
++#ifdef __ANDROID__
++# include <sys/syscall.h>
++#endif
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -394,8 +397,32 @@ static int check_current_dir_for_exec(void)
+     return (ret != MAP_FAILED);
+ }
+ 
++#if defined(__ANDROID__) && defined(__NR_memfd_create)
++/* Android: bionic only has memfd_create() from API 30 on, and kernels before
++ * 6.3 reject MFD_EXEC, so a temp file on flash backed every anonymous section
++ * (including the win32u session/queue/input shared memory). Use the system
++ * call directly, retrying without MFD_EXEC. Sections that may be mapped
++ * executable keep the temp file, as SELinux may refuse PROT_EXEC on a memfd.
++ * WINE_MAPPING_MEMFD=0 disables it. */
++static int create_android_memfd(void)
++{
++    static int enabled = -1;
++    int fd;
++
++    if (enabled == -1)
++    {
++        const char *env = getenv( "WINE_MAPPING_MEMFD" );
++        enabled = !env || atoi( env );
++    }
++    if (!enabled) return -1;
++    fd = syscall( __NR_memfd_create, "wine-mapping", 0x0010U /* MFD_EXEC */ );
++    if (fd == -1 && errno == EINVAL) fd = syscall( __NR_memfd_create, "wine-mapping", 0 );
++    return fd;
++}
++#endif
++
+ /* create a temp file for anonymous mappings */
+-static int create_temp_file( file_pos_t size )
++static int create_temp_file( file_pos_t size, int exec )
+ {
+     static int temp_dir_fd = -1;
+     char tmpfn[16];
+@@ -407,6 +434,12 @@ static int create_temp_file( file_pos_t size )
+         if (grow_file( fd, size )) return fd;
+         close( fd );
+     }
++#elif defined(__ANDROID__) && defined(__NR_memfd_create)
++    if (!exec && (fd = create_android_memfd()) != -1)
++    {
++        if (grow_file( fd, size )) return fd;
++        close( fd );
++    }
+ #endif
+     if (temp_dir_fd == -1)
+     {
+@@ -692,7 +725,7 @@ static int build_shared_mapping( struct mapping *mapping, size_t align_mask, int
+ 
+     /* create a temp file for the mapping */
+ 
+-    if ((shared_fd = create_temp_file( total_size )) == -1) return 0;
++    if ((shared_fd = create_temp_file( total_size, 1 )) == -1) return 0;
+     if (!(file = create_file_for_fd( shared_fd, FILE_GENERIC_READ|FILE_GENERIC_WRITE, 0 ))) return 0;
+ 
+     if (!(buffer = malloc( max_size ))) goto error;
+@@ -1166,7 +1199,7 @@ static struct mapping *create_mapping( struct object *root, const struct unicode
+         }
+         if ((flags & SEC_RESERVE) && !(mapping->committed = create_ranges())) goto error;
+         mapping->size = round_size( mapping->size, page_mask );
+-        if ((unix_fd = create_temp_file( mapping->size )) == -1) goto error;
++        if ((unix_fd = create_temp_file( mapping->size, !!(file_access & FILE_EXECUTE) )) == -1) goto error;
+         if (!(mapping->fd = create_anonymous_fd( &mapping_fd_ops, unix_fd, &mapping->obj,
+                                                  FILE_SYNCHRONOUS_IO_NONALERT ))) goto error;
+         allow_fd_caching( mapping->fd );
+diff --git a/server/thread.c b/server/thread.c
+index dd64030efb..3f70af45e2 100644
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -67,6 +67,7 @@
+ #include "../android/ntsync_android/ntsync_user.h"
+ /* from inproc_sync.c: 1 when using userspace ntsync instead of /dev/ntsync */
+ extern int ntsync_userspace_active(void);
++extern int ntsync_userspace_region_fd(void);
+ #endif
+ 
+ /* thread queues */
+@@ -1863,7 +1864,13 @@ DECL_HANDLER(init_first_thread)
+ #ifdef __ANDROID__
+         /* userspace ntsync needs no device fd; the client attaches to the
+          * shared-memory region itself */
+-        if (ntsync_userspace_active())
++        if (ntsync_userspace_active() && ntsync_userspace_region_fd() >= 0)
++        {
++            /* the region is a memfd: hand it to the client */
++            reply->inproc_device = NTSYNC_ANDROID_REGION_FD_BY_SERVER;
++            send_client_fd( process, ntsync_userspace_region_fd(), reply->inproc_device );
++        }
++        else if (ntsync_userspace_active())
+             reply->inproc_device = NTSYNC_ANDROID_USED_BY_SERVER;
+         else
+ #endif
+-- 
+2.43.0
+

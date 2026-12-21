@@ -1,0 +1,28 @@
+From aa407563ce01336e4f2ededd6f37f2e9707401fd Mon Sep 17 00:00:00 2001
+From: Paul Gofman <pgofman@codeweavers.com>
+Date: Tue, 1 Dec 2026 18:52:20 -0600
+Subject: [PATCH 03/10] fixup! ntdll: Use cached module exception directory
+ table.
+
+CW-Bug-Id: #28112
+(cherry picked from commit 7def94f7603723d5812d610f4f7f6a6899801de4)
+---
+ dlls/ntdll/unwind.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/dlls/ntdll/unwind.c b/dlls/ntdll/unwind.c
+index 093a48dec9..db0a8f709e 100644
+--- a/dlls/ntdll/unwind.c
++++ b/dlls/ntdll/unwind.c
+@@ -411,7 +411,7 @@ PRUNTIME_FUNCTION WINAPI RtlLookupFunctionTable( ULONG_PTR pc, ULONG_PTR *base,
+ #ifdef __arm64ec__
+     if (RtlIsEcCode( pc ))
+     {
+-        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( dllbase );
++        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( (HMODULE)dllbase );
+         if (!metadata) return NULL;
+         *len = metadata->ExtraRFETableSize;
+         return (RUNTIME_FUNCTION *)(*base + metadata->ExtraRFETable);
+-- 
+2.43.0
+

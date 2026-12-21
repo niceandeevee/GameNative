@@ -1,0 +1,72 @@
+From f0a328501c4096795f018686ab4d14b956f752dc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:11:39 +0000
+Subject: [PATCH 07/10] ntdll: Avoid redundant NtYieldExecution and select() in
+ NtDelayExecution (upstream 48d67d33), keeping sleep0_reset
+
+---
+ dlls/ntdll/unix/sync.c | 39 +++++++++++++++++++++------------------
+ 1 file changed, 21 insertions(+), 18 deletions(-)
+
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 814c106748..ef6d69f06b 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -3182,33 +3182,36 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+     {
+         for (;;) select( 0, NULL, NULL, NULL, NULL );
+     }
++    else if (!timeout->QuadPart)
++    {
++        return NtYieldExecution();
++    }
++    else if (timeout->QuadPart < 0)
++    {
++        struct timespec ts, rem;
++        timeout_t diff = -timeout->QuadPart;
++
++        sleep0_reset( timeout );
++        ts.tv_sec  = diff / TICKSPERSEC;
++        ts.tv_nsec = (diff % TICKSPERSEC) * 100;
++        while (nanosleep( &ts, &rem ) == -1 && errno == EINTR)
++            ts = rem;
++    }
+     else
+     {
+         LARGE_INTEGER now;
+-        timeout_t when, diff;
+-
+-        if ((when = timeout->QuadPart) < 0)
+-        {
+-            NtQuerySystemTime( &now );
+-            when = now.QuadPart - when;
+-        }
++        timeout_t when = timeout->QuadPart, diff;
+ 
+         sleep0_reset( timeout );
+-
+-        /* Note that we yield after establishing the desired timeout, but
+-           we only care about the result of the yield for zero timeouts */
+-        status = NtYieldExecution();
+-        if (!when) return status;
+-
+         for (;;)
+         {
+-            struct timeval tv;
++            struct timespec ts;
+             NtQuerySystemTime( &now );
+-            diff = (when - now.QuadPart + 9) / 10;
++            diff = when - now.QuadPart;
+             if (diff <= 0) break;
+-            tv.tv_sec  = diff / 1000000;
+-            tv.tv_usec = diff % 1000000;
+-            if (select( 0, NULL, NULL, NULL, &tv ) != -1) break;
++            ts.tv_sec  = diff / TICKSPERSEC;
++            ts.tv_nsec = (diff % TICKSPERSEC) * 100;
++            if (nanosleep( &ts, NULL ) != -1 || errno != EINTR) break;
+         }
+     }
+     return STATUS_SUCCESS;
+-- 
+2.43.0
+
