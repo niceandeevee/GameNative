@@ -101,6 +101,7 @@
         <item>2.4.1</item>
         <item>2.4.1-gplasync</item>
         <item>2.6.1-gplasync</item>
+        <item>2.7.1-gplasync</item>
     </string-array>
     <string-array name="vkd3d_version_entries">
         <item>2.6</item>
@@ -108,6 +109,7 @@
         <item>2.13</item>
         <item>2.14.1</item>
         <item>3.0b</item>
+        <item>3.2</item>
     </string-array>
     <string-array name="dxvk_max_device_memory_entries">
         <item>0 (Default)</item>

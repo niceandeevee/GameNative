@@ -74,12 +74,17 @@ object DXWrapperDownloader {
         destFile.parentFile?.mkdirs()
 
         try {
-            SteamService.fetchFileWithFallback(
-                fileName = "dxwrapper/${component.name}",
-                dest = destFile,
-                context = context,
-                onProgress = onProgress
-            )
+            if (isGameNativeHosted(component.url)) {
+                SteamService.fetchFileWithFallback(
+                    fileName = "dxwrapper/${component.name}",
+                    dest = destFile,
+                    context = context,
+                    onProgress = onProgress
+                )
+            } else {
+                // Packages published elsewhere (e.g. a GitHub release) have no copy on the mirror.
+                SteamService.fetchFile(component.url, destFile, onProgress)
+            }
             Timber.i("Successfully downloaded dxwrapper: $componentId")
         } catch (e: Exception) {
             Timber.e(e, "Failed to download dxwrapper: $componentId")
@@ -89,6 +94,9 @@ object DXWrapperDownloader {
 
         return@withContext destFile
     }
+
+    internal fun isGameNativeHosted(url: String): Boolean =
+        url.isEmpty() || url.startsWith("https://downloads.gamenative.app/")
 
     private fun assetExists(context: Context, path: String): Boolean {
         return try {
