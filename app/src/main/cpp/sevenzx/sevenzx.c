@@ -20,7 +20,7 @@ typedef struct { ISeekInStream vt; FILE *f; Int64 base; } COffsetStream;
 
 static SRes OffsetRead(const ISeekInStream *p, void *buf, size_t *size)
 {
-    COffsetStream *s = CONTAINER_FROM_VTBL(p, COffsetStream, vt);
+    COffsetStream *s = Z7_CONTAINER_FROM_VTBL(p, COffsetStream, vt);
     size_t n = fread(buf, 1, *size, s->f);
     if (n != *size && ferror(s->f)) return SZ_ERROR_READ;
     *size = n;
@@ -29,7 +29,7 @@ static SRes OffsetRead(const ISeekInStream *p, void *buf, size_t *size)
 
 static SRes OffsetSeek(const ISeekInStream *p, Int64 *pos, ESzSeek origin)
 {
-    COffsetStream *s = CONTAINER_FROM_VTBL(p, COffsetStream, vt);
+    COffsetStream *s = Z7_CONTAINER_FROM_VTBL(p, COffsetStream, vt);
     int whence = origin == SZ_SEEK_SET ? SEEK_SET : origin == SZ_SEEK_CUR ? SEEK_CUR : SEEK_END;
     off_t target = origin == SZ_SEEK_SET ? (off_t)(s->base + *pos) : (off_t)*pos;
     if (fseeko(s->f, target, whence)) return SZ_ERROR_READ;
@@ -90,7 +90,7 @@ int main(int argc, char **argv)
 
     ISzAlloc allocImp = { SzAlloc, SzFree }, allocTempImp = { SzAllocTemp, SzFreeTemp };
     CLookToRead2 look; LookToRead2_CreateVTable(&look, False);
-    look.buf = (Byte *)ISzAlloc_Alloc(&allocImp, 1 << 18); look.bufSize = 1 << 18; look.realStream = &in.vt; LookToRead2_Init(&look);
+    look.buf = (Byte *)ISzAlloc_Alloc(&allocImp, 1 << 18); look.bufSize = 1 << 18; look.realStream = &in.vt; LookToRead2_INIT(&look);
     CrcGenerateTable();
     CSzArEx db; SzArEx_Init(&db);
     SRes res = SzArEx_Open(&db, &look.vt, &allocImp, &allocTempImp);

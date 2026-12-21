@@ -15,6 +15,9 @@ linker = "aarch64-linux-android26-clang"
 # ships these cores with SVE disabled, so an SVE instruction is SIGILL (Verify Files crashed on an
 # S24+ at `index z0.d` in NativeSteamDownload.nativeStart). Older phones without Armv9 would crash
 # in the download engine with this build.
+# --cfg aes_armv8: the `aes` 0.8 crate only compiles its ARMv8 AES backend (runtime-detected, software
+# fallback) behind this cfg; without it every depot chunk is decrypted by the bitsliced software AES.
 rustflags = ["-C", "link-arg=-Wl,-soname,libgndownload.so", "-C", "link-arg=-Wl,-z,max-page-size=16384",
-             "-C", "target-cpu=cortex-a720", "-C", "target-feature=+aes,+sha2,-sve,-sve2"]
+             "-C", "target-cpu=cortex-a720", "-C", "target-feature=+aes,+sha2,-sve,-sve2",
+             "--cfg", "aes_armv8"]
 
