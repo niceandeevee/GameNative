@@ -512,7 +512,6 @@ fun XServerScreen(
 ) {
     // Once per entry, not on every recomposition.
     LaunchedEffect(Unit) { Timber.i("Starting up XServerScreen") }
-    remember { PluviaApp.awaitSystemLibraries() }
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
