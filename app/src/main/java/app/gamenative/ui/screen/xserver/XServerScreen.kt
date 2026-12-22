@@ -1264,7 +1264,6 @@ fun XServerScreen(
         val isGamepad = ExternalController.isGameController(device)
         if (isGamepad) {
             ControllerManager.getInstance().onDeviceConnected(device.id)
-            ui.xServerView?.getxServer()?.winHandler?.setCurrentController(device.id)
             ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
             if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
                 !container.isTouchscreenMode &&
@@ -1610,9 +1609,9 @@ fun XServerScreen(
 
         // A newly added Android input device is assigned after ControllerManager's settle delay.
         // The immediate hot-plug scan below therefore cannot always see that assignment. Refresh
-        // WinHandler again when the delayed assignment changes a slot so the Wine-side virtual pad
+        // WinHandler again when the delayed assignment changes Player 1 so the Wine-side virtual pad
         // is reattached without waiting for another Android input-device event.
-        val slotsChangedListener = ControllerManager.OnSlotsChangedListener {
+        val player1ChangedListener = ControllerManager.OnPlayer1ChangedListener {
             view.post {
                 ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
             }
@@ -1640,14 +1639,13 @@ fun XServerScreen(
             }
         }
 
-        controllerManager.addOnSlotsChangedListener(slotsChangedListener)
+        controllerManager.addOnPlayer1ChangedListener(player1ChangedListener)
         inputManager.registerInputDeviceListener(deviceListener, null)
-        controllerManager.resetSessionActivity()
         scanForExternalDevices()
 
         onDispose {
             inputManager.unregisterInputDeviceListener(deviceListener)
-            controllerManager.removeOnSlotsChangedListener(slotsChangedListener)
+            controllerManager.removeOnPlayer1ChangedListener(player1ChangedListener)
         }
     }
 
@@ -1722,16 +1720,21 @@ fun XServerScreen(
             var handled = false
             if (isGamepad) {
                 val winHandler = ui.xServerView!!.getxServer().winHandler
+                val controllerManager = ControllerManager.getInstance()
                 if (it.event.action == KeyEvent.ACTION_DOWN && it.event.repeatCount == 0 &&
-                    ControllerManager.getInstance().noteGamepadButton(it.event.device.id)
+                    controllerManager.claimPlayer1IfFree(it.event.device.id)
                 ) {
                     winHandler.refreshControllerMappingsForHotplug()
                 }
-                winHandler.setCurrentController(it.event.device.id)
-                handled = ui.physicalControllerHandler?.onKeyEvent(it.event) == true
-                if (!handled) handled = PluviaApp.inputControlsView?.onKeyEvent(it.event) == true
-                // Final fallback to WinHandler passthrough
-                if (!handled) handled = winHandler.onKeyEvent(it.event)
+                if (!controllerManager.isPlayer1Device(it.event.device.id)) {
+                    // Only Player 1 is supported: buttons from any other controller are ignored.
+                    handled = true
+                } else {
+                    handled = ui.physicalControllerHandler?.onKeyEvent(it.event) == true
+                    if (!handled) handled = PluviaApp.inputControlsView?.onKeyEvent(it.event) == true
+                    // Final fallback to WinHandler passthrough
+                    if (!handled) handled = winHandler.onKeyEvent(it.event)
+                }
             }
             if (!handled && isKeyboard) {
                 val isShiftEscPressed = it.event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
@@ -1773,12 +1776,19 @@ fun XServerScreen(
             var handled = false
             if (isGamepad && it.event != null) {
                 val winHandler = ui.xServerView!!.getxServer().winHandler
-                ControllerManager.getInstance().noteGamepadActivity(it.event)
-                winHandler.setCurrentController(it.event.device.id)
-                handled = ui.physicalControllerHandler?.onGenericMotionEvent(it.event) == true
-                if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
-                // Final fallback to WinHandler passthrough
-                if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
+                val controllerManager = ControllerManager.getInstance()
+                if (controllerManager.claimPlayer1OnGamepadMotion(it.event)) {
+                    winHandler.refreshControllerMappingsForHotplug()
+                }
+                if (!controllerManager.isPlayer1Device(it.event.device.id)) {
+                    // Only Player 1 is supported: sticks and triggers of any other controller are ignored.
+                    handled = true
+                } else {
+                    handled = ui.physicalControllerHandler?.onGenericMotionEvent(it.event) == true
+                    if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
+                    // Final fallback to WinHandler passthrough
+                    if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
+                }
             }
             if (PluviaApp.touchpadView?.hasFocus() != true && !PluviaApp.isOverlayPaused &&
                 it.event?.device != null) {

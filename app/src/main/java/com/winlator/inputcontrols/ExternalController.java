@@ -37,7 +37,7 @@ public class ExternalController {
     public static final byte IDX_BUTTON_L2 = 10;
     public static final byte IDX_BUTTON_R2 = 11;
 
-    // Controllers for players 2-4 are created on demand by WinHandler and do not belong to a
+    // Player 1's controller is created on demand by WinHandler and does not belong to a
     // ControlsProfile, so the active profile's tuning is shared. Publishing one immutable object
     // prevents an input event from observing a mixture of old and new values while settings save.
     private static final class StickTuningConfig {

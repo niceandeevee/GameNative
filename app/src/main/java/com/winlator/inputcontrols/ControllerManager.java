@@ -52,23 +52,27 @@ public class ControllerManager {
     private final List<InputDevice> detectedDevices = new ArrayList<>();
     private final SparseArray<String> knownDeviceIdentifiers = new SparseArray<>();
 
-    // Unique identifier of the physical device assigned to Player 1, or null.
-    private String player1Identifier;
-    private final List<OnSlotsChangedListener> slotListeners = new CopyOnWriteArrayList<>();
+    // Unique identifier of the physical device assigned to Player 1, or null. Volatile: WinHandler's
+    // network thread reads it through getPlayer1Identifier().
+    private volatile String player1Identifier;
+    private final List<OnPlayer1ChangedListener> player1Listeners = new CopyOnWriteArrayList<>();
 
     private static final long ASSIGN_SETTLE_MS = 300L;
     private final Map<String, Long> firstSeenByIdentifier = new HashMap<>();
     private final Handler settleHandler = new Handler(Looper.getMainLooper());
     private final Runnable settleAssignRunnable = this::autoAssignConnectedDevices;
-    private final Set<String> sessionActiveIdentifiers = new HashSet<>();
 
-    public interface OnSlotsChangedListener {
-        void onSlotsChanged();
+    public interface OnPlayer1ChangedListener {
+        void onPlayer1Changed();
     }
 
-    // Player 1's saved device. Older versions also saved "controller_slot_1".."controller_slot_3" and
-    // "enabled_slot_0".."enabled_slot_3" for players 2-4; those keys are ignored now.
+    // Player 1's saved device.
     private static final String PREF_PLAYER1_DEVICE = "controller_slot_0";
+    // Saved by older versions for players 2-4 and per-player on/off switches; deleted on startup.
+    private static final String[] LEGACY_PREF_KEYS = {
+            "controller_slot_1", "controller_slot_2", "controller_slot_3",
+            "enabled_slot_0", "enabled_slot_1", "enabled_slot_2", "enabled_slot_3",
+    };
 
 
     /**
@@ -82,6 +86,7 @@ public class ControllerManager {
 
         // On startup, we load saved settings and scan for connected devices.
         player1Identifier = preferences.getString(PREF_PLAYER1_DEVICE, null);
+        removeLegacyPrefs();
         autoAssignConnectedDevices();
     }
 
@@ -123,6 +128,16 @@ public class ControllerManager {
     private void scheduleSettleAssign() {
         settleHandler.removeCallbacks(settleAssignRunnable);
         settleHandler.postDelayed(settleAssignRunnable, ASSIGN_SETTLE_MS + 20L);
+    }
+
+    private void removeLegacyPrefs() {
+        SharedPreferences.Editor editor = null;
+        for (String key : LEGACY_PREF_KEYS) {
+            if (!preferences.contains(key)) continue;
+            if (editor == null) editor = preferences.edit();
+            editor.remove(key);
+        }
+        if (editor != null) editor.apply();
     }
 
     /**
@@ -202,26 +217,26 @@ public class ControllerManager {
         return detectedDevices;
     }
 
-    public void addOnSlotsChangedListener(OnSlotsChangedListener listener) {
-        if (listener != null && !slotListeners.contains(listener)) {
-            slotListeners.add(listener);
+    public void addOnPlayer1ChangedListener(OnPlayer1ChangedListener listener) {
+        if (listener != null && !player1Listeners.contains(listener)) {
+            player1Listeners.add(listener);
         }
     }
 
-    public void removeOnSlotsChangedListener(OnSlotsChangedListener listener) {
-        slotListeners.remove(listener);
+    public void removeOnPlayer1ChangedListener(OnPlayer1ChangedListener listener) {
+        player1Listeners.remove(listener);
     }
 
-    private void notifySlotsChanged() {
-        for (OnSlotsChangedListener listener : slotListeners) {
-            listener.onSlotsChanged();
+    private void notifyPlayer1Changed() {
+        for (OnPlayer1ChangedListener listener : player1Listeners) {
+            listener.onPlayer1Changed();
         }
     }
 
     private void assignPlayer1(String deviceIdentifier) {
         player1Identifier = deviceIdentifier;
         saveAssignment();
-        notifySlotsChanged();
+        notifyPlayer1Changed();
     }
 
     /**
@@ -229,6 +244,11 @@ public class ControllerManager {
      */
     public void unassignPlayer1() {
         assignPlayer1(null);
+    }
+
+    /** Identifier of the device assigned to Player 1, or null. Safe to call from any thread. */
+    public String getPlayer1Identifier() {
+        return player1Identifier;
     }
 
     /**
@@ -338,37 +358,27 @@ public class ControllerManager {
         }
     }
 
-    public void resetSessionActivity() {
-        sessionActiveIdentifiers.clear();
-    }
-
-    public void noteGamepadActivity(MotionEvent event) {
-        if (isRealGamepadMotion(event)) markActive(event.getDeviceId());
-    }
-
-    public boolean noteGamepadButton(int deviceId) {
-        markActive(deviceId);
-        if (isPlayer1Device(deviceId)) return false;
-        InputDevice occupant = getPlayer1Device();
-        if (occupant == null) {
-            String deviceIdentifier = getDeviceIdentifierForDeviceId(deviceId);
-            if (deviceIdentifier == null) return false;
-            assignPlayer1(deviceIdentifier);
-            Log.i(TAG, "deviceId=" + deviceId + " claimed empty Player 1");
-            return true;
-        }
-        String occupantIdentifier = getDeviceIdentifier(occupant);
-        if (occupantIdentifier == null || sessionActiveIdentifiers.contains(occupantIdentifier)) return false;
-        String deviceIdentifier = getDeviceIdentifierForDeviceId(deviceId);
+    /**
+     * Gives Player 1 to this controller when Player 1 has no connected controller, e.g. a pad that
+     * reconnected and has not settled yet. A controller pressed while Player 1 is connected is ignored.
+     * @return True if the controller was assigned to Player 1.
+     */
+    public boolean claimPlayer1IfFree(int deviceId) {
+        if (isPlayer1Device(deviceId) || getPlayer1Device() != null) return false;
+        InputDevice device = inputManager.getInputDevice(deviceId);
+        if (!isGameController(device)) return false;
+        String deviceIdentifier = getDeviceIdentifier(device);
         if (deviceIdentifier == null) return false;
+        knownDeviceIdentifiers.put(deviceId, deviceIdentifier);
+        scanForDevices();
         assignPlayer1(deviceIdentifier);
-        Log.i(TAG, "deviceId=" + deviceId + " displaced idle Player 1");
+        Log.i(TAG, "deviceId=" + deviceId + " claimed empty Player 1");
         return true;
     }
 
-    private void markActive(int deviceId) {
-        String identifier = getDeviceIdentifierForDeviceId(deviceId);
-        if (identifier != null) sessionActiveIdentifiers.add(identifier);
+    /** {@link #claimPlayer1IfFree} for a stick, trigger or d-pad movement past a small threshold. */
+    public boolean claimPlayer1OnGamepadMotion(MotionEvent event) {
+        return isRealGamepadMotion(event) && claimPlayer1IfFree(event.getDeviceId());
     }
 
     private static boolean isRealGamepadMotion(MotionEvent event) {

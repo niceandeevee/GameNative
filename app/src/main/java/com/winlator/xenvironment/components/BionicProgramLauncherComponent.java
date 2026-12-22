@@ -212,6 +212,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         File memFile = new File("/data/data/app.gamenative/files/imagefs/tmp/gamepad.mem");
         memFile.getParentFile().mkdirs();
+        // Older versions also made gamepad1.mem..gamepad3.mem for players 2-4; remove the leftovers.
+        for (int i = 1; i <= 3; i++) {
+            new File(memFile.getParentFile(), "gamepad" + i + ".mem").delete();
+        }
         try (RandomAccessFile raf = new RandomAccessFile(memFile, "rw")) {
             raf.setLength(64);
         } catch (IOException e) {
