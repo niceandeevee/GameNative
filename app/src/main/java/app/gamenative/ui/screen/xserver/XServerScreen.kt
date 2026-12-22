@@ -2573,17 +2573,6 @@ fun XServerScreen(
                             // Autostart performance driver after environment is set up
                             PowerManager.autoStart(container.rootDir)
 
-                            // Record the game process for ContainerAffinity
-                            container.executablePath
-                                .substringAfterLast('/')
-                                .substringAfterLast('\\')
-                                .takeIf { it.isNotEmpty() }
-                                ?.let { name ->
-                                    // Remove .exe extension if present, then add it back
-                                    val baseName = name.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), "")
-                                    PowerManager.recordGameProcess("$baseName.exe")
-                                }
-
                             if (!PluviaApp.isActivityInForeground && !neverSuspend) {
                                 PluviaApp.xEnvironment?.onPause()
                                 if (manualResumeMode) {

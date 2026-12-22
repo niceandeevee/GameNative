@@ -14,13 +14,11 @@ import app.gamenative.powercontrol.drivers.SamsungPerformanceDriver
 import app.gamenative.powercontrol.metrics.MetricsSnapshot
 import app.gamenative.powercontrol.metrics.PerformanceMetricsCollector
 import app.gamenative.powercontrol.profiles.PerformancePreset
-import com.winlator.container.Container
 import com.winlator.xserver.extensions.PresentExtension
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
-import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 
@@ -112,29 +110,10 @@ object PowerManager {
     var latestMetrics: MetricsSnapshot? = null
 
     /**
-     * Process name of this session's game, recorded by [recordGameProcess] while power control
-     * is enabled, or null otherwise. [ContainerAffinity] leaves this process out of the gamescope
-     * mask while [ownsGameAffinity] is true.
-     */
-    @Volatile
-    var pinnedGameProcessName: String? = null
-        private set
-
-    /**
-     * True when the container carries no explicit CPU list, so the game affinity is not the
-     * user's own choice. False when the container has its own list, which the winhandler applies
-     * to every thread of the game anyway.
-     */
-    @Volatile
-    var ownsGameAffinity: Boolean = false
-        private set
-
-    /**
      * Autostart with contain dir and application context
      */
     fun autoStart(rootDir: File) {
         containerDir = rootDir
-        resolveGameAffinityOwnership()
         loadCurrentProfile()
         if (isProfilePowerControlEnabled()) {
             startPowerControl()
@@ -241,8 +220,6 @@ object PowerManager {
         fpsCapApplier = null
         frameSampleStride = 1
         containerDir = null
-        pinnedGameProcessName = null
-        ownsGameAffinity = false
     }
 
     /**
@@ -773,77 +750,6 @@ object PowerManager {
         } catch (e: Exception) {
             Timber.tag("PowerManager").e(e, "Failed to save power profile")
         }
-    }
-
-    // ========================================
-    // Game Process
-    // ========================================
-
-    /**
-     * Records the game process of this session while power control is enabled, see
-     * [pinnedGameProcessName].
-     */
-    fun recordGameProcess(processName: String) {
-        if (!isProfilePowerControlEnabled()) return
-        pinnedGameProcessName = processName
-    }
-
-    /**
-     * Expands a core list such as `4-6,7` or `0,1,2` into the core numbers it names.
-     */
-    internal fun parseCpuList(value: String): Set<Int> {
-        val cores = mutableSetOf<Int>()
-        value.split(',').forEach { part ->
-            val range = part.trim().split('-')
-            when (range.size) {
-                1 -> range[0].toIntOrNull()?.let { cores.add(it) }
-                2 -> {
-                    val from = range[0].toIntOrNull()
-                    val to = range[1].toIntOrNull()
-                    if (from != null && to != null && to >= from) cores.addAll(from..to)
-                }
-            }
-        }
-        return cores
-    }
-
-    /**
-     * Decides once per session whether the container's own CPU list owns the game affinity. A
-     * container with an explicit CPU list keeps its own pin, anything else (no list, or the
-     * all-cores default) does not.
-     */
-    private fun resolveGameAffinityOwnership() {
-        val cpuList = containerCpuList(containerDir)
-        // Both the all-cores list older containers store and the current default count as "no list".
-        val allCores = parseCpuList(Container.getAllCPUList())
-        val defaultCores = parseCpuList(Container.getFallbackCPUList())
-        val explicit = cpuList != null && parseCpuList(cpuList).let { it != allCores && it != defaultCores }
-        ownsGameAffinity = !explicit
-
-        if (explicit) {
-            Timber.tag("PowerManager").i(
-                "Container CPU list is $cpuList, the container owns the game affinity this session"
-            )
-        } else {
-            Timber.tag("PowerManager").i(
-                "Container CPU list is ${cpuList ?: "unset"}, the container does not own the game affinity this session"
-            )
-        }
-    }
-
-    /**
-     * The CPU list the container stores, or null when it has none.
-     */
-    private fun containerCpuList(dir: File?): String? {
-        if (dir == null) return null
-        return runCatching {
-            val container = Container(dir.name.substringAfterLast('-'))
-            container.rootDir = dir
-            container.loadData(JSONObject(container.containerJson))
-            container.getCPUList(false)
-        }.onFailure {
-            Timber.tag("PowerManager").w(it, "Failed to read the CPU list of ${dir.absolutePath}")
-        }.getOrNull()
     }
 
     /**
