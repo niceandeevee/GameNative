@@ -6,7 +6,6 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -Wno-unused-function -Wimplicit-function
 set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} -s")
 
 include(${CMAKE_CURRENT_LIST_DIR}/lto.cmake)
-add_subdirectory(virglrenderer)
 add_subdirectory(lsfg-vk-android/thirdparty/dxbc EXCLUDE_FROM_ALL)
 add_subdirectory(patchelf)
 include(extras/adrenotools-patched.cmake)

@@ -11,8 +11,7 @@ import com.winlator.xserver.Drawable;
 import com.winlator.xserver.XServer;
 
 /**
- * Legacy OpenGL ES X-server view. Used for containers that rely on the VirGL
- * passthrough, which needs an EGL context shared from the X server's renderer.
+ * Legacy OpenGL ES X-server view. Used for containers whose display renderer is "gl".
  *
  * The Vulkan-backed default lives in {@link XServerView}.
  */

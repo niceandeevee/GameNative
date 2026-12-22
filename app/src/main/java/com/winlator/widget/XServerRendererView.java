@@ -8,7 +8,7 @@ import com.winlator.xserver.XServer;
 /**
  * Renderer-agnostic view methods that the X server and shared infra need.
  * Implemented by {@link XServerView} (Vulkan/SurfaceView) and
- * {@link XServerViewGL} (legacy GLSurfaceView, used for the VirGL path).
+ * {@link XServerViewGL} (legacy GLSurfaceView, used for the "gl" display renderer).
  */
 public interface XServerRendererView {
     Context getContext();

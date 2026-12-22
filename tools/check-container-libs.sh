@@ -28,7 +28,7 @@ for archive in "$ASSETS"/*.tzst; do
     done < <(find "$WORK/$id" -type f -name '*.so*')
 done
 
-for id in wrapper wrapper-v2 wrapper-gamenative wrapper-legacy wrapper-leegao; do
+for id in wrapper wrapper-v2 wrapper-legacy wrapper-leegao; do
     url="$(grep -o "https://[^\"]*/graphics_driver/$id-[0-9.]*\.tzst" "$MANIFEST" || true)"
     if [ -z "$url" ]; then
         echo "graphics_driver_download.json has no dated archive for $id" >&2

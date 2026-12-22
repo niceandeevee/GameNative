@@ -366,15 +366,10 @@ class ContainerFilesDownloaderTest {
         val wincomponentManifest = lenientJson
             .decodeFromString<WinComponentDownloader.WinComponentManifest>(wincomponentJson)
 
-        val coreDriverJson = context.assets.open(CoreDriverDownloader.CORE_DRIVERS_MANIFEST_FILE).bufferedReader().use { it.readText() }
-        val coreDriverManifest = lenientJson
-            .decodeFromString<CoreDriverDownloader.CoreDriverManifest>(coreDriverJson)
-
         val containerFilesIds = containerFilesManifest.components.map { it.id }.toSet()
         val graphicsDriverIds = graphicsDriverManifest.components.map { it.id }.toSet()
         val dxwrapperIds = dxwrapperManifest.components.map { it.id }.toSet()
         val wincomponentIds = wincomponentManifest.components.map { it.id }.toSet()
-        val coreDriverIds = coreDriverManifest.components.map { it.id }.toSet()
 
         assertTrue(
             "Container files and Graphics driver manifests should not have overlapping IDs",
@@ -387,10 +382,6 @@ class ContainerFilesDownloaderTest {
         assertTrue(
             "Container files and WinComponent manifests should not have overlapping IDs",
             containerFilesIds.intersect(wincomponentIds).isEmpty()
-        )
-        assertTrue(
-            "Container files and Core driver manifests should not have overlapping IDs",
-            containerFilesIds.intersect(coreDriverIds).isEmpty()
         )
     }
 

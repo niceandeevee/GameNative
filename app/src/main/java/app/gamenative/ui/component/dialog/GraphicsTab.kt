@@ -86,40 +86,6 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                     state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
                 },
             )
-            // Wrapper-gamenative only: BCn transcoder (CPU/GPU) and texture quality (low/high).
-            // Both are stored in graphicsDriverConfig and turned into WRAPPER_* env vars on boot.
-            if (config.graphicsDriver.equals("wrapper-gamenative", ignoreCase = true)) {
-                val transcoderValue = KeyValueSet(config.graphicsDriverConfig).get("transcoder", "cpu")
-                SettingsListDropdown(
-                    colors = settingsTileColors(),
-                    title = { Text(text = stringResource(R.string.transcoder)) },
-                    value = if (transcoderValue.equals("gpu", ignoreCase = true)) 1 else 0,
-                    items = listOf(
-                        stringResource(R.string.transcoder_cpu),
-                        stringResource(R.string.transcoder_gpu),
-                    ),
-                    onItemSelected = { idx ->
-                        val cfg = KeyValueSet(config.graphicsDriverConfig)
-                        cfg.put("transcoder", if (idx == 1) "gpu" else "cpu")
-                        state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
-                    },
-                )
-                val qualityValue = KeyValueSet(config.graphicsDriverConfig).get("quality", "low")
-                SettingsListDropdown(
-                    colors = settingsTileColors(),
-                    title = { Text(text = stringResource(R.string.wrapper_quality)) },
-                    value = if (qualityValue.equals("high", ignoreCase = true)) 1 else 0,
-                    items = listOf(
-                        stringResource(R.string.wrapper_quality_low),
-                        stringResource(R.string.wrapper_quality_high),
-                    ),
-                    onItemSelected = { idx ->
-                        val cfg = KeyValueSet(config.graphicsDriverConfig)
-                        cfg.put("quality", if (idx == 1) "high" else "low")
-                        state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
-                    },
-                )
-            }
             // Display Server: decides whether the X11 renderer below is used.
             val displayServerIds = listOf(Container.DISPLAY_SERVER_X11, Container.DISPLAY_SERVER_GAMESCOPE)
             val displayServerLabels = listOf(
@@ -212,7 +178,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                 )
             }
             DxWrapperSection(state)
-            // Bionic: Exposed Vulkan Extensions (same UI as Vortek)
+            // Bionic: Exposed Vulkan Extensions
             SettingsMultiListDropdown(
                 colors = settingsTileColors(),
                 title = { Text(text = stringResource(R.string.exposed_vulkan_extensions)) },
@@ -238,7 +204,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                     state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
                 },
             )
-            // Bionic: Max Device Memory (same as Vortek)
+            // Bionic: Max Device Memory
             run {
                 val memValues = listOf("0", "512", "1024", "2048", "4096")
                 val memLabels = listOf("0 MB", "512 MB", "1024 MB", "2048 MB", "4096 MB")
@@ -413,7 +379,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
             }
         }
         else {
-            // Non-bionic: existing driver/version UI and Vortek-specific options
+            // Non-bionic: driver/version UI
             SettingsListDropdown(
                 colors = settingsTileColors(),
                 title = { Text(text = stringResource(R.string.graphics_driver)) },
@@ -443,8 +409,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
         }
 
         // Frame Generation (LSFG) — hooks the Vulkan swapchain for
-        // transparent frame generation. Only effective on Bionic containers
-        // with a Vortek/Adreno graphics driver.
+        // transparent frame generation. Only effective on Bionic containers.
         // In-game upscaling: replaces the game's own DLSS / FSR / XeSS calls (Bionic only).
         if (config.containerVariant.equals(Container.BIONIC, ignoreCase = true)) NeuralscaleRows(state)
 

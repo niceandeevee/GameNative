@@ -98,7 +98,7 @@ if [ -n "$WRAPPERS_VERSION" ]; then
     ASSETS="$REPO/app/src/legacy/assets/graphics_driver"
     UPLOAD="$BUILD/wrappers-$WRAPPERS_VERSION"
     mkdir -p "$UPLOAD"
-    for id in wrapper wrapper-v2 wrapper-gamenative wrapper-legacy wrapper-leegao; do
+    for id in wrapper wrapper-v2 wrapper-legacy wrapper-leegao; do
         work="$BUILD/repack-$id"
         rm -rf "$work"; mkdir -p "$work"
         zstd -dc "$ASSETS/$id.tzst" | tar -xpf - -C "$work"

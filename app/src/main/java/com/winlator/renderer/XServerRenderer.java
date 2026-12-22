@@ -6,7 +6,7 @@ import com.winlator.widget.XServerRendererView;
 /**
  * Shared surface used by the X server and call sites that don't care whether
  * the compositor is the Vulkan-backed {@link VulkanRenderer} or the legacy
- * OpenGL {@link GLRenderer} (only kept alive for the VirGL passthrough path).
+ * OpenGL {@link GLRenderer} (used when the display renderer is "gl").
  */
 public interface XServerRenderer {
     boolean isFullscreen();

@@ -28,9 +28,6 @@ public class ContentsManager {
     public static final String REMOTE_PROFILES_URL = "https://raw.githubusercontent.com/longjunyu2/winlator/main/content/metadata.json";
     public static final String[] TURNIP_TRUST_FILES = {"${libdir}/libvulkan_freedreno.so", "${libdir}/libvulkan.so.1",
             "${sharedir}/vulkan/icd.d/freedreno_icd.aarch64.json", "${libdir}/libGL.so.1", "${libdir}/libglapi.so.0"};
-    public static final String[] VORTEK_TRUST_FILES = {"${libdir}/libvulkan_vortek.so", "${libdir}/libvulkan_freedreno.so",
-            "${sharedir}/vulkan/icd.d/vortek_icd.aarch64.json"};
-    public static final String[] VIRGL_TRUST_FILES = {"${libdir}/libGL.so.1", "${libdir}/libglapi.so.0"};
     public static final String[] WRAPPER_TRUST_FILES = {"${libdir}/libvulkan_wrapper.so",
             "${sharedir}/vulkan/icd.d/wrapper_icd.aarch64.json", "${libdir}/libmain_hook.so", "${libdir}/libhook_impl.so",
             "${libdir}/libadrenotools.so", "${libdir}/libgsl_alloc_hook.so", "${libdir}/libfile_redirect_hook.so"};
@@ -58,7 +55,6 @@ public class ContentsManager {
         CONTENT_MAIN_DIR_NAME("contents"),
         CONTENT_WINE_DIR_NAME("wine"),
         CONTENT_TURNIP_DIR_NAME("turnip"),
-        CONTENT_VIRGL_DIR_NAME("virgl"),
         CONTENT_DXVK_DIR_NAME("dxvk"),
         CONTENT_VKD3D_DIR_NAME("vkd3d");
 
@@ -535,8 +531,6 @@ public class ContentsManager {
 
                 String[] paths = switch (type) {
                     case CONTENT_TYPE_TURNIP -> TURNIP_TRUST_FILES;
-                    case CONTENT_TYPE_VORTEK -> VORTEK_TRUST_FILES;
-                    case CONTENT_TYPE_VIRGL -> VIRGL_TRUST_FILES;
                     case CONTENT_TYPE_WRAPPER -> WRAPPER_TRUST_FILES;
                     case CONTENT_TYPE_DXVK -> DXVK_TRUST_FILES;
                     case CONTENT_TYPE_VKD3D -> VKD3D_TRUST_FILES;

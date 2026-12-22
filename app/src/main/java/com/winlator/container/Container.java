@@ -286,10 +286,6 @@ public class Container {
 
     public void setDisplayServer(String v) { this.displayServer = v; }
 
-    public static String defaultDisplayServer(boolean isAdreno) {
-        return isAdreno ? DISPLAY_SERVER_GAMESCOPE : DISPLAY_SERVER_X11;
-    }
-
     public static boolean isX11Display(String containerVariant, String displayServer) {
         return !BIONIC.equalsIgnoreCase(containerVariant) || !DISPLAY_SERVER_GAMESCOPE.equalsIgnoreCase(displayServer);
     }
@@ -1092,6 +1088,17 @@ public class Container {
 
     }
 
+    private static final String[] REMOVED_GRAPHICS_DRIVERS = {"vortek", "virgl", "llvmpipe", "zink", "adreno", "sd-8-elite"};
+
+    private static boolean isRemovedGraphicsDriver(String graphicsDriver) {
+        String id = graphicsDriver.toLowerCase(Locale.ENGLISH);
+        if (id.equals("wrapper-gamenative")) return true;
+        for (String removed : REMOVED_GRAPHICS_DRIVERS) {
+            if (id.equals(removed) || id.startsWith(removed + "-")) return true;
+        }
+        return false;
+    }
+
     public static void checkObsoleteOrMissingProperties(JSONObject data) {
         try {
             if (!data.has("displayRendererMode") && data.has("useLegacyRenderer")) {
@@ -1135,8 +1142,11 @@ public class Container {
                 if (graphicsDriver.equals("turnip-zink")) {
                     data.put("graphicsDriver", "turnip");
                 }
-                else if (graphicsDriver.equals("llvmpipe")) {
-                    data.put("graphicsDriver", "virgl");
+                else if (isRemovedGraphicsDriver(graphicsDriver)) {
+                    // The Vortek, VirGL, Zink, Qualcomm stock (Adreno, SD 8 Elite) and Wrapper-gamenative
+                    // drivers are gone: such containers load as Wrapper with the default Turnip config.
+                    data.put("graphicsDriver", getDefaultGraphicsDriver());
+                    data.put("graphicsDriverConfig", getDefaultGraphicsDriverConfig());
                 }
             }
 

@@ -105,14 +105,12 @@ internal suspend fun installMissingComponentsForConfig(
     gameId: Int,
     configJson: kotlinx.serialization.json.JsonObject,
     matchType: String,
-    matchedGpu: String = "",
     preserveConfigValues: Boolean = false,
 ): Boolean {
     val missingRequests = BestConfigService.resolveMissingManifestInstallRequests(
         context = context,
         configJson = configJson,
         matchType = matchType,
-        matchedGpu = matchedGpu,
         preserveConfigValues = preserveConfigValues,
     )
     if (missingRequests.isEmpty()) return true

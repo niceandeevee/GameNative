@@ -207,7 +207,6 @@ object ManifestComponentHelper {
      * container / driver / wrapper configuration.
      *
      * This centralizes the logic for:
-     * - Detecting \"Vortek-like\" drivers
      * - Applying Vulkan-version constraints on older devices
      * - Selecting between constrained, bionic, and base DXVK lists
      */

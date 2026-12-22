@@ -249,7 +249,7 @@ class MainActivity : ComponentActivity() {
         controllerInputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
         controllerInputManager?.registerInputDeviceListener(controllerDeviceListener, null)
 
-        ContainerUtils.setContainerDefaults(applicationContext)
+        ContainerUtils.setContainerDefaults()
 
         handleLaunchIntent(intent)
 

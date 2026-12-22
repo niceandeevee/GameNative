@@ -561,10 +561,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         envVars.put("__EGL_VENDOR_LIBRARY_DIRS", gsDir + "/share/glvnd/egl_vendor.d");
         envVars.put("WLR_XWAYLAND", gsDir + "/bin/Xwayland");
 
-        // Non-Adreno (system Vulkan driver): glamor over zink stalls Xwayland, and Vulkan guests present through the shim.
-        if (!new File("/dev/kgsl-3d0").exists())
-            envVars.put("XWAYLAND_NO_GLAMOR", "1");
-
         // wlroots binds the X11 sockets here; gamescope's libX11 would resolve ":0" to a build-host dir, so it gets the socket path.
         String x11SocketDir = rootDir.getPath() + "/usr/tmp";
         new File(x11SocketDir).mkdirs();

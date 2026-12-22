@@ -181,43 +181,6 @@ public abstract class GPUInformation {
         return gpuInfo.get("version");
     }
 
-    public static boolean isAdreno6xx(Context context) {
-        return getRenderer(context).toLowerCase(Locale.ENGLISH).matches(".*adreno[^6]+6[0-9]{2}.*");
-    }
-
-    public static boolean isAdreno8Elite(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        // “adreno … 83x / 84x / 85x”
-        return r.contains("adreno") && r.matches(".*\\b8(3[0-9]|4[0-9]|5[0-9])\\b.*");
-    }
-
-    public static boolean isAdreno8EliteGen5(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\b8(4[0-9]|5[0-9])\\b.*");
-    }
-
-    /** Adreno 85x (Snapdragon 8 Elite Gen 6). Also matched by {@link #isAdreno8EliteGen5}. */
-    public static boolean isAdreno85x(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\b85[0-9]\\b.*");
-    }
-
-    /**
-     * Detects the Adreno A12 family (e.g. renderer "Adreno (TM) A12").
-     * A12 is a distinct family from the numeric 8-Elite parts (84x/85x), so its
-     * alphanumeric model token cannot collide with the numeric family regexes.
-     */
-    public static boolean isAdrenoA12(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\ba12\\b.*");
-    }
-
-    public static boolean isTurnipCapable(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        // match “adreno 610…699” or “adreno 710…799”
-        return r.contains("adreno") && r.matches(".*\\b[67][0-9]{2}\\b.*");
-    }
-
     /**
      * Detects Adreno 710-, 720-, or 732-class GPUs.
      *
@@ -229,29 +192,9 @@ public abstract class GPUInformation {
         return r.contains("adreno") && r.matches(".*\\b(710|720|732)\\b.*");
     }
 
-    /** Adreno 700-709 (entry-level parts paired with older CPU cores). */
-    public static boolean isAdreno70x(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\b70[0-9]\\b.*");
-    }
-
     public static boolean isAdreno740(Context context) {
         String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
         return r.contains("adreno") && r.matches(".*\\b740\\b.*");
-    }
-
-
-    public static boolean isAdrenoGPU(Context context) {
-        return getRenderer(null, context).toLowerCase().contains("adreno");
-    }
-
-    public static boolean isDriverSupported(String driverName, Context context) {
-        if (!isAdrenoGPU(context) && !driverName.equals("System"))
-            return false;
-
-        String renderer = getRenderer(driverName, context);
-
-        return !renderer.toLowerCase().contains("unknown");
     }
 
     // This method appears to crash on several devices

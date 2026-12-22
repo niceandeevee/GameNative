@@ -10,7 +10,7 @@ import timber.log.Timber
 import java.io.File
 
 /**
- * Utility for downloading graphics driver components (Turnip, Zink, Virgl, Vortek, Adrenotools, Wrappers) from the manifest server.
+ * Utility for downloading graphics driver components (Turnip, Adrenotools, Wrappers) from the manifest server.
  * Supports fallback to bundled assets for backward compatibility.
  */
 object GraphicsDriverDownloader {
@@ -38,7 +38,7 @@ object GraphicsDriverDownloader {
      * Ensures a graphics driver component is available, either from cache, server download, or bundled assets.
      *
      * @param context Android context
-     * @param componentId Component identifier (e.g., "turnip-25.3.0", "vortek-2.1")
+     * @param componentId Component identifier (e.g., "turnip-25.3.0", "wrapper")
      * @param onProgress Progress callback (0.0 to 1.0)
      * @return File pointing to the downloaded component, or null if using bundled assets (legacy variant)
      */

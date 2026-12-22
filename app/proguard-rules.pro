@@ -44,8 +44,8 @@
 # whole package as written, R8 may optimize it, except for what native code or reflection reaches:
 # - classes that declare native methods: kept whole by the "-if class * { native <methods>; }" rule
 #   further down (their natives, and the callbacks/fields their library reads back, e.g.
-#   XConnectorEpoll.handleNewConnection, GPUImage/AHBImage.setStride, VortekRendererComponent's
-#   getWindowWidth/getWindowHardwareBuffer); the names of classes in native descriptors are kept too.
+#   XConnectorEpoll.handleNewConnection, GPUImage/AHBImage.setStride); the names of classes in
+#   native descriptors are kept too.
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
@@ -53,8 +53,8 @@
 #   com/winlator/contents/AdrenotoolsManager, kept whole further down. No other "com/winlator/"
 #   string exists in any bundled .so (main and modern jniLibs).
 # - members native code may look up by name (GetMethodID/GetFieldID/GetStatic*ID) on objects passed in
-#   from Java. Some libraries are prebuilt without source here (libvortekrenderer, libwinlator,
-#   libwinlator_11, libhook_impl, libmain_hook), so this list is every identifier string found in
+#   from Java. Some libraries are prebuilt without source here (libwinlator, libwinlator_11,
+#   libhook_impl, libmain_hook), so this list is every identifier string found in
 #   any bundled .so (strings of main/ and modern/ jniLibs/arm64-v8a) that also occurs in the
 #   com.winlator sources, minus Java keywords and capitalised type/constant names. Keeping a name
 #   that native code never uses only costs that member its renaming/optimization.
@@ -302,7 +302,7 @@
 # Java members up by name and signature (GetMethodID / GetFieldID), which nothing in bytecode shows,
 # so every class that declares native methods is kept whole: its natives and the callbacks and
 # fields the same native library reaches back into (XConnectorEpoll.handleNewConnection,
-# GPUImage/AHBImage.setStride, VirGLRendererComponent.flushFrontbuffer, ...).
+# GPUImage/AHBImage.setStride, ...).
 -if class * { native <methods>; }
 -keep class <1> { *; }
 

@@ -133,7 +133,6 @@ import app.gamenative.utils.AssetUtils
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.ExtractionFingerprint
 import app.gamenative.utils.FexCodeCaches
-import app.gamenative.utils.downloader.CoreDriverDownloader
 import app.gamenative.utils.protonFixes.CommonControlsV6
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.DotNetCoreDetector
@@ -224,8 +223,6 @@ import com.winlator.xenvironment.components.MicrophoneComponent
 import com.winlator.xenvironment.components.PulseAudioComponent
 import com.winlator.xenvironment.components.SteamClientComponent
 import com.winlator.xenvironment.components.SysVSharedMemoryComponent
-import com.winlator.xenvironment.components.VirGLRendererComponent
-import com.winlator.xenvironment.components.VortekRendererComponent
 import com.winlator.xenvironment.components.WineRequestComponent
 import com.winlator.xenvironment.components.XServerComponent
 import com.winlator.xserver.Keyboard
@@ -2193,11 +2190,8 @@ fun XServerScreen(
             xServerToUse.setForceRelativeMouseMovement(GameInputCompatibility.needsWin32RelativeMouse(appId))
             xServerToUse.setFreeExtensionResourcesOnClose(LinuxFexHybrid.isEnabled(container))
 
-            // VirGL containers always need GL (shared EGL context for the
-            // VirGL passthrough). Default to the legacy GL renderer for all
-            // other containers as well. Uncheck the per-container useLegacyRenderer
-            // setting to switch to the Vulkan renderer.
-            val useGLRenderer = isX11Display && (container.graphicsDriver == "virgl" || container.displayRenderer.equals("gl", true))
+            // The legacy GL renderer is used when the container's display renderer is "gl".
+            val useGLRenderer = isX11Display && container.displayRenderer.equals("gl", true)
             // Before the first drawable: the SurfaceFlinger display renderer hands its window buffers to
             // surfaceflinger, so they follow the same scan-out layout rule as the gamescope daemon's pool.
             if (isX11Display) AHBImage.setCpuScanoutRgba(resolveScanoutLayout(container) == "rgba")
@@ -4115,22 +4109,11 @@ private fun shiftXEnvironmentToContext(
     if (micComponent != null) {
         environment.addComponent(micComponent)
     }
-    var virglComponent: VirGLRendererComponent? =
-        xEnvironment.getComponent<VirGLRendererComponent>(VirGLRendererComponent::class.java)
-    if (virglComponent != null) {
-        virglComponent.stop()
-        virglComponent = VirGLRendererComponent(
-            xServer,
-            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.VIRGL_SERVER_PATH),
-        )
-        environment.addComponent(virglComponent)
-    }
 
     FileUtils.clear(XEnvironment.getTmpDir(context))
     sysVSharedMemoryComponent.start()
     xServerComponent.start()
     networkInfoComponent.start()
-    virglComponent?.start()
     // environment.startEnvironmentComponents()
 
     return environment
@@ -4624,25 +4607,6 @@ private fun setupXEnvironment(
 
     if (micEnabled) {
         environment.addComponent(MicrophoneComponent(PulseAudioComponent.getMicFifoFile(context)))
-    }
-
-    if (xServerState.value.graphicsDriver == "virgl") {
-        environment.addComponent(
-            VirGLRendererComponent(
-                xServer,
-                UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.VIRGL_SERVER_PATH),
-            ),
-        )
-    } else if (xServerState.value.graphicsDriver == "vortek" || xServerState.value.graphicsDriver == "adreno" || xServerState.value.graphicsDriver == "sd-8-elite") {
-        Timber.i("Adding VortekRendererComponent to Environment")
-        val gcfg = KeyValueSet(container.getGraphicsDriverConfig())
-        val graphicsDriver = xServerState.value.graphicsDriver
-        if (graphicsDriver == "sd-8-elite" || graphicsDriver == "adreno") {
-            gcfg.put("adrenotoolsDriver", "vulkan.adreno.so")
-            container.setGraphicsDriverConfig(gcfg.toString())
-        }
-        val options2: VortekRendererComponent.Options? = VortekRendererComponent.Options.fromKeyValueSet(context, gcfg)
-        environment.addComponent(VortekRendererComponent(xServer, UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.VORTEK_SERVER_PATH), options2, context))
     }
 
     guestProgramLauncherComponent.envVars = EnvVars().apply { putAll(envVars) }
@@ -5909,14 +5873,10 @@ private suspend fun extractDXWrapperFiles(
         "vkd3d" -> {
             Timber.i("Extracting VKD3D D3D12 DLLs for dxwrapper: $dxwrapper")
             val profile: ContentProfile? = contentsManager.getProfileByEntryName(dxwrapper)
-            // Determine graphics driver to choose DXVK version
-            val vortekLike = container.graphicsDriver == "vortek" || container.graphicsDriver == "adreno" || container.graphicsDriver == "sd-8-elite"
             val dxvkMinVersion = "2.6.1-gplasync"
             val dxwrapperConfig = DXVKHelper.parseConfig(container.dxWrapperConfig)
             val dxvkVersion = dxwrapperConfig.get("version", dxvkMinVersion)
-            val dxvkVersionForVkd3d = if (vortekLike && GPUHelper.vkGetApiVersionSafe() < GPUHelper.vkMakeVersion(1, 3, 0)) {
-                "1.10.3"
-            } else if (ManifestComponentHelper.isAtLeastVersion(dxvkVersion, 2, 1, 0)) {
+            val dxvkVersionForVkd3d = if (ManifestComponentHelper.isAtLeastVersion(dxvkVersion, 2, 1, 0)) {
                 dxvkVersion
             } else {
                 dxvkMinVersion
@@ -6203,8 +6163,7 @@ private suspend fun extractGraphicsDriverFiles(
             }
             Log.d("XServerDisplayActivity", "First time container boot, extracting extra_libs.tzst")
             extractGraphicsDriverComponent(context, "extra_libs", rootDir!!, recorder)
-            val renderer = GPUInformation.getRenderer(null, null)
-            if (container.wineVersion.contains("arm64ec") && renderer?.contains("Mali") != true) {
+            if (container.wineVersion.contains("arm64ec")) {
                 extractGraphicsDriverComponent(
                     context,
                     "zink_dlls",
@@ -6260,11 +6219,7 @@ private suspend fun extractGraphicsDriverFiles(
     val disablePresentWait = graphicsDriverConfig.get("disablePresentWait")
     envVars.put("WRAPPER_DISABLE_PRESENT_WAIT", disablePresentWait)
 
-    val isWrapperGamenative = graphicsDriver.equals("wrapper-gamenative", ignoreCase = true)
-    val vendorId = GPUInformation.getVendorID(null, null)
-    val isAdreno = vendorId == 0x5143
-    val isXclipse = vendorId == 0x144D
-    val excludeBcnCompute = isAdreno || (isWrapperGamenative && isXclipse)
+    val excludeBcnCompute = GPUInformation.getVendorID(null, null) == 0x5143 // Adreno
     val bcnEmulation = graphicsDriverConfig.get("bcnEmulation")
     val bcnEmulationType = graphicsDriverConfig.get("bcnEmulationType")
     when (bcnEmulation) {
@@ -6288,12 +6243,6 @@ private suspend fun extractGraphicsDriverFiles(
 
     val bcnEmulationCache = graphicsDriverConfig.get("bcnEmulationCache")
     envVars.put("WRAPPER_USE_BCN_CACHE", bcnEmulationCache)
-
-    val transcoder = graphicsDriverConfig.get("transcoder", "cpu")
-    envVars.put("WRAPPER_BCN_GPU", if (transcoder.equals("gpu", ignoreCase = true)) "1" else "0")
-
-    val wrapperQuality = graphicsDriverConfig.get("quality", "low")
-    envVars.put("WRAPPER_ASTC_BLOCK", if (wrapperQuality.equals("high", ignoreCase = true)) "4x4" else "8x8")
 
     if (!vkbasaltConfig.isEmpty()) {
         envVars.put("ENABLE_VKBASALT", "1")

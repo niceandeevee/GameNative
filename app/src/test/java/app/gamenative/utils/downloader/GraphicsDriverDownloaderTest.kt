@@ -85,34 +85,6 @@ class GraphicsDriverDownloaderTest {
     }
 
     @Test
-    fun testVortekComponentsExist() {
-        val manifestJson = context.assets.open(GraphicsDriverDownloader.GRAPHICS_DRIVER_MANIFEST_FILE).bufferedReader().use { it.readText() }
-        val manifest = lenientJson
-            .decodeFromString<GraphicsDriverDownloader.GraphicsDriverManifest>(manifestJson)
-
-        val vortekComponents = listOf("vortek-2.0", "vortek-2.1")
-
-        vortekComponents.forEach { componentId ->
-            val component = manifest.components.find { it.id == componentId }
-            assertNotNull("Vortek component $componentId should exist in manifest", component)
-        }
-    }
-
-    @Test
-    fun testZinkAndVirglComponentsExist() {
-        val manifestJson = context.assets.open(GraphicsDriverDownloader.GRAPHICS_DRIVER_MANIFEST_FILE).bufferedReader().use { it.readText() }
-        val manifest = lenientJson
-            .decodeFromString<GraphicsDriverDownloader.GraphicsDriverManifest>(manifestJson)
-
-        val components = listOf("zink-22.2.5", "virgl-23.1.9")
-
-        components.forEach { componentId ->
-            val component = manifest.components.find { it.id == componentId }
-            assertNotNull("Component $componentId should exist in manifest", component)
-        }
-    }
-
-    @Test
     fun testAdrenotoolsComponentsExist() {
         val manifestJson = context.assets.open(GraphicsDriverDownloader.GRAPHICS_DRIVER_MANIFEST_FILE).bufferedReader().use { it.readText() }
         val manifest = lenientJson
@@ -203,7 +175,7 @@ class GraphicsDriverDownloaderTest {
         // Create some mock cached files
         cacheDir.mkdirs()
         val testFile1 = File(cacheDir, "turnip-25.3.0.tzst")
-        val testFile2 = File(cacheDir, "vortek-2.1.tzst")
+        val testFile2 = File(cacheDir, "turnip-25.2.0.tzst")
         testFile1.writeText("test content 1")
         testFile2.writeText("test content 2")
 
@@ -220,7 +192,7 @@ class GraphicsDriverDownloaderTest {
         // This test will attempt to download a component
         // Skip if network is not available
         try {
-            val componentId = "vortek-2.1" // Smallest component
+            val componentId = "turnip-25.3.0"
 
             // Ensure cache is clean
             GraphicsDriverDownloader.clearCache(context)
@@ -251,7 +223,7 @@ class GraphicsDriverDownloaderTest {
 
     @Test
     fun testCachedComponentReuse() = runBlocking {
-        val componentId = "vortek-2.1"
+        val componentId = "turnip-25.3.0"
 
         // Load manifest to get component name
         val manifestJson = context.assets.open(GraphicsDriverDownloader.GRAPHICS_DRIVER_MANIFEST_FILE).bufferedReader().use { it.readText() }

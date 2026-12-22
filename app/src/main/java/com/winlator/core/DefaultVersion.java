@@ -9,17 +9,12 @@ public abstract class DefaultVersion {
     public static String FEXCORE = "2611-gn-9";
     public static String WRAPPER = "System";
     public static final String TURNIP = "25.2.0";
-    public static final String ZINK = "22.2.5";
-    public static final String VIRGL = "23.1.9";
     public static String DXVK = "2.6.1-gplasync";
     public static final String D8VK = "1.0";
     public static String VKD3D = "2.14.1";
     public static final String CNC_DDRAW = "6.6";
-    public static final String VORTEK = "2.1-22.2.5";
-    public static final String ADRENO = "819.2";
-    public static final String SD8ELITE = "800.51";
     public static final String VARIANT = Container.BIONIC;
-    public static String DEFAULT_GRAPHICS_DRIVER = "vortek";
+    public static String DEFAULT_GRAPHICS_DRIVER = "Wrapper";
     // arm64ec only: FEX is the only emulator in this build. setContainerDefaults sets the same value.
     public static String WINE_VERSION = "proton-11.0-2-arm64ec-13";
     public static String ASYNC = "1";

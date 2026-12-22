@@ -37,23 +37,10 @@ object ContainerUtils {
         val name: String,
     )
 
-    const val WRAPPER_TURNIP_CAPABLE = "Turnip v26.2.0 R4"
     // Turnip v27.0.0-R4 rebuilt with full LTO and Cortex-X4 tuning (armv8.6-a); Adreno 7xx only.
     const val WRAPPER_TURNIP_A7XX = "Turnip v27.0.0-R4 LTO"
-    const val WRAPPER_ADRENO_85X = "Rutabaga-26.10.10"
-    const val WRAPPER_ADRENO_8ELITE_GEN5 = "Turnip Adreno Driver T26 (@Mr_Purple_666)"
-    const val WRAPPER_ADRENO_8ELITE = "Turnip Gen8 V30"
-    const val WRAPPER_ADRENO_A12 = "Turnip v26.1.0 A12 Fix"
 
-    val wrapperDriverDefaults: List<String> =
-        listOf(
-            WRAPPER_TURNIP_CAPABLE,
-            WRAPPER_TURNIP_A7XX,
-            WRAPPER_ADRENO_85X,
-            WRAPPER_ADRENO_8ELITE_GEN5,
-            WRAPPER_ADRENO_8ELITE,
-            WRAPPER_ADRENO_A12,
-        )
+    val wrapperDriverDefaults: List<String> = listOf(WRAPPER_TURNIP_A7XX)
 
     /** Our tuned FEX and Proton builds use ARMv8.6 instructions; older CPUs keep the upstream builds. */
     internal const val FEXCORE_TUNED = "2612-full-lto-1"
@@ -70,65 +57,18 @@ object ContainerUtils {
         return "i8mm" in features && "bf16" in features
     }
 
-    fun setContainerDefaults(context: Context) {
+    fun setContainerDefaults() {
         val armv86 = supportsArmv86()
         DefaultVersion.FEXCORE = if (armv86) FEXCORE_TUNED else FEXCORE_GENERIC
         val proton = if (armv86) PROTON_TUNED else PROTON_GENERIC
-        // Override default driver and DXVK version based on Turnip capability
-        if (GPUInformation.isTurnipCapable(context)) {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-            val adreno6xx = GPUInformation.isAdreno6xx(context)
-            DefaultVersion.DXVK = if (adreno6xx) "1.11.1-sarek" else "2.7.1-gplasync"
-            DefaultVersion.VKD3D = if (adreno6xx) "2.14.1" else "3.2"
-            // The bundled Turnip package has no device-table entries for the
-            // Adreno 710/720/732 family, so use the device's system driver.
-            // The armv8.6-a build is kept off 6xx and 70x parts, whose CPUs may predate it.
-            DefaultVersion.WRAPPER = when {
-                GPUInformation.isAdreno710_720_732(context) -> "System"
-                adreno6xx || GPUInformation.isAdreno70x(context) -> WRAPPER_TURNIP_CAPABLE
-                else -> WRAPPER_TURNIP_A7XX
-            }
-            DefaultVersion.ASYNC_CACHE = "1"
-        } else if (GPUInformation.isAdrenoA12(context)) {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-            DefaultVersion.DXVK = "2.4.1-gplasync"
-            DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.WRAPPER = WRAPPER_ADRENO_A12
-            DefaultVersion.ASYNC_CACHE = "1"
-        } else if (GPUInformation.isAdreno85x(context)) {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-            DefaultVersion.DXVK = "2.4.1-gplasync"
-            DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.WRAPPER = WRAPPER_ADRENO_85X
-            DefaultVersion.ASYNC_CACHE = "1"
-        } else if (GPUInformation.isAdreno8EliteGen5(context)) {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-            DefaultVersion.DXVK = "2.4.1-gplasync"
-            DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE_GEN5
-            DefaultVersion.ASYNC_CACHE = "1"
-        } else if (GPUInformation.isAdreno8Elite(context)) {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-            DefaultVersion.DXVK = "2.4.1-gplasync"
-            DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.WRAPPER = WRAPPER_ADRENO_8ELITE
-            DefaultVersion.ASYNC_CACHE = "1"
-        } else {
-            DefaultVersion.WINE_VERSION = proton
-            DefaultVersion.DEFAULT_GRAPHICS_DRIVER =
-                if (GPUInformation.isAdrenoGPU(context)) "Wrapper" else "Wrapper-gamenative"
-            DefaultVersion.DXVK = "async-1.10.3"
-            DefaultVersion.VKD3D = "2.14.1"
-            DefaultVersion.ASYNC_CACHE = "0"
-        }
-        DefaultVersion.DISPLAY_SERVER = Container.defaultDisplayServer(
-            GPUInformation.getRenderer(context).orEmpty().contains("adreno", ignoreCase = true),
-        )
+        // Adreno 7xx defaults: the Wrapper driver with the LTO Turnip build.
+        DefaultVersion.WINE_VERSION = proton
+        DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
+        DefaultVersion.DXVK = "2.7.1-gplasync"
+        DefaultVersion.VKD3D = "3.2"
+        DefaultVersion.WRAPPER = WRAPPER_TURNIP_A7XX
+        DefaultVersion.ASYNC_CACHE = "1"
+        DefaultVersion.DISPLAY_SERVER = Container.DISPLAY_SERVER_GAMESCOPE
     }
 
     fun getGPUCards(context: Context): Map<Int, GpuInfo> {

@@ -165,11 +165,6 @@ private data class ContainerConfigDialogStaticData(
     val fexcoreMultiblockValues: List<String>,
     val startupSelectionEntries: List<String>,
     val turnipVersions: List<String>,
-    val virglVersions: List<String>,
-    val zinkVersions: List<String>,
-    val vortekVersions: List<String>,
-    val adrenoVersions: List<String>,
-    val sd8EliteVersions: List<String>,
     val bionicWineEntriesBase: List<String>,
     val bionicGraphicsDrivers: List<String>,
     val baseWrapperVersions: List<String>,
@@ -209,11 +204,6 @@ private fun rememberContainerConfigDialogStaticData(): ContainerConfigDialogStat
         fexcoreMultiblockValues = stringArrayResource(R.array.multiblock_values).toList(),
         startupSelectionEntries = stringArrayResource(R.array.startup_selection_entries).toList(),
         turnipVersions = stringArrayResource(R.array.turnip_version_entries).toList(),
-        virglVersions = stringArrayResource(R.array.virgl_version_entries).toList(),
-        zinkVersions = stringArrayResource(R.array.zink_version_entries).toList(),
-        vortekVersions = stringArrayResource(R.array.vortek_version_entries).toList(),
-        adrenoVersions = stringArrayResource(R.array.adreno_version_entries).toList(),
-        sd8EliteVersions = stringArrayResource(R.array.sd8elite_version_entries).toList(),
         bionicWineEntriesBase = stringArrayResource(R.array.bionic_wine_entries).toList(),
         bionicGraphicsDrivers = stringArrayResource(R.array.bionic_graphics_driver_entries).toList(),
         baseWrapperVersions = ManifestComponentHelper.bundledGraphicsDriverBase(
@@ -351,11 +341,6 @@ fun ContainerConfigDialog(
         val fexcoreMultiblockValues = staticData.fexcoreMultiblockValues
         val startupSelectionEntries = staticData.startupSelectionEntries
         val turnipVersions = staticData.turnipVersions
-        val virglVersions = staticData.virglVersions
-        val zinkVersions = staticData.zinkVersions
-        val vortekVersions = staticData.vortekVersions
-        val adrenoVersions = staticData.adrenoVersions
-        val sd8EliteVersions = staticData.sd8EliteVersions
         val bionicWineEntriesBase = staticData.bionicWineEntriesBase
         val bionicWineEntriesRef = remember { mutableStateOf(bionicWineEntriesBase) }
         var bionicWineEntries by bionicWineEntriesRef
@@ -571,11 +556,7 @@ fun ContainerConfigDialog(
                 }
             }
         }
-        // Vortek/Adreno graphics driver config (vkMaxVersion, imageCacheSize, exposedDeviceExtensions)
-        val vkMaxVersionIndexRef = rememberSaveable { mutableIntStateOf(3) }
-        var vkMaxVersionIndex by vkMaxVersionIndexRef
-        val imageCacheIndexRef = rememberSaveable { mutableIntStateOf(2) }
-        var imageCacheIndex by imageCacheIndexRef
+        // Bionic graphics driver config: exposed device extensions
         // Exposed device extensions selection indices; populated dynamically when UI opens
         val exposedExtIndicesRef = rememberSaveable { mutableStateOf(listOf<Int>()) }
         var exposedExtIndices by exposedExtIndicesRef
@@ -593,18 +574,6 @@ fun ContainerConfigDialog(
         }
         LaunchedEffect(config.graphicsDriverConfig) {
             val cfg = KeyValueSet(config.graphicsDriverConfig)
-            // Sync Vulkan version index from config
-            run {
-                val options = listOf("1.0", "1.1", "1.2", "1.3")
-                val current = cfg.get("vkMaxVersion", "1.3")
-                vkMaxVersionIndex = options.indexOf(current).takeIf { it >= 0 } ?: 3
-            }
-            // Sync Image cache index from config
-            run {
-                val options = listOf("64", "128", "256", "512", "1024")
-                val current = cfg.get("imageCacheSize", "256")
-                imageCacheIndex = options.indexOf(current).let { if (it >= 0) it else 2 }
-            }
             val valStr = cfg.get("exposedDeviceExtensions", "all")
             exposedExtIndices = if (valStr == "all" || valStr.isEmpty()) {
                 gpuExtensions.indices.toList()
@@ -613,7 +582,7 @@ fun ContainerConfigDialog(
             }
         }
 
-        // Max Device Memory (MB) for Vortek/Adreno
+        // Max Device Memory (MB)
         val maxDeviceMemoryIndexRef = rememberSaveable { mutableIntStateOf(4) } // default 4096
         var maxDeviceMemoryIndex by maxDeviceMemoryIndexRef
         LaunchedEffect(config.graphicsDriverConfig) {
@@ -747,18 +716,8 @@ fun ContainerConfigDialog(
         }
         var graphicsDriverIndex by graphicsDriverIndexRef
 
-        // Function to get the appropriate version list based on the selected graphics driver
-        fun getVersionsForDriver(): List<String> {
-            val driverType = StringUtils.parseIdentifier(graphicsDrivers[graphicsDriverIndex])
-            return when (driverType) {
-                "turnip" -> turnipVersions
-                "virgl" -> virglVersions
-                "vortek" -> vortekVersions
-                "adreno" -> adrenoVersions
-                "sd-8-elite" -> sd8EliteVersions
-                else -> zinkVersions
-            }
-        }
+        // Turnip is the only non-bionic graphics driver
+        fun getVersionsForDriver(): List<String> = turnipVersions
 
         fun getStartupSelectionOptions(): List<String> {
             return startupSelectionEntries.subList(0, 2)
@@ -777,11 +736,7 @@ fun ContainerConfigDialog(
         var dxvkVersionIndex by dxvkVersionIndexRef
 
         // VKD3D version control (forced depending on driver)
-        fun vkd3dForcedVersion(): String {
-            val driverType = StringUtils.parseIdentifier(graphicsDrivers[graphicsDriverIndex])
-            val isVortekLike = driverType == "adreno" || driverType == "sd-8-elite"
-            return if (isVortekLike) "2.6" else "2.14.1"
-        }
+        fun vkd3dForcedVersion(): String = "2.14.1"
 
         val graphicsDriverVersionIndexRef = rememberSaveable {
             val version = config.graphicsDriverVersion
@@ -1007,8 +962,6 @@ fun ContainerConfigDialog(
             componentAvailability = componentAvailabilityRef,
             showCustomResolutionDialog = showCustomResolutionDialogRef,
             customResolutionValidationError = customResolutionValidationErrorRef,
-            vkMaxVersionIndex = vkMaxVersionIndexRef,
-            imageCacheIndex = imageCacheIndexRef,
             exposedExtIndices = exposedExtIndicesRef,
             maxDeviceMemoryIndex = maxDeviceMemoryIndexRef,
             bionicDriverIndex = bionicDriverIndexRef,
@@ -1069,11 +1022,6 @@ fun ContainerConfigDialog(
             fexcoreMultiblockValues = fexcoreMultiblockValues,
             startupSelectionEntries = startupSelectionEntries,
             turnipVersions = turnipVersions,
-            virglVersions = virglVersions,
-            zinkVersions = zinkVersions,
-            vortekVersions = vortekVersions,
-            adrenoVersions = adrenoVersions,
-            sd8EliteVersions = sd8EliteVersions,
             bionicWineEntriesBase = bionicWineEntriesBase,
             bionicGraphicsDrivers = bionicGraphicsDriversMerged,
             baseWrapperVersions = baseWrapperVersions,
@@ -1251,7 +1199,7 @@ private fun Preview_ContainerConfigDialog() {
             name = "Preview Container",
             screenSize = "854x480",
             envVars = "ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact",
-            graphicsDriver = "vortek",
+            graphicsDriver = "Wrapper",
             graphicsDriverVersion = "",
             graphicsDriverConfig = "",
             dxwrapper = "dxvk",

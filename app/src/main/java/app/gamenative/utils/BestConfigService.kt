@@ -7,7 +7,6 @@ import app.gamenative.R
 import com.winlator.container.Container
 import com.winlator.contents.ContentProfile
 import com.winlator.core.DefaultVersion
-import com.winlator.core.GPUInformation
 import com.winlator.core.KeyValueSet
 import com.winlator.fexcore.FEXCorePresetManager
 import com.winlator.winhandler.WinHandler
@@ -77,86 +76,15 @@ object BestConfigService {
         return JsonObject(emptyMap())
     }
 
-    /**
-     * Applies hard GPU-family constraints that override server-provided versions
-     * when the matched GPU is from a different family than the user's actual GPU.
-     *
-     * - Adreno 6xx requires DXVK 1.11.1-sarek (newer DXVK 2.x is incompatible).
-     * - Adreno 85x (8 Elite Gen 6) requires the Rutabaga Turnip driver.
-     * - Adreno 84x (8 Elite Gen 5) requires the MrPurple T26 driver.
-     * - Adreno A12 requires the A12-fix Turnip driver.
-     *
-     * The override is skipped when the matched GPU is the same family (e.g. an
-     * exact A12 match), so a server-provided exact-GPU config is left untouched.
-     */
-    private fun applyGpuFamilyOverrides(
-        context: Context,
-        filteredJson: JSONObject,
-        matchedGpu: String,
-    ): JSONObject {
-        if (matchedGpu.isEmpty()) return filteredJson
-        val matched = matchedGpu.lowercase(Locale.ENGLISH)
-
-        if (GPUInformation.isAdreno6xx(context) && !matched.matches(Regex(".*adreno.*\\b6[0-9]{2}\\b.*"))) {
-            val kvs = KeyValueSet(filteredJson.optString("dxwrapperConfig", ""))
-            kvs.put("version", "1.11.1-sarek")
-            filteredJson.put("dxwrapper", "dxvk")
-            filteredJson.put("dxwrapperConfig", kvs.toString())
-        }
-
-        if (GPUInformation.isAdreno85x(context) && !matched.matches(Regex(".*adreno.*\\b85[0-9]\\b.*"))) {
-            val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
-            kvs.put("version", ContainerUtils.WRAPPER_ADRENO_85X)
-            filteredJson.put("graphicsDriverConfig", kvs.toString())
-            filteredJson.put("graphicsDriverVersion", ContainerUtils.WRAPPER_ADRENO_85X)
-        }
-
-        if (GPUInformation.isAdreno8EliteGen5(context) &&
-            !GPUInformation.isAdreno85x(context) &&
-            !matched.matches(Regex(".*adreno.*\\b84[0-9]\\b.*"))
-        ) {
-            val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
-            kvs.put("version", ContainerUtils.WRAPPER_ADRENO_8ELITE_GEN5)
-            filteredJson.put("graphicsDriverConfig", kvs.toString())
-            filteredJson.put("graphicsDriverVersion", ContainerUtils.WRAPPER_ADRENO_8ELITE_GEN5)
-        }
-
-        if (GPUInformation.isAdreno8Elite(context) &&
-            !GPUInformation.isAdreno8EliteGen5(context) &&
-            !matched.matches(Regex(".*adreno.*\\b83[0-9]\\b.*"))
-        ) {
-            val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
-            kvs.put("version", ContainerUtils.WRAPPER_ADRENO_8ELITE)
-            filteredJson.put("graphicsDriverConfig", kvs.toString())
-            filteredJson.put("graphicsDriverVersion", ContainerUtils.WRAPPER_ADRENO_8ELITE)
-        }
-
-        if (GPUInformation.isAdrenoA12(context) && !matched.matches(Regex(".*adreno.*\\ba12\\b.*"))) {
-            val kvs = KeyValueSet(filteredJson.optString("graphicsDriverConfig", ""))
-            kvs.put("version", ContainerUtils.WRAPPER_ADRENO_A12)
-            filteredJson.put("graphicsDriverConfig", kvs.toString())
-            filteredJson.put("graphicsDriverVersion", ContainerUtils.WRAPPER_ADRENO_A12)
-        }
-
-        return filteredJson
-    }
-
     private fun prepareConfigForApplication(
-        context: Context,
         configJson: JsonObject,
         matchType: String,
         storeMatch: Boolean = true,
-        matchedGpu: String = "",
         preserveConfigValues: Boolean = false,
     ): JSONObject {
         val effectiveMatchType = if (preserveConfigValues) "exact_gpu_match" else matchType
         val filteredConfig = filterConfigByMatchType(configJson, effectiveMatchType, storeMatch)
-        val filteredJson = dropBox64Settings(JSONObject(filteredConfig.toString()))
-        return if (preserveConfigValues) {
-            filteredJson
-        } else {
-            applyGpuFamilyOverrides(context, filteredJson, matchedGpu)
-        }
+        return dropBox64Settings(JSONObject(filteredConfig.toString()))
     }
 
     /**
@@ -308,15 +236,12 @@ object BestConfigService {
         context: Context,
         configJson: JsonObject,
         matchType: String,
-        matchedGpu: String = "",
         preserveConfigValues: Boolean = false,
     ): List<ManifestInstallRequest> {
         val updatedConfigJson = Json.parseToJsonElement(configJson.toString()).jsonObject
         val filteredJson = prepareConfigForApplication(
-            context = context,
             configJson = updatedConfigJson,
             matchType = matchType,
-            matchedGpu = matchedGpu,
             preserveConfigValues = preserveConfigValues,
         )
         val installed = ManifestComponentHelper.loadInstalledContentLists(context)
@@ -517,7 +442,6 @@ object BestConfigService {
         applyKnownConfig: Boolean,
         storeMatch: Boolean = true,
         forceApply: Boolean = false,
-        matchedGpu: String = "",
         preserveConfigValues: Boolean = false,
         keepRedistOff: Boolean = false,
     ): Map<String, Any?>? = parseConfigResult(
@@ -527,7 +451,6 @@ object BestConfigService {
         applyKnownConfig = applyKnownConfig,
         storeMatch = storeMatch,
         forceApply = forceApply,
-        matchedGpu = matchedGpu,
         preserveConfigValues = preserveConfigValues,
         keepRedistOff = keepRedistOff,
     ).config
@@ -539,7 +462,6 @@ object BestConfigService {
         applyKnownConfig: Boolean,
         storeMatch: Boolean = true,
         forceApply: Boolean = false,
-        matchedGpu: String = "",
         preserveConfigValues: Boolean = false,
         keepRedistOff: Boolean = false,
     ): ParsedConfigResult {
@@ -609,11 +531,9 @@ object BestConfigService {
                 // Step 1: Prepare the config using either device-adapted or value-preserving behavior
                 val updatedConfigJson = Json.parseToJsonElement(originalJson.toString()).jsonObject
                 val filteredJson = prepareConfigForApplication(
-                    context = context,
                     configJson = updatedConfigJson,
                     matchType = matchType,
                     storeMatch = storeMatch,
-                    matchedGpu = matchedGpu,
                     preserveConfigValues = preserveConfigValues,
                 )
 
