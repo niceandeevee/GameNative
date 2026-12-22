@@ -31,31 +31,36 @@ class ContainerAffinityTest {
 
     @Test
     fun gamescope_wow64ProcessGetsWoW64List() {
-        assertEquals(0xF0, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0xF0, null, false))
+        assertEquals(0xF0, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0xF0))
     }
 
     @Test
     fun gamescope_wow64ProcessFallsBackToMainListWhenWoW64Unset() {
-        assertEquals(0x3F, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0, null, false))
+        assertEquals(0x3F, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0))
     }
 
     @Test
     fun gamescope_64bitProcessWithOnlyWoW64ListSetIsLeftAlone() {
-        assertNull(ContainerAffinity.gamescopeMask(proc("game.exe", false), 0, 0xF0, null, false))
+        assertNull(ContainerAffinity.gamescopeMask(proc("game.exe", false), 0, 0xF0))
     }
 
     @Test
     fun gamescope_skipsSteamAndWineServices() {
         for (name in listOf("steam.exe", "STEAM.EXE", "services.exe", "explorer.exe", " winedevice.exe ", "")) {
-            assertNull(name, ContainerAffinity.gamescopeMask(proc(name, false), 0x3F, 0xF0, null, false))
+            assertNull(name, ContainerAffinity.gamescopeMask(proc(name, false), 0x3F, 0xF0))
         }
     }
 
     @Test
-    fun gamescope_skipsGameHeldByPowerControl() {
-        assertNull(ContainerAffinity.gamescopeMask(proc("Payday.exe", true), 0x3F, 0xF0, "payday.exe", true))
-        // Not held: the pinned name alone does not skip it.
-        assertEquals(0xF0, ContainerAffinity.gamescopeMask(proc("payday.exe", true), 0x3F, 0xF0, "payday.exe", false))
+    fun gamescope_defaultContainerGivesThe32bitGameTheFastCores() {
+        // A container with no CPU lists on a Snapdragon 8 Gen 3: no main mask, the 32-bit mask is
+        // cores 2-7 (the A720s and the X4). The game gets it like every other 32-bit process,
+        // whether power control is on or not; no driver pins the game any more.
+        val maskWoW64 = ContainerAffinity.gamescopeMaskWoW64(0, 0) { "2,3,4,5,6,7" }
+        assertEquals(0xFC, maskWoW64)
+        assertEquals(0xFC, ContainerAffinity.gamescopeMask(proc("Payday.exe", true), 0, maskWoW64))
+        // A 64-bit game is still left alone without a main list.
+        assertNull(ContainerAffinity.gamescopeMask(proc("Game.exe", false), 0, maskWoW64))
     }
 
     @Test

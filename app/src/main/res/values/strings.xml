@@ -648,10 +648,6 @@
     <string name="gnaudio_low_latency">GNAudio Low Latency Mode</string>
     <string name="microphone_input">Microphone Input</string>
     <string name="microphone_input_description">Expose the device microphone to Wine/Proton as a recording device. Requires the microphone permission.</string>
-    <string name="portrait_mode">Portrait Mode</string>
-    <string name="portrait_mode_description">For 8BitDo FlipPad/GameSir Pocket Taco type controllers</string>
-    <string name="portrait_below_cutout">Keep Below Camera Hole</string>
-    <string name="portrait_below_cutout_description">Start the game display below the camera cutout in portrait mode</string>
     <string name="remove_driver_confirmation">Are you sure you want to remove driver "%s"? This cannot be undone</string>
 
     <!-- Container Configuration: Steam Integration -->
@@ -938,7 +934,7 @@
     <!-- Settings: Performance Group -->
     <string name="settings_performance_title">Performance</string>
     <string name="settings_performance_power_control_title">Power Control</string>
-    <string name="settings_performance_power_control_subtitle">Enable in-game power control by default (enabled on tested devices: AYN Odin 3, Retroid Pocket 6/Nova)</string>
+    <string name="settings_performance_power_control_subtitle">Enable in-game power control by default</string>
     <string name="settings_performance_fex_code_cache_title">FEX code caches</string>
     <string name="settings_game_vpn_title">Route games through VPN (Cloudflare WARP)</string>
     <string name="settings_game_vpn_subtitle">While a game runs, GameNative\'s own traffic goes through Cloudflare WARP, so online games whose servers turn away your carrier\'s shared addresses can connect. Other apps are not affected. Android asks once for VPN permission.</string>
@@ -2128,26 +2124,18 @@
     <!-- Power Control -->
     <string name="power_control">Power Control</string>
     <string name="power_control_profiles">Power Profiles</string>
-    <string name="power_control_governor">CPU Governor</string>
     <string name="power_control_cpu_min_freq">Min CPU Frequency</string>
     <string name="power_control_cpu_max_freq">Max CPU Frequency</string>
-    <string name="power_control_gpu_freq">GPU Frequency</string>
     <string name="power_control_gpu_min_power">Min GPU Power</string>
     <string name="power_control_gpu_max_power">Max GPU Power</string>
     <string name="power_control_ram_min_power">Min RAM Frequency</string>
     <string name="power_control_ram_max_power">Max RAM Frequency</string>
     <string name="power_control_auto_tuning">Auto-Tuning</string>
-    <string name="power_control_auto_tuning_desc">More stable performance, longer battery life, less heat: automatically tunes CPU and GPU for your game. Verified on Retroid Pocket 6.</string>
+    <string name="power_control_auto_tuning_desc">More stable performance, longer battery life, less heat: automatically tunes CPU and GPU for your game.</string>
     <string name="power_control_adaptive_fps">Automatic FPS reduction</string>
-    <string name="power_control_adaptive_fps_desc">Lowers the FPS cap when the game cannot reach it, for stable pacing. Verified on Retroid Pocket 6.</string>
+    <string name="power_control_adaptive_fps_desc">Lowers the FPS cap when the game cannot reach it, for stable pacing.</string>
     <string name="power_control_enable">In-Game Power Control</string>
     <string name="power_control_enable_desc">Take over CPU/GPU clock control from the OS</string>
-    <string name="power_control_tuning_mode">Tuning Mode</string>
-    <string name="power_control_tuning_mode_per_cluster">Per-cluster (verified on Retroid Pocket 6)</string>
-    <string name="power_control_tuning_mode_whole_cpu">PID Controller</string>
-    <string name="power_control_game_pinning">Game Pinning</string>
-    <string name="power_control_game_pinning_desc">Keeps the game on the fast CPU cores. Verified on Retroid Pocket 6.</string>
-    <string name="power_control_hud_show_tuner">Show tuner clock caps</string>
     <string name="power_control_tuning_strategy">Tuning Strategy</string>
     <string name="power_control_strategy_balanced">Balanced</string>
     <string name="power_control_strategy_balanced_desc">Adjusts all components equally for best overall performance</string>

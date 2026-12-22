@@ -3,7 +3,6 @@ package app.gamenative.powercontrol.metrics
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
-import app.gamenative.powercontrol.PowerBaselineScripts
 import app.gamenative.powercontrol.PowerManager
 import java.io.File
 import java.util.Locale
@@ -195,7 +194,7 @@ object PerformanceMetricsCollector {
     private fun metricsDirectory(context: Context): File {
         val external = context.getExternalFilesDir(null)
         val parent = external ?: context.filesDir
-        return File(parent, PowerBaselineScripts.DIRECTORY_NAME)
+        return File(parent, PowerManager.LOG_DIRECTORY_NAME)
     }
 
     private fun openLog(context: Context, sessionStartMillis: Long) {

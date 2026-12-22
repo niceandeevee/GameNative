@@ -20,7 +20,6 @@ import app.gamenative.data.SteamApp
 import app.gamenative.data.filterForCountry
 import app.gamenative.display.GamescopeSettings
 import app.gamenative.neuralscale.NeuralscaleSettings
-import app.gamenative.powercontrol.autotuning.DeviceGate
 import app.gamenative.enums.AppTheme
 import app.gamenative.ui.enums.AppFilter
 import app.gamenative.ui.enums.HomeDestination
@@ -617,13 +616,6 @@ object PrefManager {
         }
 
 
-    private val PERFORMANCE_HUD_SHOW_TUNER_CAPS = booleanPreferencesKey("performance_hud_show_tuner_caps")
-    var showPerformanceHudTunerCaps: Boolean
-        get() = getPref(PERFORMANCE_HUD_SHOW_TUNER_CAPS, true)
-        set(value) {
-            setPref(PERFORMANCE_HUD_SHOW_TUNER_CAPS, value)
-        }
-
     private val PERFORMANCE_HUD_SHOW_FRAME_RATE_GRAPH = booleanPreferencesKey("performance_hud_show_frame_rate_graph")
     var performanceHudShowFrameRateGraph: Boolean
         get() = getPref(PERFORMANCE_HUD_SHOW_FRAME_RATE_GRAPH, false)
@@ -914,20 +906,6 @@ object PrefManager {
         get() = getPref(DISABLE_MOUSE_INPUT, false)
         set(value) {
             setPref(DISABLE_MOUSE_INPUT, value)
-        }
-
-    private val PORTRAIT_MODE = booleanPreferencesKey("portrait_mode")
-    var portraitMode: Boolean
-        get() = getPref(PORTRAIT_MODE, false)
-        set(value) {
-            setPref(PORTRAIT_MODE, value)
-        }
-
-    private val PORTRAIT_BELOW_CUTOUT = booleanPreferencesKey("portrait_below_cutout")
-    var portraitBelowCutout: Boolean
-        get() = getPref(PORTRAIT_BELOW_CUTOUT, false)
-        set(value) {
-            setPref(PORTRAIT_BELOW_CUTOUT, value)
         }
 
     private val EXEC_ARGS = stringPreferencesKey("exec_args")
@@ -1549,7 +1527,7 @@ object PrefManager {
 
     private val POWER_CONTROL_DEFAULT_ENABLED = booleanPreferencesKey("power_control_default_enabled")
     var powerControlDefaultEnabled: Boolean
-        get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, DeviceGate.isDeviceSupported())
+        get() = getPref(POWER_CONTROL_DEFAULT_ENABLED, false)
         set(value) { setPref(POWER_CONTROL_DEFAULT_ENABLED, value) }
 
     // Setting that Toggles internal banner for Launcher that bypasses Connectivity notifications.

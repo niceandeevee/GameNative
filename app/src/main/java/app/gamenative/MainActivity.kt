@@ -787,7 +787,7 @@ class MainActivity : ComponentActivity() {
         // Log.d("MainActivity$index", "Setting orientation to conform")
 
         // The launcher owns the screen only while the last orientation request was its own
-        // auto set. Games request a concrete set, including portrait-mode containers and the
+        // auto set. Games request a concrete set, including the
         // request MainViewModel sends at launch time, before the container exists - so gating on
         // "no container running" would swallow those during setup.
         if (LauncherOrientation.isAuto(conformTo)) {

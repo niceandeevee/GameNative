@@ -23,14 +23,13 @@ import java.util.concurrent.atomic.AtomicInteger
  *   never applied. [arm] waits for the session's first frame, then sends the list to every game
  *   process a few times over the first two minutes (a launcher often starts the game later).
  *   Lists the user set are sent as they are. With neither list set, 32-bit processes get the
- *   cores outside the slowest cluster ([gamescopeMaskWoW64]): power control can't pin cores on
- *   every phone (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the
- *   efficiency cores. A game power control pins itself is still left to it.
+ *   cores outside the slowest cluster ([gamescopeMaskWoW64]): the power drivers can't pin cores
+ *   (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the efficiency
+ *   cores.
  * - X11 with a Wine build that sets no _NET_WM_WOW64 (Proton 10 and later): the window cannot
  *   say whether its process is 32-bit, so [applyToWindowProcess] asks the winhandler.
  *
- * Left out, as on X11: steam.exe, Wine's service processes, and the game while power control
- * holds its affinity.
+ * Left out, as on X11: steam.exe and Wine's service processes.
  */
 object ContainerAffinity {
     private const val TAG = "ContainerAffinity"
@@ -165,12 +164,9 @@ object ContainerAffinity {
         info: ProcessInfo,
         mask: Int,
         maskWoW64: Int,
-        pinnedGame: String? = PowerManager.pinnedGameProcessName,
-        powerControlOwnsGame: Boolean = PowerManager.ownsGameAffinity,
     ): Int? {
         val name = info.name.trim()
         if (name.isEmpty() || skippedProcesses.any { it.equals(name, ignoreCase = true) }) return null
-        if (powerControlOwnsGame && pinnedGame != null && pinnedGame.equals(name, ignoreCase = true)) return null
         val target = if (info.wow64Process && maskWoW64 != 0) maskWoW64 else mask
         return target.takeIf { it != 0 }
     }

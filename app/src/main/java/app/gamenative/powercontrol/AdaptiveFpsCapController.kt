@@ -13,9 +13,7 @@ import timber.log.Timber
  *
  * Runs on every device that has a reachable frame limiter and is independent of auto-tuning:
  * the loop reads the metrics collector and the user's limiter value, and moves the effective
- * cap through [AdaptiveFpsCap]. When [app.gamenative.powercontrol.autotuning.ClusterTuner]
- * happens to be running, its clock state is folded into the decision - the cap only steps down
- * once the tuner has nothing left to give, and an upward probe reopens the tuner's clocks.
+ * cap through [AdaptiveFpsCap]. No tuner holds clocks back, so the clocks always count as open.
  */
 object AdaptiveFpsCapController {
     private const val TAG = "PowerTuner"
@@ -122,17 +120,7 @@ object AdaptiveFpsCapController {
             return
         }
 
-        val trimmedSteps = PowerManager.tunerTrimmedSteps()
-
-        // A harvest only trims domains that are not the bottleneck, so its steps are not what
-        // holds the frame rate back and must not block the step down. Treating them as held
-        // performance deadlocks the two features against each other: the harvest keeps the
-        // step count above zero, the cap never drops, and the target stays out of reach.
-        val harvesting = PowerManager.tunerIsHarvesting() == true
-        val clocksOpen = trimmedSteps == null || trimmedSteps == 0 || harvesting
-        val clockHeadroom = trimmedSteps == null || trimmedSteps >= AdaptiveFpsCap.MIN_TRIMMED_STEPS
-
-        val change = cap.onCycle(snapshot.fps, clocksOpen, clockHeadroom) ?: return
+        val change = cap.onCycle(snapshot.fps, clocksOpen = true, clockHeadroom = true) ?: return
 
         if (change.requiresApply && !PowerManager.applyFpsCapToEngines(change.toFps)) {
             if (!loggedRefusedApply) {
@@ -146,12 +134,8 @@ object AdaptiveFpsCapController {
             return
         }
 
-        if (change.openAllClocks) {
-            PowerManager.openTunerClocksForProbe()
-        }
-
         cap.commit(change)
-        logChange(change, snapshot.fps, targetFps, trimmedSteps)
+        logChange(change, snapshot.fps, targetFps)
     }
 
     /**
@@ -181,14 +165,13 @@ object AdaptiveFpsCapController {
                 cycles = 0,
                 fps = null,
                 targetFps = userCapFps,
-                trimmedSteps = null,
             )
         }
 
         cap = AdaptiveFpsCap()
     }
 
-    private fun logChange(change: FpsCapChange, fps: Float, targetFps: Int, trimmedSteps: Int?) {
+    private fun logChange(change: FpsCapChange, fps: Float, targetFps: Int) {
         when {
             change.action == AdaptiveFpsCap.ACTION_PROBE -> Timber.tag(TAG).i(
                 "%s %d->%d after %d headroom cycles (user=%d rung=%d)",
@@ -237,7 +220,6 @@ object AdaptiveFpsCapController {
             cycles = change.triggerCycles,
             fps = fps,
             targetFps = targetFps,
-            trimmedSteps = trimmedSteps,
         )
     }
 
@@ -250,13 +232,12 @@ object AdaptiveFpsCapController {
         cycles: Int,
         fps: Float?,
         targetFps: Int,
-        trimmedSteps: Int?,
     ) {
         val line = String.format(
             Locale.US,
             "{\"t\":%d,\"event\":\"%s\",\"reason\":\"%s\",\"from\":%d,\"to\":%d,\"rung\":%d," +
                 "\"cycles\":%d,\"fps\":%s,\"target\":%d,\"userCap\":%d,\"effectiveCap\":%d," +
-                "\"capState\":\"%s\",\"backoffMin\":%d,\"trimmedSteps\":%s}",
+                "\"capState\":\"%s\",\"backoffMin\":%d}",
             System.currentTimeMillis(),
             event,
             reason,
@@ -270,7 +251,6 @@ object AdaptiveFpsCapController {
             cap.effectiveCapFps,
             cap.capState,
             cap.backoffMinutes,
-            trimmedSteps?.toString() ?: "null",
         )
         sessionLog.append(line)
     }

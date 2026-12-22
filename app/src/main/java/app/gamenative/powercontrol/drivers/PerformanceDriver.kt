@@ -1,16 +1,14 @@
 package app.gamenative.powercontrol.drivers
 
 import app.gamenative.powercontrol.PowerProfile
-import app.gamenative.powercontrol.autotuning.DeviceGate
-import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 
 /**
  * Abstract base class for device-specific performance management drivers.
  *
  * Implementations include:
- * - PServerDriver: For AYN Odin, Retroid Pocket devices
- * - Future: Samsung Performance SDK driver
+ * - SamsungPerformanceDriver: Samsung Galaxy devices through the Samsung Performance SDK
+ * - NoOpPerformanceDriver: fallback for devices without a driver
  */
 abstract class PerformanceDriver {
 
@@ -32,11 +30,6 @@ abstract class PerformanceDriver {
     abstract fun isDriverSupported(): Boolean
 
     /**
-     * Check if CPU governor control is supported
-     */
-    open fun isGovernorSupported(): Boolean = false
-
-    /**
      * Check if GPU control is supported
      */
     open fun isGpuSupported(): Boolean = false
@@ -45,16 +38,6 @@ abstract class PerformanceDriver {
      * Check if RAM bus control is supported
      */
     open fun isBusSupported(): Boolean = false
-
-    /**
-     * Check if this driver can cap each CPU cluster separately, as the cluster tuner needs
-     */
-    open fun isPerClusterSupported(): Boolean = false
-
-    /**
-     * Check if this driver can pin process on specific cpu
-     */
-    open fun isCpuPinningSupported(): Boolean = false
 
     /**
      * Get the display unit for frequency values
@@ -71,20 +54,6 @@ abstract class PerformanceDriver {
      */
     open fun stop() {}
 
-    /**
-     * Begin a batch update session.
-     * For PServerDriver, this starts collecting commands to execute in a single call.
-     * For SamsungDriver, this is a no-op as CustomParams already handles batching.
-     */
-    open fun beginUpdate() {}
-
-    /**
-     * Commit all pending updates from the batch session.
-     * For PServerDriver, this executes all collected commands in a single root call.
-     * For SamsungDriver, this is a no-op as each setter already calls start(params).
-     */
-    open fun commit(): Boolean = true
-
     // ========================================
     // CPU Control
     // ========================================
@@ -100,24 +69,9 @@ abstract class PerformanceDriver {
     open fun getCurrentMaxCpuValue(): Long = 0L
 
     /**
-     * Get current CPU governor
-     */
-    open fun getCurrentGovernor(): String = "none"
-
-    /**
-     * Get available CPU governors
-     */
-    open fun getAvailableGovernors(): List<String> = emptyList()
-
-    /**
      * Get available CPU frequencies in KHz
      */
     open fun getAvailableCpuFrequencies(): List<Long> = emptyList()
-
-    /**
-     * Set CPU governor
-     */
-    open fun setGovernor(governor: String): Boolean = false
 
     /**
      * Set minimum CPU Value in KHz / Integer
@@ -132,16 +86,6 @@ abstract class PerformanceDriver {
     // ========================================
     // GPU Control
     // ========================================
-
-    /**
-     * Get current GPU Value in KHz / Integer
-     */
-    open fun getCurrentGpuValue(): Long = 0L
-
-    /**
-     * Get available GPU frequencies in KHz
-     */
-    open fun getAvailableGpuFrequencies(): List<Long> = emptyList()
 
     /**
      * Get current GPU minimum power level (0 = fastest)
@@ -176,9 +120,7 @@ abstract class PerformanceDriver {
         return PowerProfile(
             enableAutoTuning = false,
             adaptiveFpsCapEnabled = false,
-            enableGamePinning = false,
             name = PerformancePreset.BALANCED.displayName,
-            governor = CpuGovernor.SCHEDUTIL,
             minCpuFreq = 0,
             maxCpuFreq = 0,
             minGpuPowerLevel = 0,

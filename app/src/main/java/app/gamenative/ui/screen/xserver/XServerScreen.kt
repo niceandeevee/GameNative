@@ -15,13 +15,11 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.View.OnLayoutChangeListener
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.view.InputDevice
@@ -51,7 +49,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +89,6 @@ import app.gamenative.display.SessionWindowHints
 import app.gamenative.display.physicalRefreshRate
 import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
-import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.data.GameSource
@@ -112,8 +108,6 @@ import app.gamenative.display.GamescopeSettings
 import app.gamenative.display.VkBasaltEffects
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
-import app.gamenative.ui.enums.Orientation
-import java.util.EnumSet
 import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.AchievementWatcher
@@ -254,7 +248,6 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Arrays
 import java.util.Locale
-import kotlin.math.ceil
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -359,9 +352,6 @@ private fun releasePanelRefreshListener() {
 private data class XServerViewReleaseBinding(
     val xServerView: XServerRendererView,
     val windowModificationListener: WindowManager.OnWindowModificationListener,
-    var gameHost: FrameLayout? = null,
-    var gameHostLayoutListener: OnLayoutChangeListener? = null,
-    val screenWidth: Int,
 )
 
 private data class ControllerSlotUiState(
@@ -403,66 +393,6 @@ private fun normalizeProcessName(name: String): String {
     val base = trimmed.substringAfterLast('/').substringAfterLast('\\')
     val lower = base.lowercase(Locale.getDefault())
     return if (lower.endsWith(".exe")) lower.removeSuffix(".exe") else lower
-}
-
-internal fun parseScreenSize(screenSize: String): Pair<Int, Int>? {
-    val parts = screenSize.lowercase(Locale.getDefault()).split("x")
-    if (parts.size != 2) return null
-    val width = parts[0].trim().toIntOrNull() ?: return null
-    val height = parts[1].trim().toIntOrNull() ?: return null
-    if (width <= 0 || height <= 0) return null
-    return width to height
-}
-
-internal fun portraitGameHostHeight(
-    isPortrait: Boolean,
-    screenWidth: Int,
-    availableHeight: Int,
-    screenSize: String,
-): Int {
-    if (!isPortrait) return ViewGroup.LayoutParams.MATCH_PARENT
-    val (renderWidth, renderHeight) = parseScreenSize(screenSize) ?: return ViewGroup.LayoutParams.MATCH_PARENT
-    val aspectHeight = ceil(screenWidth * (renderHeight.toFloat() / renderWidth.toFloat())).toInt()
-    return if (availableHeight > 0) minOf(aspectHeight, availableHeight) else aspectHeight
-}
-
-internal fun portraitCutoutTopInset(belowCutout: Boolean, cutoutTop: Int, hostTopInWindow: Int): Int {
-    if (!belowCutout) return 0
-    return (cutoutTop - hostTopInWindow).coerceAtLeast(0)
-}
-
-private fun portraitCutoutTopInset(host: View, belowCutout: Boolean): Int {
-    if (!belowCutout) return 0
-    val cutoutTop = ViewCompat.getRootWindowInsets(host)
-        ?.getInsets(WindowInsetsCompat.Type.displayCutout())?.top ?: return 0
-    val location = IntArray(2)
-    host.getLocationInWindow(location)
-    return portraitCutoutTopInset(belowCutout, cutoutTop, location[1])
-}
-
-private fun updatePortraitGameHostHeight(
-    gameHost: View,
-    isPortrait: Boolean,
-    belowCutout: Boolean,
-    screenWidth: Int,
-    screenSize: String,
-) {
-    val params = gameHost.layoutParams ?: return
-    val host = gameHost.parent as? View
-    val topInset = if (isPortrait && host != null) portraitCutoutTopInset(host, belowCutout) else 0
-    if (host != null && host.paddingTop != topInset) {
-        host.setPadding(host.paddingLeft, topInset, host.paddingRight, host.paddingBottom)
-    }
-    val height = portraitGameHostHeight(
-        isPortrait,
-        screenWidth,
-        ((host?.height ?: 0) - topInset).coerceAtLeast(0),
-        screenSize,
-    )
-    if (params.height != height) {
-        params.height = height
-        gameHost.layoutParams = params
-    }
 }
 
 private fun extractExecutableBasename(path: String): String {
@@ -691,14 +621,8 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
-    val isPortraitMode = container.isPortraitMode
-    LaunchedEffect(isPortraitMode) {
-        PluviaApp.events.emit(
-            AndroidEvent.SetAllowedOrientation(
-                if (isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
-                else PrefManager.allowedOrientation,
-            ),
-        )
+    LaunchedEffect(Unit) {
+        PluviaApp.events.emit(AndroidEvent.SetAllowedOrientation(PrefManager.allowedOrientation))
     }
 
     val xServerState = rememberSaveable(stateSaver = XServerState.Saver) {
@@ -2055,10 +1979,8 @@ fun XServerScreen(
         }
     }
 
-    val isPortrait = container.isPortraitMode
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
-        key(isPortrait) {
         AndroidView(
         modifier = Modifier
             .fillMaxSize()
@@ -2141,41 +2063,20 @@ fun XServerScreen(
                 val radialMenuHandled = PluviaApp.radialMenuCoordinator?.onHostTouchEvent(event) == true
                 if (radialMenuHandled) return@pointerInteropFilter true
 
-                if (isPortrait) {
-                    ui.gameRoot?.dispatchTouchEvent(event)
+                val controlsHandled = if (ui.areControlsVisible) {
+                    PluviaApp.inputControlsView?.onTouchEvent(event) ?: false
                 } else {
-                    val controlsHandled = if (ui.areControlsVisible) {
-                        PluviaApp.inputControlsView?.onTouchEvent(event) ?: false
-                    } else {
-                        false
-                    }
-                    if (!controlsHandled) {
-                        PluviaApp.touchpadView?.onTouchEvent(event)
-                    }
+                    false
+                }
+                if (!controlsHandled) {
+                    PluviaApp.touchpadView?.onTouchEvent(event)
                 }
                 true
             },
         factory = { context ->
             Timber.i("Creating XServerView and XServer")
-            val dm = context.resources.displayMetrics
-            val screenWidth = if (isPortrait) minOf(dm.widthPixels, dm.heightPixels) else dm.widthPixels
-            val controlsHeightPortrait = screenWidth * 9 / 16
-            val mainRoot = if (isPortrait) {
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setBackgroundColor(Color.TRANSPARENT)
-                }
-            } else {
-                FrameLayout(context)
-            }
-            val frameLayout = if (isPortrait) {
-                val top = FrameLayout(context)
-                top.setBackgroundColor(Color.BLACK)
-                mainRoot.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-                top
-            } else {
-                mainRoot as FrameLayout
-            }
+            val mainRoot = FrameLayout(context)
+            val frameLayout = mainRoot
             ui.performanceHudHost = frameLayout
             val appId = appId
             val mouseDragCompatibility = GameInputCompatibility.needsMouseDragCompatibility(appId)
@@ -2337,7 +2238,7 @@ fun XServerScreen(
                     // Unless booted from the container - and I didn't know the benefit of custom driver
                     // on the compositor. I may be wrong though.
                 }
-                // Remove any previous listener before adding a new one (handles key(isPortrait) recreation)
+                // Remove any previous listener before adding a new one (handles view recreation)
                 ui.windowModificationListener?.let {
                     getxServer().windowManager.removeOnWindowModificationListener(it)
                 }
@@ -2461,7 +2362,7 @@ fun XServerScreen(
                     }
                 getxServer().windowManager.addOnWindowModificationListener(wmListener)
                 ui.windowModificationListener = wmListener
-                mainRoot.tag = XServerViewReleaseBinding(this, wmListener, screenWidth = screenWidth)
+                mainRoot.tag = XServerViewReleaseBinding(this, wmListener)
 
                 if (PluviaApp.xEnvironment == null) {
                     // Launch all blocking wine setup operations on a background thread to avoid blocking main thread
@@ -2615,12 +2516,6 @@ fun XServerScreen(
                             }
                             if (NeuralscaleSettings.enabled(container)) {
                                 runCatching { runBlocking { NeuralScalePayload.ensure(context) } }
-                                    .onSuccess { payloadDir ->
-                                        val filesDir = payloadDir.parentFile ?: context.filesDir
-                                        if (NeuralscaleSettings.isNpu(NeuralscaleSettings.effectiveBackend(container, filesDir))) {
-                                            NeuralScaleNpu.enable(payloadDir)
-                                        }
-                                    }
                                     .onFailure {
                                         Timber.w(
                                             it,
@@ -2672,25 +2567,6 @@ fun XServerScreen(
                             // Autostart performance driver after environment is set up
                             PowerManager.autoStart(container.rootDir)
 
-                            // Pin game process to performance cores (CPUs 4-7)
-                            container.executablePath
-                                .substringAfterLast('/')
-                                .substringAfterLast('\\')
-                                .takeIf { it.isNotEmpty() }
-                                ?.let { name ->
-                                    // Remove .exe extension if present, then add it back
-                                    val baseName = name.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), "")
-                                    PowerManager.pinGameWithRetry(
-                                        processName = "$baseName.exe",
-                                        maxRetries = 10,
-                                        retryDelayMs = 5000
-                                    )
-                                    Timber.tag("XServerScreen").i("Initiated CPU pinning for: $baseName.exe")
-                                }
-
-                            // Pin Background processes for better performance
-                            PowerManager.pinBackgroundProcesses()
-
                             if (!PluviaApp.isActivityInForeground && !neverSuspend) {
                                 PluviaApp.xEnvironment?.onPause()
                                 if (manualResumeMode) {
@@ -2712,8 +2588,6 @@ fun XServerScreen(
                             } catch (cleanupEx: Exception) {
                                 Timber.e(cleanupEx, "Error cleaning up environment after setup failure")
                             }
-                            runCatching { NeuralScaleNpu.endSession() }
-                                .onFailure { Timber.w(it, "Error releasing NPU session after setup failure") }
                             PluviaApp.xEnvironment = null
                             onGameLaunchError?.invoke("Failed to setup wine: ${e.message}")
                         } finally {
@@ -2727,41 +2601,12 @@ fun XServerScreen(
             val gameHost = FrameLayout(context).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    portraitGameHostHeight(
-                        isPortrait,
-                        screenWidth,
-                        frameLayout.height,
-                        container.screenSize,
-                    ),
+                    ViewGroup.LayoutParams.MATCH_PARENT,
                 )
             }
             frameLayout.addView(gameHost)
             gameHost.addView(xServerView as View)
-            (mainRoot.tag as? XServerViewReleaseBinding)?.let { binding ->
-                binding.gameHost = gameHost
-                val layoutListener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                    updatePortraitGameHostHeight(
-                        gameHost,
-                        isPortrait,
-                        container.isPortraitBelowCutout,
-                        screenWidth,
-                        container.screenSize,
-                    )
-                }
-                frameLayout.addOnLayoutChangeListener(layoutListener)
-                binding.gameHostLayoutListener = layoutListener
-                frameLayout.post {
-                    updatePortraitGameHostHeight(
-                        gameHost,
-                        isPortrait,
-                        container.isPortraitBelowCutout,
-                        screenWidth,
-                        container.screenSize,
-                    )
-                }
-            }
-            val touchpadHost = if (isPortrait) gameHost else frameLayout
-            touchpadHost.addView(PluviaApp.touchpadView)
+            frameLayout.addView(PluviaApp.touchpadView)
 
             PluviaApp.inputControlsManager = InputControlsManager(context)
             RadialMenuCoordinator.install(
@@ -2872,16 +2717,8 @@ fun XServerScreen(
 
             xServerView.getxServer().winHandler.setInputControlsView(PluviaApp.inputControlsView)
 
-            // Add InputControlsView (portrait: inside fixed-height container at bottom; landscape: overlay)
-            if (isPortrait) {
-                val controlsContainer = FrameLayout(context).apply {
-                    setBackgroundColor(Color.BLACK)
-                }
-                mainRoot.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, controlsHeightPortrait))
-                controlsContainer.addView(icView)
-            } else {
-                frameLayout.addView(icView)
-            }
+            // Add InputControlsView as an overlay
+            frameLayout.addView(icView)
             // Don't call hideInputControls() here - let the auto-show logic below handle visibility
             // so that the view gets measured/laid out and has valid dimensions for element loading
 
@@ -2962,17 +2799,6 @@ fun XServerScreen(
         },
         update = { view ->
             ui.gameRoot = view
-            val binding = view.tag as? XServerViewReleaseBinding
-            val gameHost = binding?.gameHost
-            if (binding != null && gameHost != null) {
-                updatePortraitGameHostHeight(
-                    gameHost,
-                    isPortrait,
-                    container.isPortraitBelowCutout,
-                    binding.screenWidth,
-                    container.screenSize,
-                )
-            }
         },
         onRelease = { view ->
             PluviaApp.inputControlsView?.setGyroForeground(false)
@@ -3003,9 +2829,6 @@ fun XServerScreen(
                 }
 
                 binding.xServerView.getxServer().windowManager.removeOnWindowModificationListener(binding.windowModificationListener)
-                binding.gameHostLayoutListener?.let { listener ->
-                    (binding.gameHost?.parent as? View)?.removeOnLayoutChangeListener(listener)
-                }
                 if (PluviaApp.xServerView === binding.xServerView) {
                     PluviaApp.xServerView = null
                 }
@@ -3013,7 +2836,6 @@ fun XServerScreen(
             view.tag = null
         },
     )
-        }
 
         // Click highlight overlay (gesture overhaul)
         if (ui.currentGestureConfig.showClickHighlight && clickHighlightPoints.isNotEmpty()) {

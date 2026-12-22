@@ -2,14 +2,11 @@ package app.gamenative.ui.component.dialog
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
-import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -242,22 +239,6 @@ fun GeneralTabContent(
                 }
             },
         )
-        SettingsSwitch(
-            colors = settingsTileColorsAlt(),
-            title = { Text(text = stringResource(R.string.portrait_mode)) },
-            subtitle = { Text(text = stringResource(R.string.portrait_mode_description)) },
-            state = config.portraitMode,
-            onCheckedChange = { state.config.value = config.copy(portraitMode = it) },
-        )
-        if (config.portraitMode && displayHasCutout(LocalView.current)) {
-            SettingsSwitch(
-                colors = settingsTileColorsAlt(),
-                title = { Text(text = stringResource(R.string.portrait_below_cutout)) },
-                subtitle = { Text(text = stringResource(R.string.portrait_below_cutout_description)) },
-                state = config.portraitBelowCutout,
-                onCheckedChange = { state.config.value = config.copy(portraitBelowCutout = it) },
-            )
-        }
         // Bionic only in this fork, so GNAudio is always offered.
         val audioDrivers = state.audioDrivers
         SettingsListDropdown(
@@ -381,9 +362,4 @@ fun GeneralTabContent(
             },
         )
     }
-}
-
-private fun displayHasCutout(view: View): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
-    return view.display?.cutout != null
 }
