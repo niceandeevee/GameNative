@@ -27,7 +27,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import app.gamenative.audio.GameNativeAudio
 import app.gamenative.BuildConfig
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,10 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,8 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -92,7 +86,6 @@ import app.gamenative.display.GamescopePayload
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.data.GameSource
-import app.gamenative.data.GyroSettings
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.gamefixes.GameInputCompatibility
 import app.gamenative.inputcontrols.ControlProfileService
@@ -354,29 +347,6 @@ private data class XServerViewReleaseBinding(
     val windowModificationListener: WindowManager.OnWindowModificationListener,
 )
 
-private data class ControllerSlotUiState(
-    val slotIndex: Int,
-    val enabled: Boolean,
-    val status: String,
-    val controllerName: String,
-    val deviceId: String,
-    val androidInputSource: String,
-    val guestInputMethod: String,
-)
-
-private data class ConnectedControllerUiState(
-    val name: String,
-    val deviceId: String,
-    val slotLabel: String,
-    val androidInputSource: String,
-)
-
-private data class ControllerStatusSnapshot(
-    val slots: List<ControllerSlotUiState>,
-    val connectedControllers: List<ConnectedControllerUiState>,
-    val guestApi: String,
-)
-
 private val CORE_WINE_PROCESSES = setOf(
     "wineserver",
     "services",
@@ -517,13 +487,6 @@ private fun buildEssentialProcessAllowlist(realSteam: Boolean): Set<String> {
     val essentialServices = WineUtils.getEssentialServiceNames()
         .map { normalizeProcessName(it) }
     return (essentialServices + CORE_WINE_PROCESSES + (if (realSteam) REAL_STEAM_PROCESSES else emptySet())).toSet()
-}
-
-@Composable
-private fun SyncGyroOverlaySuppression(suppressed: Boolean, viewKey: XServerRendererView?) {
-    LaunchedEffect(suppressed, viewKey) {
-        PluviaApp.inputControlsView?.setGyroOverlaySuppressed(suppressed)
-    }
 }
 
 // TODO logs in composables are 'unstable' which can cause recomposition (performance issues)
@@ -688,15 +651,6 @@ fun XServerScreen(
     val shouldTrackDisplayedFrames = remember { AtomicBoolean(false) }
     var fpsLimiterEnabled by rememberSaveable(container.id) { mutableStateOf(initialFpsLimiterEnabled(container)) }
     var fpsLimiterTarget by rememberSaveable(container.id) { mutableIntStateOf(initialFpsLimiterTarget(container)) }
-
-    val gyroOverlaySuppressed = ui.showQuickMenu || ui.keepPausedForEditor || ui.showElementEditor ||
-        ui.physicalControllerDialogMode != PHYSICAL_CONTROLLER_DIALOG_NONE ||
-        ui.showTouchGestureDialog || ui.showShooterModeDialog ||
-        showPlayingBlockedDialog || ui.isEditMode
-    SyncGyroOverlaySuppression(
-        suppressed = gyroOverlaySuppressed,
-        viewKey = ui.xServerView,
-    )
 
     // LSFG tab in QuickMenu only visible when enabled in container settings
     val isLsfgAvailable = LsfgQuickMenuHelper.isAvailable(container)
@@ -1027,7 +981,6 @@ fun XServerScreen(
 
     fun clearOverlayPauseState() {
         PluviaApp.isOverlayPaused = false
-        PluviaApp.inputControlsView?.setGyroGameplayActive(true)
     }
 
     fun pauseForOverlayIfAllowed() {
@@ -1041,7 +994,6 @@ fun XServerScreen(
         runCatching { ui.xServerView?.getxServer()?.inputDeviceManager?.onGuestSuspended() }
         PluviaApp.xEnvironment?.onPause()
         PluviaApp.isOverlayPaused = true
-        PluviaApp.inputControlsView?.setGyroGameplayActive(false)
     }
 
     fun resumeIfAllowedAfterOverlay() {
@@ -1163,19 +1115,13 @@ fun XServerScreen(
         }
     }
 
-    val tryCapturePointer: () -> Boolean = {
+    // Gives the touchpad view focus again on controller motion (e.g. after the quick menu took it).
+    val focusTouchpadView: () -> Unit = {
         if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
             !container.isTouchscreenMode) {
             PluviaApp.touchpadView?.postDelayed({
-                val view = PluviaApp.touchpadView
-                if (view != null) {
-                    view.requestFocus()
-                    view.requestPointerCapture()
-                }
+                PluviaApp.touchpadView?.requestFocus()
             }, 100)
-            true
-        } else {
-            false
         }
     }
 
@@ -1186,21 +1132,13 @@ fun XServerScreen(
             val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
             Keyboard.isKeyboardDevice(device) && !device.isVirtual && isExternal
         }
-        ui.hasPhysicalMouse = deviceIds.any { id ->
-            val device = InputDevice.getDevice(id) ?: return@any false
-            val isMouse = device.supportsSource(InputDevice.SOURCE_MOUSE) || device.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
-                          device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
-            val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
-            isMouse && !device.isVirtual && isExternal
-        }
         val controllerManager = ControllerManager.getInstance()
         controllerManager.autoAssignConnectedDevices()
         ui.hasPhysicalController = controllerManager.getDetectedDevices().isNotEmpty()
-        ui.controllerSlotStatusVersion++
         ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
 
         if (!ui.usingScreenMirror &&
-            !ui.hasInternalTouchpad && !ui.hasPhysicalMouse && !ui.hasPhysicalKeyboard && !ui.hasPhysicalController &&
+            !ui.hasPhysicalKeyboard && !ui.hasPhysicalController &&
             !container.isTouchscreenMode) {
             val manager = PluviaApp.inputControlsManager
             val profiles = manager?.getProfiles(false) ?: listOf()
@@ -1221,16 +1159,6 @@ fun XServerScreen(
                         showInputControls(targetProfile, ui.xServerView!!.getxServer().winHandler, container)
                         ui.areControlsVisible = true
                     }
-
-                    PluviaApp.touchpadView?.postDelayed({
-                        val view = PluviaApp.touchpadView
-                        if (view != null) {
-                            // Delay technically not required for the function to work but this can
-                            // race against tryCapturePointer() and end up capturing after release
-                            // was already called
-                            view.releasePointerCapture()
-                        }
-                    }, 100)
                 }
                 ui.hasUpdatedScreenGamepad = false
             }
@@ -1253,24 +1181,10 @@ fun XServerScreen(
                     ui.areControlsVisible = false
                 }
             }
-            val isMouse = device.supportsSource(InputDevice.SOURCE_MOUSE) ||
-                    device.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
-                    device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
-            if (isMouse) {
-                ui.hasPhysicalMouse = true
-                if (!ui.hasUpdatedScreenGamepad && tryCapturePointer()) {
-                    ui.hasUpdatedScreenGamepad = true
-
-                    hideInputControls()
-                    ui.areControlsVisible = false
-                }
-            }
         }
         val isGamepad = ExternalController.isGameController(device)
         if (isGamepad) {
             ControllerManager.getInstance().onDeviceConnected(device.id)
-            ui.controllerSlotStatusVersion++
-            ui.xServerView?.getxServer()?.winHandler?.setCurrentController(device.id)
             ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
             if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
                 !container.isTouchscreenMode &&
@@ -1382,7 +1296,6 @@ fun XServerScreen(
                     PluviaApp.touchpadView?.setSensitivity(profile.cursorSpeed)
                     PluviaApp.touchpadView?.setTouchscreenMode(ui.isTouchscreenModeActive)
                     PluviaApp.touchpadView?.setGestureConfig(ui.currentGestureConfig)
-                    PluviaApp.inputControlsView?.setGyroSettings(GyroSettings.fromContainer(container))
                     PluviaApp.inputControlsView?.setContainerShooterMode(ui.isShooterModeActive)
                     PluviaApp.inputControlsView?.setShooterModeConfig(ui.currentShooterConfig)
                     PluviaApp.radialMenuCoordinator?.setProfile(profile)
@@ -1398,8 +1311,7 @@ fun XServerScreen(
                             wasTouchscreenMode = wasTouchscreenMode,
                             isTouchscreenMode = ui.isTouchscreenModeActive,
                             isShooterMode = ui.isShooterModeActive,
-                            hasOtherInputDevice = ui.hasPhysicalController || ui.hasPhysicalKeyboard ||
-                                ui.hasPhysicalMouse || ui.hasInternalTouchpad,
+                            hasOtherInputDevice = ui.hasPhysicalController || ui.hasPhysicalKeyboard,
                         )
                     ) {
                         showInputControls(profile, winHandler, container)
@@ -1498,8 +1410,7 @@ fun XServerScreen(
 
                     // Re-evaluate whether to show on-screen controls
                     // (same logic as scanForExternalDevices startup path)
-                    if (!ui.hasPhysicalController && !ui.hasPhysicalKeyboard &&
-                        !ui.hasPhysicalMouse && !ui.hasInternalTouchpad) {
+                    if (!ui.hasPhysicalController && !ui.hasPhysicalKeyboard) {
                         val manager = PluviaApp.inputControlsManager
                         val profiles = manager?.getProfiles(false) ?: listOf()
                         if (profiles.isNotEmpty() && !ui.areControlsVisible) {
@@ -1610,16 +1521,6 @@ fun XServerScreen(
         val controllerManager = ControllerManager.getInstance()
         controllerManager.scanForDevices()
         ui.hasPhysicalController = controllerManager.getDetectedDevices().isNotEmpty()
-        PluviaApp.touchpadView?.postDelayed({
-            val view = PluviaApp.touchpadView
-            if (view != null) {
-                // Delay technically not required for the function to work but this can
-                // race against tryCapturePointer() and end up capturing after release
-                // was already called
-                view.releasePointerCapture()
-            }
-        }, 100)
-
         ui.showQuickMenu = true
     }
 
@@ -1629,11 +1530,10 @@ fun XServerScreen(
 
         // A newly added Android input device is assigned after ControllerManager's settle delay.
         // The immediate hot-plug scan below therefore cannot always see that assignment. Refresh
-        // WinHandler again when the delayed assignment changes a slot so the Wine-side virtual pad
+        // WinHandler again when the delayed assignment changes Player 1 so the Wine-side virtual pad
         // is reattached without waiting for another Android input-device event.
-        val slotsChangedListener = ControllerManager.OnSlotsChangedListener {
+        val player1ChangedListener = ControllerManager.OnPlayer1ChangedListener {
             view.post {
-                ui.controllerSlotStatusVersion++
                 ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
             }
         }
@@ -1660,14 +1560,13 @@ fun XServerScreen(
             }
         }
 
-        controllerManager.addOnSlotsChangedListener(slotsChangedListener)
+        controllerManager.addOnPlayer1ChangedListener(player1ChangedListener)
         inputManager.registerInputDeviceListener(deviceListener, null)
-        controllerManager.resetSessionActivity()
         scanForExternalDevices()
 
         onDispose {
             inputManager.unregisterInputDeviceListener(deviceListener)
-            controllerManager.removeOnSlotsChangedListener(slotsChangedListener)
+            controllerManager.removeOnPlayer1ChangedListener(player1ChangedListener)
         }
     }
 
@@ -1742,16 +1641,16 @@ fun XServerScreen(
             var handled = false
             if (isGamepad) {
                 val winHandler = ui.xServerView!!.getxServer().winHandler
+                val controllerManager = ControllerManager.getInstance()
                 if (it.event.action == KeyEvent.ACTION_DOWN && it.event.repeatCount == 0 &&
-                    ControllerManager.getInstance().noteGamepadButton(it.event.device.id)
+                    controllerManager.claimPlayer1IfFree(it.event.device.id)
                 ) {
                     winHandler.refreshControllerMappingsForHotplug()
                 }
-                val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.device.id)
-                if (assignedSlot > 0) {
-                    handled = winHandler.onKeyEvent(it.event)
+                if (!controllerManager.isPlayer1Device(it.event.device.id)) {
+                    // Only Player 1 is supported: buttons from any other controller are ignored.
+                    handled = true
                 } else {
-                    winHandler.setCurrentController(it.event.device.id)
                     handled = ui.physicalControllerHandler?.onKeyEvent(it.event) == true
                     if (!handled) handled = PluviaApp.inputControlsView?.onKeyEvent(it.event) == true
                     // Final fallback to WinHandler passthrough
@@ -1798,35 +1697,23 @@ fun XServerScreen(
             var handled = false
             if (isGamepad && it.event != null) {
                 val winHandler = ui.xServerView!!.getxServer().winHandler
-                ControllerManager.getInstance().noteGamepadActivity(it.event)
-                val assignedSlot = ControllerManager.getInstance().getSlotForDevice(it.event.device.id)
-                if (assignedSlot > 0) {
-                    handled = winHandler.onGenericMotionEvent(it.event)
+                val controllerManager = ControllerManager.getInstance()
+                if (controllerManager.claimPlayer1OnGamepadMotion(it.event)) {
+                    winHandler.refreshControllerMappingsForHotplug()
+                }
+                if (!controllerManager.isPlayer1Device(it.event.device.id)) {
+                    // Only Player 1 is supported: sticks and triggers of any other controller are ignored.
+                    handled = true
                 } else {
-                    winHandler.setCurrentController(it.event.device.id)
                     handled = ui.physicalControllerHandler?.onGenericMotionEvent(it.event) == true
                     if (!handled) handled = PluviaApp.inputControlsView?.onGenericMotionEvent(it.event) == true
                     // Final fallback to WinHandler passthrough
                     if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
                 }
             }
-            if (PluviaApp.touchpadView?.hasPointerCapture() != true && !PluviaApp.isOverlayPaused) {
-                if ((it.event != null) && (it.event.device != null)) {
-                    val device = it.event.device
-                    val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
-                    if (device.supportsSource(InputDevice.SOURCE_TOUCHPAD) &&
-                        !isExternal) {
-                        // Samsung DeX Touchpad app
-                        ui.hasInternalTouchpad = true
-                        if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
-                            !ui.hasUpdatedScreenGamepad) {
-                            ui.hasUpdatedScreenGamepad = true
-                            hideInputControls()
-                            ui.areControlsVisible = false
-                        }
-                    }
-                    tryCapturePointer()
-                }
+            if (PluviaApp.touchpadView?.hasFocus() != true && !PluviaApp.isOverlayPaused &&
+                it.event?.device != null) {
+                focusTouchpadView()
             }
             val event = it.event
             val device = event?.device
@@ -1895,9 +1782,6 @@ fun XServerScreen(
         } else {
             fun syncRendererToCurrentLifecycleState() {
                 val lifecycleState = lifecycleOwner.lifecycle.currentState
-                if (lifecycleState == Lifecycle.State.DESTROYED) {
-                    PluviaApp.inputControlsView?.setGyroForeground(false)
-                }
                 if (!currentXServerViewAsView.isAttachedToWindow) return
 
                 when {
@@ -1906,12 +1790,10 @@ fun XServerScreen(
                     }
                     lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> {
                         Timber.d("Synchronizing XServerView renderer to current resumed lifecycle state")
-                        PluviaApp.inputControlsView?.setGyroForeground(true)
                         currentXServerView.onResume()
                     }
                     else -> {
                         Timber.d("Synchronizing XServerView renderer to current paused lifecycle state")
-                        PluviaApp.inputControlsView?.setGyroForeground(false)
                         currentXServerView.onPause()
                     }
                 }
@@ -2155,7 +2037,7 @@ fun XServerScreen(
                     }
                 }
                 getxServer().renderer = renderer
-                PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
+                PluviaApp.touchpadView = TouchpadView(context, getxServer())
                 PluviaApp.touchpadView?.setMoveCursorToTouchpoint(PrefManager.getBoolean("move_cursor_to_touchpoint", false))
                 SessionWindowHints.requestUnbufferedInput(PluviaApp.touchpadView)
 
@@ -2380,7 +2262,6 @@ fun XServerScreen(
                                 container.saveData()
                             }
                             handler.setPreferredInputApi(PreferredInputApi.values()[container.inputType])
-                            handler.setDInputMapperType(container.dinputMapperType)
                             handler.setVibrationIntensity(container.getExtra("vibrationIntensity", "100").toIntOrNull() ?: 100)
                             if (container.isDisableMouseInput()) {
                                 PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
@@ -2390,7 +2271,7 @@ fun XServerScreen(
                                 val gestureConfig = app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig())
                                 PluviaApp.touchpadView?.setGestureConfig(gestureConfig)
                             }
-                            Timber.d("WinHandler configured: preferredInputApi=%s, dinputMapperType=0x%02x", PreferredInputApi.values()[container.inputType], container.dinputMapperType)
+                            Timber.d("WinHandler configured: preferredInputApi=%s", PreferredInputApi.values()[container.inputType])
                             // Timber.d("1 Container drives: ${container.drives}")
                             containerManager.activateContainer(container)
                             // Timber.d("2 Container drives: ${container.drives}")
@@ -2631,9 +2512,7 @@ fun XServerScreen(
                 // Configure InputControlsView
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
-                setGyroSettings(GyroSettings.fromContainer(container))
                 SessionWindowHints.requestUnbufferedInput(this)
-                setGyroOverlaySuppressed(gyroOverlaySuppressed)
 
                 // Load profile for this container
                 val manager = PluviaApp.inputControlsManager
@@ -2684,13 +2563,6 @@ fun XServerScreen(
                             { isDown, commit -> coordinator.onRadialMenuButtonStateChanged(isDown, commit) }
                         },
                         onRadialMenuVectorChanged = radialMenuCoordinator?.let { it::onRadialMenuVectorChanged },
-                        onGyroModifierChanged = { source, pressed ->
-                            setGyroModifierPressed(source, pressed)
-                        },
-                        gyroStickMixer = { binding, isDown, offset, sourceKeyCode ->
-                            updatePhysicalStickAndGetMixedValue(binding, isDown, offset, sourceKeyCode)
-                        },
-                        onMouseMovementChanged = { source, moving -> setPhysicalMouseMoving(source, moving) },
                     )
                     radialMenuCoordinator?.bindPhysicalControllerHandler(ui.physicalControllerHandler)
 
@@ -2748,7 +2620,7 @@ fun XServerScreen(
                         val shouldShowControls = when {
                             container.isTouchscreenMode -> false
                             ui.hasPhysicalController -> false
-                            ui.hasPhysicalKeyboard || ui.hasPhysicalMouse -> false
+                            ui.hasPhysicalKeyboard -> false
                             else -> true
                         }
 
@@ -2801,7 +2673,6 @@ fun XServerScreen(
             ui.gameRoot = view
         },
         onRelease = { view ->
-            PluviaApp.inputControlsView?.setGyroForeground(false)
             ui.gameRoot = null
             removePerformanceHud()
             ui.performanceHudHost = null
@@ -2890,7 +2761,6 @@ fun XServerScreen(
                 onSave = {
                     // Save profile changes
                     PluviaApp.inputControlsView?.profile?.save()
-                    PluviaApp.inputControlsView?.onControlsProfileContentChanged(false)
                     // Clear snapshot since changes were accepted
                     ui.elementPositionsSnapshot = emptyMap()
                     // Exit edit mode
@@ -3000,17 +2870,6 @@ fun XServerScreen(
                 }
             },
         )
-
-        if (ui.showQuickMenu && PrefManager.showControllerDebugMenu) {
-            ControllerSlotStatusOverlay(
-                container = container,
-                areControlsVisible = ui.areControlsVisible,
-                refreshKey = ui.controllerSlotStatusVersion,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp),
-            )
-        }
 
         if (manualResumeMode && PluviaApp.isOverlayPaused && !ui.showQuickMenu && !ui.keepPausedForEditor) {
             ManualResumeOverlay(onResume = ::resumeFromManualButton)
@@ -3157,8 +3016,8 @@ fun XServerScreen(
 
                                     profile.loadControllers()
 
-                                    // Keep gyro and binding inspection on the reloaded profile without
-                                    // unintentionally showing controls that were hidden for a controller.
+                                    // Use the reloaded profile without unintentionally showing controls
+                                    // that were hidden for a controller.
                                     PluviaApp.inputControlsView?.setProfilePreservingOverlayVisibility(profile)
                                     PluviaApp.radialMenuCoordinator?.setProfile(profile)
                                     ui.physicalControllerDialogMode = PHYSICAL_CONTROLLER_DIALOG_NONE
@@ -3416,11 +3275,8 @@ private fun ensureVirtualGamepadSlot(
     if (container.containerVariant.equals(Container.BIONIC) && profile.isVirtualGamepad()) {
         val controllerManager: ControllerManager = ControllerManager.getInstance()
 
-        // Ensure Player 1 slot is enabled so a vjoy device is created for it.
-        controllerManager.setSlotEnabled(0, true)
-
         // Clear any physical device from P1 to prevent conflicts.
-        controllerManager.unassignSlot(0)
+        controllerManager.unassignPlayer1()
 
         // Tell WinHandler to update its internal state.
         winHandler.refreshControllerMappings()
@@ -3443,305 +3299,6 @@ private fun hideInputControls() {
         }
     }
     PluviaApp.inputControlsView?.invalidate()
-}
-
-@Composable
-private fun ControllerSlotStatusOverlay(
-    container: Container,
-    areControlsVisible: Boolean,
-    refreshKey: Int,
-    modifier: Modifier = Modifier,
-) {
-    var listenerRefreshKey by remember { mutableIntStateOf(0) }
-    val controllerManager = remember { ControllerManager.getInstance() }
-    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
-
-    DisposableEffect(controllerManager) {
-        val listener = ControllerManager.OnSlotsChangedListener {
-            mainHandler.post {
-                listenerRefreshKey++
-            }
-        }
-        controllerManager.addOnSlotsChangedListener(listener)
-        onDispose {
-            controllerManager.removeOnSlotsChangedListener(listener)
-        }
-    }
-
-    val snapshot = remember(
-        controllerManager,
-        container.containerVariant,
-        container.inputType,
-        areControlsVisible,
-        refreshKey,
-        listenerRefreshKey,
-    ) {
-        buildControllerStatusSnapshot(
-            controllerManager = controllerManager,
-            container = container,
-            areControlsVisible = areControlsVisible,
-        )
-    }
-
-    Surface(
-        modifier = modifier
-            .widthIn(min = 320.dp, max = 440.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-        color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.78f),
-        contentColor = androidx.compose.ui.graphics.Color.White,
-        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
-        shadowElevation = 8.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Gamepad,
-                    contentDescription = null,
-                    tint = androidx.compose.ui.graphics.Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "Controller slots",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = snapshot.guestApi,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                snapshot.slots.forEach { slot ->
-                    ControllerSlotRow(slot)
-                }
-            }
-
-            HorizontalDivider(color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f))
-
-            Text(
-                text = "Connected controllers",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.86f),
-            )
-            if (snapshot.connectedControllers.isEmpty()) {
-                Text(
-                    text = "None detected",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.64f),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    snapshot.connectedControllers.forEach { controller ->
-                        ConnectedControllerRow(controller)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ControllerSlotRow(slot: ControllerSlotUiState) {
-    val accent = when {
-        slot.status == "Connected" -> androidx.compose.ui.graphics.Color(0xFF8BD67D)
-        slot.enabled -> androidx.compose.ui.graphics.Color(0xFFFFC857)
-        else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.44f)
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = "P${slot.slotIndex + 1}",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = accent,
-            modifier = Modifier.width(28.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = slot.status,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accent,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-                Text(
-                    text = slot.controllerName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = androidx.compose.ui.graphics.Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                text = "${slot.deviceId} | ${slot.androidInputSource}",
-                style = MaterialTheme.typography.labelSmall,
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = slot.guestInputMethod,
-                style = MaterialTheme.typography.labelSmall,
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConnectedControllerRow(controller: ConnectedControllerUiState) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = controller.slotLabel,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = androidx.compose.ui.graphics.Color.White,
-            modifier = Modifier.width(40.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = controller.name,
-                style = MaterialTheme.typography.bodySmall,
-                color = androidx.compose.ui.graphics.Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${controller.deviceId} | ${controller.androidInputSource}",
-                style = MaterialTheme.typography.labelSmall,
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-private fun buildControllerStatusSnapshot(
-    controllerManager: ControllerManager,
-    container: Container,
-    areControlsVisible: Boolean,
-): ControllerStatusSnapshot {
-    controllerManager.autoAssignConnectedDevices()
-    val guestApi = describePreferredInputApi(container)
-    val slots = (0 until WinHandler.MAX_PLAYERS).map { slot ->
-        val assignedDevice = controllerManager.getAssignedDeviceForSlot(slot)
-        val virtualGamepadActive =
-            slot == 0 &&
-                areControlsVisible &&
-                PluviaApp.inputControlsView?.profile?.isVirtualGamepad() == true
-        val enabled = controllerManager.isSlotEnabled(slot)
-        when {
-            assignedDevice != null -> ControllerSlotUiState(
-                slotIndex = slot,
-                enabled = enabled,
-                status = "Connected",
-                controllerName = assignedDevice.name,
-                deviceId = "deviceId=${assignedDevice.id}",
-                androidInputSource = describeControllerSources(assignedDevice),
-                guestInputMethod = "Physical controller -> $guestApi",
-            )
-            virtualGamepadActive -> ControllerSlotUiState(
-                slotIndex = slot,
-                enabled = enabled,
-                status = "Connected",
-                controllerName = PluviaApp.inputControlsView?.profile?.name ?: "On-screen controls",
-                deviceId = "virtual",
-                androidInputSource = "Touch controls",
-                guestInputMethod = "Virtual gamepad -> $guestApi",
-            )
-            enabled -> ControllerSlotUiState(
-                slotIndex = slot,
-                enabled = true,
-                status = "Waiting",
-                controllerName = "No controller assigned",
-                deviceId = "empty",
-                androidInputSource = "No active input",
-                guestInputMethod = "Provisioned for $guestApi",
-            )
-            else -> ControllerSlotUiState(
-                slotIndex = slot,
-                enabled = false,
-                status = "Disabled",
-                controllerName = "Slot disabled",
-                deviceId = "empty",
-                androidInputSource = "No active input",
-                guestInputMethod = "No guest input",
-            )
-        }
-    }
-    val connectedControllers = controllerManager.getDetectedDevices().map { device ->
-        val slot = controllerManager.getSlotForDevice(device.id)
-        ConnectedControllerUiState(
-            name = device.name,
-            deviceId = "deviceId=${device.id}",
-            slotLabel = if (slot >= 0) "P${slot + 1}" else "Free",
-            androidInputSource = describeControllerSources(device),
-        )
-    }
-    return ControllerStatusSnapshot(
-        slots = slots,
-        connectedControllers = connectedControllers,
-        guestApi = guestApi,
-    )
-}
-
-private fun describePreferredInputApi(container: Container): String {
-    val inputType = container.inputType
-    val api = PreferredInputApi.values().getOrElse(inputType) { PreferredInputApi.BOTH }
-    val apiLabel = when (api) {
-        PreferredInputApi.AUTO -> "Auto"
-        PreferredInputApi.DINPUT -> "DirectInput"
-        PreferredInputApi.XINPUT -> "XInput"
-        PreferredInputApi.BOTH -> "XInput + DirectInput"
-    }
-    val transport = if (container.containerVariant.equals(Container.BIONIC, ignoreCase = true)) {
-        "shared memory"
-    } else {
-        "WinHandler"
-    }
-    return "$apiLabel ($transport)"
-}
-
-private fun describeControllerSources(device: InputDevice): String {
-    val sources = mutableListOf<String>()
-    if (device.supportsSource(InputDevice.SOURCE_GAMEPAD)) sources += "Gamepad"
-    if (device.supportsSource(InputDevice.SOURCE_JOYSTICK)) sources += "Joystick"
-    if (device.supportsSource(InputDevice.SOURCE_KEYBOARD)) sources += "Keyboard"
-    if (device.supportsSource(InputDevice.SOURCE_DPAD)) sources += "D-pad"
-    return if (sources.isEmpty()) {
-        "sources=0x${device.sources.toString(16)}"
-    } else {
-        sources.joinToString(" + ")
-    }
 }
 
 /**
@@ -4665,12 +4222,6 @@ private fun getWineStartCommand(
         if (!ContainerUtils.isAbsoluteWindowsPath(container.executablePath)){
             // Create ColdClientLoader.ini file
             SteamUtils.writeColdClientIni(gameId, container, appLaunchInfo)
-        }
-        val controllerVdfText = SteamService.resolveSteamControllerVdfText(gameId)
-        if (controllerVdfText.isNullOrEmpty()) {
-            Timber.tag("XServerScreen").i("No steam controller VDF resolved for $gameId")
-        } else {
-            Timber.tag("XServerScreen").i("Resolved steam controller VDF for $gameId")
         }
     }
 

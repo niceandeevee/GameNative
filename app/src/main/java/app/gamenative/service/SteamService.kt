@@ -36,7 +36,6 @@ import app.gamenative.data.PostSyncInfo
 import app.gamenative.data.SteamAgreementState
 import app.gamenative.data.SteamApp
 import app.gamenative.data.SteamAppPicsState
-import app.gamenative.data.SteamControllerConfigDetail
 import app.gamenative.data.SteamFriend
 import app.gamenative.data.SteamLicense
 import app.gamenative.data.UserFileInfo
@@ -65,7 +64,6 @@ import app.gamenative.utils.FileUtils
 import app.gamenative.utils.LicenseSerializer
 import app.gamenative.utils.LsfgVkManager
 import app.gamenative.utils.MarkerUtils
-import app.gamenative.utils.Net
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.asyncIsolated
 import app.gamenative.utils.CURRENT_UFS_PARSE_VERSION
@@ -200,7 +198,6 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.FormBody
 import org.json.JSONArray
 import org.json.JSONObject
 import com.winlator.container.ContainerManager
@@ -350,7 +347,6 @@ class SteamService : Service(), IChallengeUrlChanged {
         const val INVALID_APP_ID: Int = Int.MAX_VALUE
         const val INVALID_PKG_ID: Int = Int.MAX_VALUE
 
-        private const val STEAM_CONTROLLER_CONFIG_FILENAME = "steam_controller_config.vdf"
 
         /**
          * Default timeout to use when making requests
@@ -1948,31 +1944,6 @@ class SteamService : Service(), IChallengeUrlChanged {
             fetchFileWithFallback(fileName, dest, context, onDownloadProgress)
         }
 
-        private fun selectSteamControllerConfig(
-            details: List<SteamControllerConfigDetail>,
-        ): SteamControllerConfigDetail? {
-            if (details.isEmpty()) return null
-
-            val branchPriority = listOf("default", "public")
-            val controllerPriority = listOf(
-                "controller_xbox360",
-                "controller_xboxone",
-                "controller_steamcontroller_gordon",
-            )
-
-            for (branch in branchPriority) {
-                for (controllerType in controllerPriority) {
-                    val match = details.firstOrNull { detail ->
-                        detail.controllerType.equals(controllerType, ignoreCase = true) &&
-                            detail.enabledBranches.any { it.equals(branch, ignoreCase = true) }
-                    }
-                    if (match != null) return match
-                }
-            }
-
-            return null
-        }
-
         private fun resolveSteamInputManifestFile(
             appId: Int,
             appDirPath: String,
@@ -2095,35 +2066,12 @@ class SteamService : Service(), IChallengeUrlChanged {
             return null
         }
 
-        private fun readBuiltInSteamInputTemplate(fileName: String): String? {
-            val assets = instance?.assets ?: return null
-            return runCatching {
-                assets.open("steaminput/$fileName").use { stream ->
-                    stream.readBytes().toString(Charsets.UTF_8)
-                }
-            }.getOrNull()
-        }
-
-        private fun readDownloadedSteamInputTemplate(appId: Int): String? {
-            val configFile = File(getAppDirPath(appId), STEAM_CONTROLLER_CONFIG_FILENAME)
-            if (!configFile.exists()) return null
-            return configFile.readText(Charsets.UTF_8)
-        }
-
+        /** The game's own Steam Input action manifest layout, the only Steam Input layout still used. */
         fun resolveSteamControllerVdfText(appId: Int): String? {
             val config = getAppInfoOf(appId)?.config ?: return null
-            return when (config.steamControllerTemplateIndex) {
-                1 -> readDownloadedSteamInputTemplate(appId)
-                13 -> {
-                    val manifestFile = resolveSteamInputManifestFile(appId, getAppDirPath(appId))
-                        ?: return null
-                    loadConfigFromManifest(manifestFile)
-                }
-                2, 12 -> readBuiltInSteamInputTemplate("controller_xboxone_gamepad_fps.vdf")
-                6 -> readBuiltInSteamInputTemplate("controller_xboxone_wasd.vdf")
-                4, 5 -> readBuiltInSteamInputTemplate("gamepad_joystick.vdf")
-                else -> readBuiltInSteamInputTemplate("gamepad+mouse.vdf")
-            }
+            if (config.steamControllerTemplateIndex != 13) return null
+            val manifestFile = resolveSteamInputManifestFile(appId, getAppDirPath(appId)) ?: return null
+            return loadConfigFromManifest(manifestFile)
         }
 
         fun downloadApp(
@@ -2351,130 +2299,6 @@ class SteamService : Service(), IChallengeUrlChanged {
 
                         // Transfer is complete - unregister from GameDownloadService
                         GameDownloadService.unregisterDownload(instance?.applicationContext!!, GameSource.STEAM, appId.toString())
-
-                        val appConfig = getAppInfoOf(appId)?.config
-                        if (appConfig?.steamControllerTemplateIndex == 1) {
-                            val controllerConfig = appConfig.steamControllerConfigDetails
-                                .let { selectSteamControllerConfig(it) }
-
-                            if (controllerConfig != null) {
-                                val appDirPath = getAppDirPath(appId)
-                                val publishedFileId = controllerConfig.publishedFileId
-
-                                runCatching {
-                                    // Build POST request to Steam GetPublishedFileDetails API
-                                    val requestBody = FormBody.Builder()
-                                        .add("itemcount", "1")
-                                        .add("publishedfileids[0]", publishedFileId.toString())
-                                        .build()
-
-                                    val request = Request.Builder()
-                                        .url(
-                                            "https://api.steampowered.com/" +
-                                                "ISteamRemoteStorage/GetPublishedFileDetails/v1"
-                                        )
-                                        .post(requestBody)
-                                        .build()
-
-                                    Net.http.newCall(request).execute().use { response ->
-                                        if (!response.isSuccessful) {
-                                            Timber.w(
-                                                "Failed to get steam controller config details " +
-                                                    "for ${publishedFileId}: ${response.code}",
-                                            )
-                                            return@use
-                                        }
-
-                                        val responseBody = response.body.string()
-                                        if (responseBody.isNullOrEmpty()) {
-                                            Timber.w(
-                                                "Empty response body for steam controller config " +
-                                                    publishedFileId,
-                                            )
-                                            return@use
-                                        }
-
-                                        // Parse JSON object response
-                                        val responseJson = JSONObject(responseBody)
-                                        val responseData = responseJson.optJSONObject("response")
-                                        if (responseData == null) {
-                                            Timber.w(
-                                                "Steam controller config ${publishedFileId} " +
-                                                    "missing response data",
-                                            )
-                                            return@use
-                                        }
-
-                                        val result = responseData.optInt("result", 0)
-                                        val resultCount = responseData.optInt("resultcount", 0)
-                                        if (result != 1 || resultCount < 1) {
-                                            Timber.w(
-                                                "Steam controller config ${publishedFileId} " +
-                                                    "returned result=$result resultcount=$resultCount",
-                                            )
-                                            return@use
-                                        }
-
-                                        val fileDetails = responseData
-                                            .optJSONArray("publishedfiledetails")
-                                            ?.optJSONObject(0)
-                                        if (fileDetails == null) {
-                                            Timber.w(
-                                                "Steam controller config ${publishedFileId} " +
-                                                    "missing publishedfiledetails",
-                                            )
-                                            return@use
-                                        }
-
-                                        val fileUrl = fileDetails.optString("file_url", "").trim()
-
-                                        if (fileUrl.isEmpty()) {
-                                            Timber.w(
-                                                "Steam controller config ${publishedFileId} " +
-                                                    "missing fileUrl",
-                                            )
-                                            return@use
-                                        }
-
-                                        val configFile = File(appDirPath, STEAM_CONTROLLER_CONFIG_FILENAME)
-
-                                        // Download the file
-                                        val downloadRequest = Request.Builder()
-                                            .url(fileUrl)
-                                            .get()
-                                            .build()
-
-                                        Net.http.newCall(downloadRequest).execute().use { downloadResponse ->
-                                            if (!downloadResponse.isSuccessful) {
-                                                Timber.w(
-                                                    "Failed to download steam controller config " +
-                                                        "${publishedFileId}: ${downloadResponse.code}",
-                                                )
-                                                return@use
-                                            }
-
-                                            val downloadBody = downloadResponse.body
-                                            configFile.outputStream().use { output ->
-                                                downloadBody.byteStream().use { input ->
-                                                    input.copyTo(output)
-                                                }
-                                            }
-
-                                            Timber.i(
-                                                "Downloaded steam controller config " +
-                                                    "${publishedFileId} to ${configFile.path}",
-                                            )
-                                        }
-                                    }
-                                }.onFailure { error ->
-                                    Timber.w(
-                                        error,
-                                        "Steam controller config download failed for " +
-                                            publishedFileId,
-                                    )
-                                }
-                            }
-                        }
 
                         // Complete app download
                         if (mainAppDepots.isNotEmpty()) {

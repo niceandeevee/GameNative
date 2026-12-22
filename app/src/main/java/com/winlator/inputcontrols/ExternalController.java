@@ -36,11 +36,8 @@ public class ExternalController {
     public static final byte IDX_BUTTON_R3 = 9;
     public static final byte IDX_BUTTON_L2 = 10;
     public static final byte IDX_BUTTON_R2 = 11;
-    public static final byte TRIGGER_IS_BUTTON = 0;
-    public static final byte TRIGGER_IS_AXIS = 1;
-    public static final byte TRIGGER_IS_BOTH = 2;
 
-    // Controllers for players 2-4 are created on demand by WinHandler and do not belong to a
+    // Player 1's controller is created on demand by WinHandler and does not belong to a
     // ControlsProfile, so the active profile's tuning is shared. Publishing one immutable object
     // prevents an input event from observing a mixture of old and new values while settings save.
     private static final class StickTuningConfig {
@@ -89,10 +86,8 @@ public class ExternalController {
     private String id;
     private String name;
     private int deviceId = -1;
-    private byte triggerType = TRIGGER_IS_AXIS;
     private final ArrayList<ExternalControllerBinding> controllerBindings = new ArrayList<>();
     public final GamepadState state = new GamepadState();
-    private boolean processTriggerButtonOnMotionEvent = true;
     private float rawThumbLX;
     private float rawThumbLY;
     private float rawThumbRX;
@@ -124,14 +119,6 @@ public class ExternalController {
 
     public void setId(String id) {
         this.id = id;
-    }
-
-    public byte getTriggerType() {
-        return triggerType;
-    }
-
-    public void setTriggerType(byte mode) {
-        triggerType = mode;
     }
 
     private Context context;
@@ -341,46 +328,9 @@ public class ExternalController {
         return pressed;
     }
 
-    public boolean isXboxController() {
-        InputDevice device = InputDevice.getDevice(getDeviceId());
-        if (device == null) return false;
-        int vendorId = device.getVendorId();
-        return vendorId == 0x045E; // Microsoft's Vendor ID for Xbox controllers
-    }
-
-    private void processXboxTriggerButton(MotionEvent event) {
-        // Retrieve axis values for triggers
-        float l = event.getAxisValue(MotionEvent.AXIS_LTRIGGER) == 0f
-                ? event.getAxisValue(MotionEvent.AXIS_BRAKE)
-                : event.getAxisValue(MotionEvent.AXIS_LTRIGGER);
-        float r = event.getAxisValue(MotionEvent.AXIS_RTRIGGER) == 0f
-                ? event.getAxisValue(MotionEvent.AXIS_GAS)
-                : event.getAxisValue(MotionEvent.AXIS_RTRIGGER);
-
-        // Simulate full press by setting trigger values to 1.0f when pulled
-        if (l > 0.0f) {
-            state.triggerL = 1.0f; // Simulate full press
-            state.setPressed(IDX_BUTTON_L2, true);
-        } else {
-            state.triggerL = 0.0f; // Simulate release
-            state.setPressed(IDX_BUTTON_L2, false);
-        }
-
-        if (r > 0.0f) {
-            state.triggerR = 1.0f; // Simulate full press
-            state.setPressed(IDX_BUTTON_R2, true);
-        } else {
-            state.triggerR = 0.0f; // Simulate release
-            state.setPressed(IDX_BUTTON_R2, false);
-        }
-    }
-
     public boolean updateStateFromMotionEvent(MotionEvent event) {
         if (isJoystickDevice(event)) {
-            if (triggerType == TRIGGER_IS_AXIS)
-                processTriggerButton(event);
-            else if (triggerType == TRIGGER_IS_BUTTON && isXboxController())
-                processXboxTriggerButton(event);
+            processTriggerButton(event);
             int historySize = event.getHistorySize();
             for (int i = 0; i < historySize; i++) processJoystickInput(event, i);
             processJoystickInput(event, -1);
@@ -395,19 +345,8 @@ public class ExternalController {
         int keyCode = event.getKeyCode();
         int buttonIdx = getButtonIdxByKeyCode(keyCode);
         if (buttonIdx != -1) {
-            if (buttonIdx == IDX_BUTTON_L2) {
-                if (triggerType == TRIGGER_IS_BUTTON) {
-                    state.triggerL = pressed ? 1.0f : 0f;
-                    state.setPressed(buttonIdx, pressed);
-                } else
-                    return true;
-            } else if (buttonIdx == IDX_BUTTON_R2) {
-                if (triggerType == TRIGGER_IS_BUTTON) {
-                    state.triggerR = pressed ? 1.0f : 0f;
-                    state.setPressed(buttonIdx, pressed);
-                } else
-                    return true;
-            } else
+            // L2/R2 key events are consumed: trigger state comes from the analog axes.
+            if (buttonIdx != IDX_BUTTON_L2 && buttonIdx != IDX_BUTTON_R2)
                 state.setPressed(buttonIdx, pressed);
             return true;
         }
@@ -562,10 +501,6 @@ public class ExternalController {
                 return IDX_BUTTON_A;
             case KeyEvent.KEYCODE_BUTTON_B:
                 return IDX_BUTTON_B;
-            case KeyEvent.KEYCODE_BUTTON_C:
-            case KeyEvent.KEYCODE_BUTTON_Z:
-            default:
-                return -1;
             case KeyEvent.KEYCODE_BUTTON_X:
                 return IDX_BUTTON_X;
             case KeyEvent.KEYCODE_BUTTON_Y:
@@ -586,6 +521,8 @@ public class ExternalController {
                 return IDX_BUTTON_START;
             case KeyEvent.KEYCODE_BUTTON_SELECT:
                 return IDX_BUTTON_SELECT;
+            default:
+                return -1;
         }
     }
 }

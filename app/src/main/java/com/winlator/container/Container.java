@@ -153,7 +153,6 @@ public class Container {
 
     private ContainerManager containerManager;
 
-    private byte dinputMapperType = 1;  // 1=standard, 2=XInput mapper
     // Disable external mouse input
     private boolean disableMouseInput = false;
     // Touchscreen mode (defaults on for XR builds)
@@ -692,20 +691,6 @@ public class Container {
         this.inputType = inputType;
     }
 
-    /**
-     * Gets the DirectInput mapper type: 1=standard, 2=XInput mapper
-     */
-    public byte getDinputMapperType() {
-        return dinputMapperType;
-    }
-
-    /**
-     * Sets the DirectInput mapper type: 1=standard, 2=XInput mapper
-     */
-    public void setDinputMapperType(byte dinputMapperType) {
-        this.dinputMapperType = dinputMapperType;
-    }
-
     public Iterable<String[]> drivesIterator() {
         return drivesIterator(drives);
     }
@@ -775,7 +760,6 @@ public class Container {
             data.put("anticheatUserSet", anticheatUserSet);
             data.put("allowSteamUpdates", allowSteamUpdates);
             data.put("inputType", inputType);
-            data.put("dinputMapperType", dinputMapperType);
             data.put("wow64Mode", wow64Mode);
             data.put("startupSelection", startupSelection);
             data.put("fexcorePreset", fexcorePreset);
@@ -931,9 +915,7 @@ public class Container {
                 case "inputType" :
                     setInputType(data.getInt(key));
                     break;
-                case "dinputMapperType" :
-                    setDinputMapperType((byte) data.getInt(key));
-                    break;
+                // "dinputMapperType" from older saves is ignored: the standard mapper is always used.
                 case "wow64Mode" :
                     setWoW64Mode(data.getBoolean(key));
                     break;

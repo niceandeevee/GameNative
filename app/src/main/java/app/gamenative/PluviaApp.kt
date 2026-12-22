@@ -204,8 +204,6 @@ class PluviaApp : Application() {
                 .onFailure { Timber.e(it, "shutdownEnvironment: achievementWatcher.stop") }
             runCatching { SteamService.clearCachedAchievements() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: clearCachedAchievements") }
-            runCatching { touchpadView?.releasePointerCapture() }
-                .onFailure { Timber.e(it, "shutdownEnvironment: releasePointerCapture") }
             runCatching { radialMenuCoordinator?.detach() }
                 .onFailure { Timber.e(it, "shutdownEnvironment: radialMenuCoordinator.detach") }
             runCatching { env?.stopEnvironmentComponents() }

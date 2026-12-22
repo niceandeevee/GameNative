@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import app.gamenative.data.GyroSettings
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.data.TouchGestureConfig
 import com.winlator.container.Container
@@ -71,17 +70,13 @@ class ControlProfileServiceTest {
             val firstWorking = ControlProfileService.applyProfile(context, first, manager, target).also { ids += it.id }
             val otherWorking = ControlProfileService.applyProfile(context, other, manager, target).also { ids += it.id }
             val otherBefore = ControlProfileService.readProfileJson(context, otherWorking).toString()
-            val gyro = GyroSettings(mode = GyroSettings.MODE_MOUSE, lastTarget = GyroSettings.MODE_MOUSE,
-                sensitivity = 2.25f, invertY = true, activationMode = GyroSettings.ACTIVATION_TOGGLE,
-                conversionStyle = GyroSettings.CONVERSION_WORLD_SPACE)
             val shooter = ShooterModeConfig(lookSensitivityX = 2.5f, invertLookY = true, movementZoneSplit = 0.4f)
             val touch = TouchGestureConfig(longPressEnabled = true, longPressDelay = 700)
-            gyro.saveTo(first, persist = false)
             first.setShooterMode(true)
             first.setShooterConfig(shooter.toJson())
             first.setTouchscreenMode(true)
             first.setGestureConfig(touch.toJson())
-            val added = setOf(ControlProfileSection.GYRO, ControlProfileSection.SHOOTER, ControlProfileSection.TOUCHSCREEN)
+            val added = setOf(ControlProfileSection.SHOOTER, ControlProfileSection.TOUCHSCREEN)
             val saved = ControlProfileService.updateFromCurrent(context, first, manager, target, added)
             val expectedSections = added + ControlProfileSection.ON_SCREEN
             assertEquals(expectedSections, ControlProfileService.sectionsOf(ControlProfileService.readProfileJson(context, saved)))
@@ -89,19 +84,17 @@ class ControlProfileServiceTest {
             expectedSections.forEach { assertEquals(saved.id, sources[it]) }
             assertEquals(firstWorking.id.toString(), first.getExtra("profileId", "0"))
             assertEquals(otherBefore, ControlProfileService.readProfileJson(context, otherWorking).toString())
-            assertEquals(GyroSettings.MODE_DISABLED, GyroSettings.fromContainer(other).mode)
+            assertFalse(other.isShooterMode)
 
             val uri = Uri.fromFile(root.resolve("roundtrip.icp"))
             ControlProfileService.exportProfile(context, saved, expectedSections, uri)
             val imported = ControlProfileService.importProfile(context, uri)
-            assertEquals(gyro, GyroSettings.fromJsonObject(imported.json.getJSONObject("gyroSettings")))
             assertEquals(shooter, ShooterModeConfig.fromJson(imported.json.getJSONObject("shooterSettings").getJSONObject("config").toString()))
             assertEquals(touch, TouchGestureConfig.fromJson(imported.json.getJSONObject("touchscreenSettings").getJSONObject("gestures").toString()))
 
-            // Applying just gyro must not import shooter or touchscreen settings with it.
-            ControlProfileService.applyProfile(context, other, manager, saved, setOf(ControlProfileSection.GYRO))
-            assertEquals(gyro, GyroSettings.fromContainer(other))
-            assertFalse(other.isShooterMode)
+            // Applying just shooter mode must not import touchscreen settings with it.
+            ControlProfileService.applyProfile(context, other, manager, saved, setOf(ControlProfileSection.SHOOTER))
+            assertTrue(other.isShooterMode)
             assertFalse(other.isTouchscreenMode)
         } finally {
             ids.forEach { ControlsProfile.getProfileFile(context, it).delete() }
@@ -292,9 +285,9 @@ class ControlProfileServiceTest {
             put("id", 900_001)
             put("name", "Extended")
             put("schemaVersion", ControlProfileService.SCHEMA_VERSION)
-            put("includedSections", org.json.JSONArray().put("onScreen").put("gyro"))
+            put("includedSections", org.json.JSONArray().put("onScreen").put("shooter"))
             put("elements", org.json.JSONArray())
-            put("gyroSettings", JSONObject().put("sensitivity", 2.0))
+            put("shooterSettings", JSONObject().put("enabled", true).put("config", JSONObject().put("lookSensitivityX", 2.0)))
         }
 
         try {
@@ -305,8 +298,12 @@ class ControlProfileServiceTest {
 
             val saved = JSONObject(FileUtils.readString(profileFile))
             assertEquals(ControlProfileService.SCHEMA_VERSION, saved.getInt("schemaVersion"))
-            assertEquals("gyro", saved.getJSONArray("includedSections").getString(1))
-            assertEquals(2.0, saved.getJSONObject("gyroSettings").getDouble("sensitivity"), 0.0)
+            assertEquals("shooter", saved.getJSONArray("includedSections").getString(1))
+            assertEquals(
+                2.0,
+                saved.getJSONObject("shooterSettings").getJSONObject("config").getDouble("lookSensitivityX"),
+                0.0,
+            )
         } finally {
             profileFile.delete()
         }
@@ -366,17 +363,34 @@ class ControlProfileServiceTest {
     fun declaredSections_overrideLegacyInference() {
         val profile = JSONObject(
             """{
-                "name":"Gyro only",
-                "includedSections":["gyro"],
+                "name":"Shooter only",
+                "includedSections":["shooter"],
                 "elements":[],
-                "gyroSettings":{}
+                "shooterSettings":{}
             }""".trimIndent(),
         )
 
         assertEquals(
-            setOf(ControlProfileSection.GYRO),
+            setOf(ControlProfileSection.SHOOTER),
             ControlProfileService.sectionsOf(profile),
         )
+    }
+
+    @Test
+    fun legacyGyroSectionAndBinding_areIgnoredOnImport() {
+        val profile = JSONObject(
+            """{
+                "schemaVersion":1,
+                "name":"Old gyro profile",
+                "includedSections":["onScreen","gyro"],
+                "elements":[{"type":"BUTTON","shape":"CIRCLE","toggleSwitch":false,"x":0.5,"y":0.5,"scale":1.0,"text":"","iconId":0,"bindings":["GYRO_MODIFIER"]}],
+                "gyroSettings":{"mode":3}
+            }""".trimIndent(),
+        )
+
+        ControlProfileService.validate(profile)
+        assertEquals(setOf(ControlProfileSection.ON_SCREEN), ControlProfileService.sectionsOf(profile))
+        assertEquals(com.winlator.inputcontrols.Binding.NONE, com.winlator.inputcontrols.Binding.fromString("GYRO_MODIFIER"))
     }
 
     @Test

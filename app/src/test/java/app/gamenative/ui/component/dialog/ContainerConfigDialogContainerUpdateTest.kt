@@ -160,7 +160,6 @@ class ContainerConfigDialogContainerUpdateTest {
             sdlControllerAPI = false,
             enableXInput = false,
             enableDInput = false,
-            dinputMapperType = 2,
             disableMouseInput = true,
             touchscreenMode = true,
             shooterMode = false,

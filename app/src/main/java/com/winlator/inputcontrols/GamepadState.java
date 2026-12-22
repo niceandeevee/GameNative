@@ -40,34 +40,6 @@ public class GamepadState {
         return (short)(value * Short.MAX_VALUE);
     }
 
-    /** Updates one stick and reports whether its serialized 16-bit value changed. */
-    public boolean updateThumbstick(boolean rightStick, float x, float y) {
-        float previousX = rightStick ? thumbRX : thumbLX;
-        float previousY = rightStick ? thumbRY : thumbLY;
-        if (rightStick) {
-            thumbRX = x;
-            thumbRY = y;
-        }
-        else {
-            thumbLX = x;
-            thumbLY = y;
-        }
-        return encodeThumbAxis(previousX) != encodeThumbAxis(x)
-                || encodeThumbAxis(previousY) != encodeThumbAxis(y);
-    }
-
-    /** Copies only one stick, preserving the destination's other controls. */
-    public void copyThumbstick(GamepadState other, boolean rightStick) {
-        if (rightStick) {
-            thumbRX = other.thumbRX;
-            thumbRY = other.thumbRY;
-        }
-        else {
-            thumbLX = other.thumbLX;
-            thumbLY = other.thumbLY;
-        }
-    }
-
     public void setPressed(int buttonIdx, boolean pressed) {
         int flag = 1<<buttonIdx;
         if (pressed) {

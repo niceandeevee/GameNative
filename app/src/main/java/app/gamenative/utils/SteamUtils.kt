@@ -1668,15 +1668,12 @@ object SteamUtils {
 
     /**
      * A game that ships its own Steam Input action manifest hands input to Steam Input, so it is driven
-     * only when that manifest has a layout for a pad type we can present, whatever the container switch
-     * says. Every other game follows the container switch.
+     * only when that manifest has a layout for a pad type we can present. Every other game runs without
+     * Steam Input (the old per-container "useSteamInput" switch was removed and is ignored).
      */
     fun isSteamInputEnabled(container: Container, appId: Int): Boolean =
-        if (SteamService.hasOwnSteamInputManifest(appId)) {
+        SteamService.hasOwnSteamInputManifest(appId) &&
             SteamService.hasCompatibleSteamInputManifest(appId, container.isLaunchRealSteam)
-        } else {
-            container.getExtra("useSteamInput", "false").toBoolean()
-        }
 
     /**
      * Per-app Steam Input preference the client reads from localconfig

@@ -55,17 +55,18 @@ public class WinHandler {
 
     private static final String TAG = "WinHandler";
     private final ControllerManager controllerManager;
-    public static final int MAX_PLAYERS = 4;
-    private final MappedByteBuffer[] extraGamepadBuffers = new MappedByteBuffer[MAX_PLAYERS - 1];
-    private final ExternalController[] extraControllers = new ExternalController[MAX_PLAYERS - 1];
+    // Only Player 1 is supported. evshim numbers its virtual gamepads from 0, so Player 1 is index 0
+    // in the native calls below.
+    private static final int PLAYER1_INDEX = 0;
     private MappedByteBuffer gamepadBuffer;
     private static final short SERVER_PORT = 7947;
     private static final short CLIENT_PORT = 7946;
     private static final long INIT_TIMEOUT_MS = 15000;
     private final ArrayDeque<Runnable> actions;
     private ExternalController currentController;
-    private volatile int currentControllerId;
-    private byte dinputMapperType;
+    // DirectInput mapper mode sent to winhandler.exe in GET_GAMEPAD replies.
+    // Always the standard mapper (1); the XInput mapper mode (2) was removed.
+    private static final byte DINPUT_MAPPER_TYPE_STANDARD = 1;
     private final List<Integer> gamepadClients;
     // UDP gamepad state per client port. Guarded by actions.
     private final SparseArray<GamepadStatePort> gamepadStatePorts = new SparseArray<>();
@@ -89,25 +90,22 @@ public class WinHandler {
     private final XServerRendererView xServerView;
 
     private InputControlsView inputControlsView;
-    private Thread[] rumblePollerThreads = new Thread[MAX_PLAYERS];
-    private final short[] lastLowFreq = new short[MAX_PLAYERS];
-    private final short[] lastHighFreq = new short[MAX_PLAYERS];
-    private final boolean[] isRumbling = new boolean[MAX_PLAYERS];
-    private final int[] rumbleDeviceIds = new int[MAX_PLAYERS];
-    private final long[] controllerRumbleAppliedMs = new long[MAX_PLAYERS];
-    private final int[] controllerRumbleAmplitude = new int[MAX_PLAYERS];
+    private Thread rumblePollerThread;
+    private short lastLowFreq;
+    private short lastHighFreq;
+    private boolean isRumbling;
+    private int rumbleDeviceId = -1;
+    private long controllerRumbleAppliedMs;
+    private int controllerRumbleAmplitude;
     // Per-motor amplitudes (0 = motor off) replayed by the keepalive on dual-motor controllers.
-    private final int[] controllerRumbleLowAmplitude = new int[MAX_PLAYERS];
-    private final int[] controllerRumbleHighAmplitude = new int[MAX_PLAYERS];
+    private int controllerRumbleLowAmplitude;
+    private int controllerRumbleHighAmplitude;
     private final Object rumbleLock = new Object();
     private Thread rumbleKeepaliveThread;
     private volatile int vibrationIntensity = 100;
     private long lastStandalonePhoneRumbleMs = 0;
-    private boolean isShowingAssignDialog = false;
     private Context activity;
-    private final java.util.Set<Integer> ignoredDeviceIds = new java.util.HashSet<>();
     private RandomAccessFile gamepadRaf;
-    private RandomAccessFile[] extraGamepadRafs = new RandomAccessFile[MAX_PLAYERS - 1];
 
     private static volatile WinHandler activeInstance;
 
@@ -266,7 +264,6 @@ public class WinHandler {
         this.actions = new ArrayDeque<>();
         this.initReceived = false;
         this.running = false;
-        this.dinputMapperType = (byte) 1;
         this.preferredInputApi = PreferredInputApi.BOTH;
         this.gamepadClients = new CopyOnWriteArrayList<>();
         this.xinputProcesses = new ArrayList<>();
@@ -274,10 +271,6 @@ public class WinHandler {
         this.xServerView = xServerView;
         this.controllerManager = ControllerManager.getInstance();
         this.activity = xServerView.getContext();
-        this.currentControllerId = -1;
-        for (int i = 0; i < rumbleDeviceIds.length; i++) {
-            rumbleDeviceIds[i] = -1;
-        }
     }
 
     public void refreshControllerMappings() {
@@ -288,14 +281,11 @@ public class WinHandler {
         refreshControllerMappings(true);
     }
 
-    private void refreshControllerMappings(boolean clearDisconnectedSlots) {
+    private void refreshControllerMappings(boolean clearIfDisconnected) {
         Log.d(TAG, "Refreshing controller assignments from settings...");
         currentController = null;
-        for (int i = 0; i < extraControllers.length; i++) {
-            extraControllers[i] = null;
-        }
         controllerManager.scanForDevices();
-        InputDevice p1Device = controllerManager.getAssignedDeviceForSlot(0);
+        InputDevice p1Device = controllerManager.getPlayer1Device();
         if (p1Device != null) {
             currentController = ExternalController.getController(p1Device.getId());
             if (currentController != null) {
@@ -305,32 +295,17 @@ public class WinHandler {
         } else {
             Log.i(TAG, "Player 1 has no assigned connected controller");
         }
-        setGamepadSlotConnected(0, currentController != null || isVirtualGamepadSlot(0));
-        // Initialize Extra Players (2, 3, 4)
-        for (int i = 0; i < extraControllers.length; i++) {
-            // Player 2 is slot 1, which corresponds to extraControllers[0]
-            InputDevice extraDevice = controllerManager.getAssignedDeviceForSlot(i + 1);
-            if (extraDevice != null) {
-                extraControllers[i] = ExternalController.getController(extraDevice.getId());
-                if (extraControllers[i] != null) {
-                    extraControllers[i].setContext(activity);
-                }
-                Log.i(TAG, "Initialized Player " + (i + 2) + " with: " + describeDevice(extraDevice));
-            } else {
-                Log.i(TAG, "Player " + (i + 2) + " has no assigned connected controller");
-            }
-            setGamepadSlotConnected(i + 1, extraControllers[i] != null || isVirtualGamepadSlot(i + 1));
-        }
+        setGamepadConnected(currentController != null || isVirtualGamepadActive());
 
-        if (clearDisconnectedSlots) {
-            clearDisconnectedGamepadSlots();
+        if (clearIfDisconnected) {
+            if (currentController == null && !isVirtualGamepadActive()) clearGamepad();
             sendGamepadState();
         }
     }
 
     public void reassertPrimaryController() {
         controllerManager.scanForDevices();
-        InputDevice p1Device = controllerManager.getAssignedDeviceForSlot(0);
+        InputDevice p1Device = controllerManager.getPlayer1Device();
         if (p1Device == null) return;
         ExternalController c = ExternalController.getController(p1Device.getId());
         if (c != null) {
@@ -339,39 +314,9 @@ public class WinHandler {
         }
     }
 
-    private ExternalController getControllerFromSlot(int slot){
-        if (slot == 0) return currentController;
-        if (slot < 0 || slot >= MAX_PLAYERS) return null;
-
-        return extraControllers[slot -1];
-    }
-
     private boolean isEventFromController(ExternalController controller, int eventDeviceId) {
         if (controller == null) return false;
         return controller.getDeviceId() == eventDeviceId;
-    }
-
-    private MappedByteBuffer getGamepadBuffer(int slot) {
-        if (slot == 0) return gamepadBuffer;
-        if (slot < 0 || slot >= MAX_PLAYERS) return null;
-
-        return extraGamepadBuffers[slot -1];
-    }
-
-    private void clearDisconnectedGamepadSlots() {
-        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
-            if (getControllerFromSlot(slot) == null && !isVirtualGamepadSlot(slot)) {
-                clearGamepadSlot(slot);
-            }
-        }
-    }
-
-    private boolean isVirtualGamepadSlot(int slot) {
-        // A Steam Controller reserves its slot in ControllerManager but never appears as an InputDevice, so
-        // every "is a pad assigned here?" test reads its slot as empty. Plugging in a physical pad triggers a
-        // hotplug refresh, and without this the refresh would mark the SC's slot disconnected and wipe its
-        // state — sticks and buttons dead while its trackpad/keyboard output (which bypasses the slot) lives on.
-        return (slot == 0 && isVirtualGamepadActive()) || controllerManager.isSlotReserved(slot);
     }
 
     private boolean isVirtualGamepadActive() {
@@ -385,24 +330,24 @@ public class WinHandler {
                 && inputControlsView.getVisibility() == View.VISIBLE;
     }
 
-    private void clearGamepadSlot(int slot) {
-        MappedByteBuffer buffer = getGamepadBuffer(slot);
+    private void clearGamepad() {
+        MappedByteBuffer buffer = gamepadBuffer;
         if (buffer == null) {
             return;
         }
 
         writeNeutralGamepadState(buffer);
         buffer.putInt(OFF_CONNECTED, 0);
-        notifyStateChanged(slot);
-        stopVibration(slot);
-        lastLowFreq[slot] = 0;
-        lastHighFreq[slot] = 0;
-        rumbleDeviceIds[slot] = -1;
-        Log.i(TAG, "Cleared disconnected Player " + (slot + 1) + " gamepad state");
+        notifyStateChanged(PLAYER1_INDEX);
+        stopVibration();
+        lastLowFreq = 0;
+        lastHighFreq = 0;
+        rumbleDeviceId = -1;
+        Log.i(TAG, "Cleared disconnected Player 1 gamepad state");
     }
 
-    private void setGamepadSlotConnected(int slot, boolean connected) {
-        MappedByteBuffer buffer = getGamepadBuffer(slot);
+    private void setGamepadConnected(boolean connected) {
+        MappedByteBuffer buffer = gamepadBuffer;
         if (buffer == null) {
             return;
         }
@@ -410,8 +355,8 @@ public class WinHandler {
             writeNeutralGamepadState(buffer);
         }
         buffer.putInt(OFF_CONNECTED, connected ? 1 : 0);
-        notifyStateChanged(slot);
-        Log.i(TAG, "Player " + (slot + 1) + " connected=" + connected);
+        notifyStateChanged(PLAYER1_INDEX);
+        Log.i(TAG, "Player 1 connected=" + connected);
     }
 
     private void writeNeutralGamepadState(MappedByteBuffer buffer) {
@@ -745,9 +690,7 @@ public class WinHandler {
     public void stop() {
         this.running = false;
         if (activeInstance == this) activeInstance = null;
-        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
-            rumbleTeardown(slot);
-        }
+        rumbleTeardown(PLAYER1_INDEX);
         Thread keepaliveThread = rumbleKeepaliveThread;
         if (keepaliveThread != null) {
             keepaliveThread.interrupt();
@@ -757,21 +700,16 @@ public class WinHandler {
             timeoutThread.interrupt();
         }
         try {
-            if (rumblePollerThreads != null && rumblePollerThreads.length > 0) {
-                for (Thread t : rumblePollerThreads) {
-                    if (t != null) {
-                        t.join();
-                    }
-                }
+            Thread pollerThread = rumblePollerThread;
+            if (pollerThread != null) {
+                pollerThread.join();
             }
             if (keepaliveThread != null) {
                 keepaliveThread.join();
             }
         } catch (InterruptedException ignored) {
         }
-        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
-            stopVibration(slot);
-        }
+        stopVibration();
         DatagramSocket datagramSocket = this.socket;
         if (datagramSocket != null) {
             datagramSocket.close();
@@ -781,12 +719,6 @@ public class WinHandler {
             if (gamepadRaf != null) {
                 gamepadRaf.close();
                 gamepadRaf = null;
-            }
-            for (int i = 0; i < extraGamepadRafs.length; i++) {
-                if (extraGamepadRafs[i] != null) {
-                    extraGamepadRafs[i].close();
-                    extraGamepadRafs[i] = null;
-                }
             }
         } catch (IOException ignored) {
         }
@@ -837,11 +769,9 @@ public class WinHandler {
                 final boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
                 int processId = this.receiveData.getInt();
                 externalController = this.currentController;
-                // ExternalController.getController(0) means "the first game controller Android reports", so a
-                // pad plugged in next to a Steam Controller would be adopted as Player 1 on top of it.
-                if (!useVirtualGamepad && !controllerManager.isSlotReserved(0)
+                if (!useVirtualGamepad
                         && (externalController == null || !externalController.isConnected())) {
-                    this.currentController = ExternalController.getController(0);
+                    this.currentController = findPlayer1Controller();
                 }
                 // Read once: the action runs later, when currentController may have changed.
                 final ExternalController replyController = this.currentController;
@@ -887,7 +817,7 @@ public class WinHandler {
                         this.sendData.put((byte) RequestCodes.GET_GAMEPAD);
                         if (finalEnabled) {
                             this.sendData.putInt(!useVirtualGamepad ? replyController.getDeviceId() : profile.id);
-                            this.sendData.put(this.dinputMapperType);
+                            this.sendData.put(DINPUT_MAPPER_TYPE_STANDARD);
                             String originalName = (useVirtualGamepad ? profile.getName() : replyController.getName());
                             byte[] originalBytes = originalName.getBytes();
                             final int MAX_NAME_LENGTH = 54;
@@ -921,7 +851,7 @@ public class WinHandler {
                     this.sendData.put((byte) 8);
                     if (finalEnabled2) {
                         this.sendData.putInt(!useVirtualGamepad ? replyController.getDeviceId() : profile.id);
-                        this.sendData.put(this.dinputMapperType);
+                        this.sendData.put(DINPUT_MAPPER_TYPE_STANDARD);
                         byte[] bytes2 = (useVirtualGamepad ? profile.getName() : replyController.getName()).getBytes();
                         this.sendData.putInt(bytes2.length);
                         this.sendData.put(bytes2);
@@ -977,11 +907,20 @@ public class WinHandler {
         }
     }
 
-    public void setCurrentController(int deviceId) {
-        if (currentControllerId != deviceId) {
-            Log.d(TAG, "setCurrentController deviceId=" + deviceId);
-            this.currentControllerId = deviceId;
+    /**
+     * The connected controller that is (or may become) Player 1: the assigned one, or any controller
+     * while Player 1 has none assigned. Any other controller is ignored. Safe off the UI thread.
+     */
+    private ExternalController findPlayer1Controller() {
+        String player1 = controllerManager.getPlayer1Identifier();
+        for (int deviceId : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(deviceId);
+            if (!ExternalController.isGameController(device)) continue;
+            if (player1 == null || player1.equals(ControllerManager.getDeviceIdentifier(device))) {
+                return ExternalController.getController(deviceId);
+            }
         }
+        return null;
     }
 
     public void start() {
@@ -998,6 +937,10 @@ public class WinHandler {
             }
 
             File p1_memFile = new File(gamepadShmDir, "gamepad.mem");
+            // Older versions also mapped gamepad1.mem..gamepad3.mem here for players 2-4.
+            for (int i = 1; i <= 3; i++) {
+                new File(gamepadShmDir, "gamepad" + i + ".mem").delete();
+            }
             if (gamepadBuffer == null) {
                 gamepadRaf = new RandomAccessFile(p1_memFile, "rw");
                 gamepadRaf.setLength(64);
@@ -1006,14 +949,6 @@ public class WinHandler {
                 Log.i(TAG, "Successfully created and mapped gamepad file for Player 1");
             }
 
-            for (int i = 0; i < extraGamepadBuffers.length; i++) {
-                File extra_mem_path = new File(gamepadShmDir, "gamepad" + (i + 1) + ".mem");
-                if (extraGamepadBuffers[i] != null) continue;
-                extraGamepadRafs[i] = new RandomAccessFile(extra_mem_path, "rw");
-                extraGamepadRafs[i].setLength(64);
-                extraGamepadBuffers[i] = extraGamepadRafs[i].getChannel().map(FileChannel.MapMode.READ_WRITE, 0, 64);
-                extraGamepadBuffers[i].order(ByteOrder.LITTLE_ENDIAN);
-            }
         } catch (IOException e) {
             Log.e("EVSHIM_HOST", "FATAL: Failed to create memory-mapped file(s).", e);
             try {
@@ -1066,58 +1001,52 @@ public class WinHandler {
     }
 
     private void startRumblePoller() {
-        if (rumblePollerThreads == null || rumblePollerThreads.length != MAX_PLAYERS) {
-            rumblePollerThreads = new Thread[MAX_PLAYERS];
-        }
-        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
-           final int sl = slot;
-            Thread thread = new Thread(() -> {
-                int curSeq = 0;
-                int lastSeq = 0;
-                while (running) {
-                    try {
-                        curSeq = WinHandler.waitForRumble(sl, lastSeq);
-                        if (!running) break;
-                        if (curSeq == lastSeq) {
-                            continue;
-                        }
-
-                        lastSeq = curSeq;
-                        MappedByteBuffer buffer = getGamepadBuffer(sl);
-                        if (buffer == null) {
-                            continue;
-                        }
-
-                        // Read the rumble values from the shared memory file after change was signaled or timeout happened
-                        short lowFreq = buffer.getShort(OFF_RUMBLE_LOW);
-                        short highFreq = buffer.getShort(OFF_RUMBLE_HIGH);
-
-                        ExternalController controller = getControllerFromSlot(sl);
-                        int deviceId = controller != null ? controller.getDeviceId() : -1;
-                        if (rumbleDeviceIds[sl] != deviceId) {
-                            if (isRumbling[sl]) {
-                                stopVibration(sl);
-                            }
-                            rumbleDeviceIds[sl] = deviceId;
-                        }
-
-                        // Check if the rumble state has changed
-                        if (lowFreq != lastLowFreq[sl] || highFreq != lastHighFreq[sl]) {
-                            lastLowFreq[sl] = lowFreq;
-                            lastHighFreq[sl] = highFreq;
-                            if (lowFreq == 0 && highFreq == 0) {
-                                stopVibration(sl);
-                            } else {
-                                startVibration(sl, lowFreq, highFreq);
-                            }
-                        }
-                    } catch (Exception ignored) {
+        Thread thread = new Thread(() -> {
+            int curSeq = 0;
+            int lastSeq = 0;
+            while (running) {
+                try {
+                    curSeq = WinHandler.waitForRumble(PLAYER1_INDEX, lastSeq);
+                    if (!running) break;
+                    if (curSeq == lastSeq) {
+                        continue;
                     }
-                 }
-            }, "rumble-poller-" + sl);
-            thread.start();
-            rumblePollerThreads[sl] = thread;
-        }
+
+                    lastSeq = curSeq;
+                    MappedByteBuffer buffer = gamepadBuffer;
+                    if (buffer == null) {
+                        continue;
+                    }
+
+                    // Read the rumble values from the shared memory file after change was signaled or timeout happened
+                    short lowFreq = buffer.getShort(OFF_RUMBLE_LOW);
+                    short highFreq = buffer.getShort(OFF_RUMBLE_HIGH);
+
+                    ExternalController controller = currentController;
+                    int deviceId = controller != null ? controller.getDeviceId() : -1;
+                    if (rumbleDeviceId != deviceId) {
+                        if (isRumbling) {
+                            stopVibration();
+                        }
+                        rumbleDeviceId = deviceId;
+                    }
+
+                    // Check if the rumble state has changed
+                    if (lowFreq != lastLowFreq || highFreq != lastHighFreq) {
+                        lastLowFreq = lowFreq;
+                        lastHighFreq = highFreq;
+                        if (lowFreq == 0 && highFreq == 0) {
+                            stopVibration();
+                        } else {
+                            startVibration(lowFreq, highFreq);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }, "rumble-poller");
+        thread.start();
+        rumblePollerThread = thread;
     }
 
     private void startRumbleKeepalive() {
@@ -1126,13 +1055,12 @@ public class WinHandler {
                 while (running) {
                     try {
                         long nextDeadline = Long.MAX_VALUE;
-                        for (int slot = 0; slot < MAX_PLAYERS; slot++) {
-                            if (controllerRumbleAppliedMs[slot] == 0) continue;
-                            if (SystemClock.uptimeMillis() - controllerRumbleAppliedMs[slot] >= CONTROLLER_RUMBLE_REARM_MS) {
-                                rearmControllerVibration(slot);
-                                if (controllerRumbleAppliedMs[slot] == 0) continue;
-                            }
-                            nextDeadline = Math.min(nextDeadline, controllerRumbleAppliedMs[slot] + CONTROLLER_RUMBLE_REARM_MS);
+                        if (controllerRumbleAppliedMs != 0
+                                && SystemClock.uptimeMillis() - controllerRumbleAppliedMs >= CONTROLLER_RUMBLE_REARM_MS) {
+                            rearmControllerVibration();
+                        }
+                        if (controllerRumbleAppliedMs != 0) {
+                            nextDeadline = controllerRumbleAppliedMs + CONTROLLER_RUMBLE_REARM_MS;
                         }
                         if (nextDeadline == Long.MAX_VALUE) {
                             rumbleLock.wait();
@@ -1220,17 +1148,17 @@ public class WinHandler {
         return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
     }
 
-    private void rearmControllerVibration(int slot) {
-        controllerRumbleAppliedMs[slot] = 0;
-        InputDevice device = InputDevice.getDevice(rumbleDeviceIds[slot]);
-        if (device != null && vibrateControllerMotors(device, controllerRumbleLowAmplitude[slot], controllerRumbleHighAmplitude[slot])) {
-            controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+    private void rearmControllerVibration() {
+        controllerRumbleAppliedMs = 0;
+        InputDevice device = InputDevice.getDevice(rumbleDeviceId);
+        if (device != null && vibrateControllerMotors(device, controllerRumbleLowAmplitude, controllerRumbleHighAmplitude)) {
+            controllerRumbleAppliedMs = SystemClock.uptimeMillis();
             return;
         }
         Vibrator controllerVibrator = device != null ? deviceVibrator(device) : null;
         if (controllerVibrator != null && controllerVibrator.hasVibrator()) {
-            controllerVibrator.vibrate(VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, controllerRumbleAmplitude[slot]));
-            controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+            controllerVibrator.vibrate(VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, controllerRumbleAmplitude));
+            controllerRumbleAppliedMs = SystemClock.uptimeMillis();
         }
     }
 
@@ -1238,27 +1166,19 @@ public class WinHandler {
         vibrationIntensity = Math.max(0, Math.min(100, intensity));
     }
 
-    private void startVibration(int slot, short lowFreq, short highFreq) {
-        if (slot < 0 || slot >= MAX_PLAYERS) {
-            return;
-        }
+    private void startVibration(short lowFreq, short highFreq) {
         synchronized (rumbleLock) {
-            boolean controllerWasRumbling = controllerRumbleAppliedMs[slot] != 0;
-            controllerRumbleAppliedMs[slot] = 0;
-            if (startDeviceVibration(slot, rumbleDeviceIds[slot], lowFreq, highFreq)) {
-                isRumbling[slot] = true;
+            boolean controllerWasRumbling = controllerRumbleAppliedMs != 0;
+            controllerRumbleAppliedMs = 0;
+            if (startDeviceVibration(rumbleDeviceId, lowFreq, highFreq)) {
+                isRumbling = true;
             } else if (controllerWasRumbling) {
-                stopVibration(slot);
+                stopVibration();
             }
-            if (!controllerWasRumbling && controllerRumbleAppliedMs[slot] != 0) {
+            if (!controllerWasRumbling && controllerRumbleAppliedMs != 0) {
                 rumbleLock.notifyAll();
             }
         }
-    }
-
-    private InputDevice getCurrentPhysicalControllerDevice() {
-        InputDevice device = InputDevice.getDevice(currentControllerId);
-        return ExternalController.isGameController(device) ? device : null;
     }
 
     private int getPhoneRumbleAmplitude(int amplitude) {
@@ -1270,7 +1190,7 @@ public class WinHandler {
         return phoneAmplitude;
     }
 
-    private boolean startDeviceVibration(int slot, int deviceId, short lowFreq, short highFreq) {
+    private boolean startDeviceVibration(int deviceId, short lowFreq, short highFreq) {
         // --- Step 1: Calculate the base amplitude once at the top ---
         int unsignedLowFreq = lowFreq & 0xFFFF;
         int unsignedHighFreq = highFreq & 0xFFFF;
@@ -1291,10 +1211,10 @@ public class WinHandler {
             int lowAmplitude = motorAmplitude(unsignedLowFreq);
             int highAmplitude = motorAmplitude(unsignedHighFreq);
             if (vibrateControllerMotors(device, lowAmplitude, highAmplitude)) {
-                controllerRumbleAmplitude[slot] = amplitude;
-                controllerRumbleLowAmplitude[slot] = lowAmplitude;
-                controllerRumbleHighAmplitude[slot] = highAmplitude;
-                controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+                controllerRumbleAmplitude = amplitude;
+                controllerRumbleLowAmplitude = lowAmplitude;
+                controllerRumbleHighAmplitude = highAmplitude;
+                controllerRumbleAppliedMs = SystemClock.uptimeMillis();
                 controllerVibrated = true;
             }
         }
@@ -1302,10 +1222,10 @@ public class WinHandler {
             Vibrator controllerVibrator = deviceVibrator(device);
             if (controllerVibrator != null && controllerVibrator.hasVibrator()) {
                 controllerVibrator.vibrate(VibrationEffect.createOneShot(CONTROLLER_RUMBLE_DURATION_MS, amplitude));
-                controllerRumbleAmplitude[slot] = amplitude;
-                controllerRumbleLowAmplitude[slot] = 0;
-                controllerRumbleHighAmplitude[slot] = 0;
-                controllerRumbleAppliedMs[slot] = SystemClock.uptimeMillis();
+                controllerRumbleAmplitude = amplitude;
+                controllerRumbleLowAmplitude = 0;
+                controllerRumbleHighAmplitude = 0;
+                controllerRumbleAppliedMs = SystemClock.uptimeMillis();
                 controllerVibrated = true;
             }
         }
@@ -1338,15 +1258,12 @@ public class WinHandler {
         return controllerVibrated || phoneVibrated;
     }
 
-    private void stopVibration(int slot) {
-        if (slot < 0 || slot >= MAX_PLAYERS) {
-            return;
-        }
+    private void stopVibration() {
         synchronized (rumbleLock) {
-            controllerRumbleAppliedMs[slot] = 0;
-            if (!isRumbling[slot]) return;
-            stopDeviceVibration(rumbleDeviceIds[slot]);
-            isRumbling[slot] = false;
+            controllerRumbleAppliedMs = 0;
+            if (!isRumbling) return;
+            stopDeviceVibration(rumbleDeviceId);
+            isRumbling = false;
         }
     }
 
@@ -1408,138 +1325,44 @@ public class WinHandler {
         }
     }
 
+    /**
+     * Feeds a Player 1 motion event to the game. Events from any other controller are ignored: only one
+     * player is supported.
+     */
     public boolean onGenericMotionEvent(MotionEvent event) {
-        boolean handled = false;
-        int slot = controllerManager.getSlotForDevice(event.getDeviceId());
-        if (slot >= 0) {
-            ExternalController controller = getControllerFromSlot(slot);
-            if (!isEventFromController(controller, event.getDeviceId())) {
-                Log.d(TAG, "Motion event refresh for deviceId=" + event.getDeviceId()
-                        + " slot=" + slot
-                        + " controller=" + (controller != null ? controller.getDeviceId() : -1));
-                refreshControllerMappings();
-                controller = getControllerFromSlot(slot);
-            }
-            if (isEventFromController(controller, event.getDeviceId())) {
-                handled = controller.updateStateFromMotionEvent(event);
-                if (handled) {
-                    sendMemoryFileState(controller, getGamepadBuffer(slot), slot);
-                    sendGamepadState();
-                }
-                return handled;
-            }
-        }
-
-        // Below here events fall through to Player 1's buffer. A pad that has no slot yet (the assignment
-        // settles ~300 ms after it connects) would land on the Steam Controller's slot, so drop it instead.
-        if (controllerManager.isSlotReserved(0)) return false;
-
-        ExternalController externalController = this.currentController;
-        // Adopt newly connected controller if deviceId mismatches
-        if ((externalController == null || externalController.getDeviceId() != event.getDeviceId()) && ExternalController.isJoystickDevice(event)) {
-            ExternalController adopted = null;
-            // Try to get controller from profile first (has saved bindings)
-            if (inputControlsView != null) {
-                ControlsProfile profile = inputControlsView.getProfile();
-                if (profile != null) {
-                    adopted = profile.getController(event.getDeviceId());
-                }
-            }
-            // Fallback to creating new controller if profile doesn't have one
-            if (adopted == null) {
-                adopted = ExternalController.getController(event.getDeviceId());
-            }
-            if (adopted != null && "*".equals(adopted.getId())) {
-                this.currentController = adopted;
-                externalController = adopted;
-                Timber.d("WinHandler.onGenericMotionEvent: adopted controller %s(#%d)", adopted.getName(), adopted.getDeviceId());
-            }
-        }
-        if (externalController != null && externalController.getDeviceId() == event.getDeviceId() && (handled = this.currentController.updateStateFromMotionEvent(event))) {
-            if (handled) {
-                sendGamepadState();
-                sendMemoryFileState();
-            }
+        ExternalController controller = getPlayer1ControllerForEvent(event.getDeviceId());
+        if (controller == null) return false;
+        boolean handled = controller.updateStateFromMotionEvent(event);
+        if (handled) {
+            sendMemoryFileState();
+            sendGamepadState();
         }
         return handled;
     }
 
+    /** Key-event counterpart of {@link #onGenericMotionEvent}. */
     public boolean onKeyEvent(KeyEvent event) {
-        MappedByteBuffer buffer = null;
-        boolean handled = false;
-        ExternalController externalController = this.currentController;
-        buffer = gamepadBuffer;
-        int slot = controllerManager.getSlotForDevice(event.getDeviceId());
-
-        // If this is a gamepad event but our controller is null or mismatched, adopt it
-        InputDevice device = event.getDevice();
-
-        if (slot >= 0) {
-            ExternalController controller = getControllerFromSlot(slot);
-            if (!isEventFromController(controller, event.getDeviceId())) {
-                Log.d(TAG, "Key event refresh for deviceId=" + event.getDeviceId()
-                        + " slot=" + slot
-                        + " controller=" + (controller != null ? controller.getDeviceId() : -1));
-                refreshControllerMappings();
-                controller = getControllerFromSlot(slot);
-            }
-            if (isEventFromController(controller, event.getDeviceId())) {
-                if (event.getRepeatCount() > 0) return true;
-                handled = controller.updateStateFromKeyEvent(event); // or motion variant
-                // Every gamepad button press passes here: Timber drops it in release builds (and
-                // formats lazily), where android.util.Log.d still built and wrote the line each time.
-                Timber.d("Key routed deviceId=%d keyCode=%d action=%d -> P%d handled=%b",
-                        event.getDeviceId(), event.getKeyCode(), event.getAction(), slot + 1, handled);
-                sendMemoryFileState(controller, getGamepadBuffer(slot), slot);
-                if (handled) sendGamepadState();
-                return handled;
-            }
-        }
-
-        // Same fall-through as onGenericMotionEvent: don't let an unassigned pad write Player 1's buffer
-        // while the Steam Controller holds that slot.
-        if (controllerManager.isSlotReserved(0)) return false;
-
-        if ((externalController == null || externalController.getDeviceId() != event.getDeviceId())
-                && device != null && ExternalController.isGameController(device)
-                && event.getRepeatCount() == 0) {
-            ExternalController adopted = null;
-            // Try to get controller from profile first (has saved bindings)
-            if (inputControlsView != null) {
-                ControlsProfile profile = inputControlsView.getProfile();
-                if (profile != null) {
-                    adopted = profile.getController(event.getDeviceId());
-                }
-            }
-            // Fallback to creating new controller if profile doesn't have one
-            if (adopted == null) {
-                adopted = ExternalController.getController(event.getDeviceId());
-            }
-            if (adopted != null && "*".equals(adopted.getId())) {
-                this.currentController = adopted;
-                externalController = adopted;
-                Timber.d("WinHandler.onKeyEvent: adopted controller %s(#%d)", adopted.getName(), adopted.getDeviceId());
-            }
-        }
-
-
-        if (externalController != null && externalController.getDeviceId() == event.getDeviceId() && event.getRepeatCount() == 0) {
-            int action = event.getAction();
-            if (action == KeyEvent.ACTION_DOWN) {
-                handled = this.currentController.updateStateFromKeyEvent(event);
-            } else if (action == KeyEvent.ACTION_UP) {
-                handled = this.currentController.updateStateFromKeyEvent(event);
-            }
-            sendMemoryFileState(this.currentController, buffer, 0);
-            if (handled) {
-                sendGamepadState();
-            }
-        }
+        ExternalController controller = getPlayer1ControllerForEvent(event.getDeviceId());
+        if (controller == null) return false;
+        if (event.getRepeatCount() > 0) return true;
+        boolean handled = controller.updateStateFromKeyEvent(event);
+        Timber.d("Key routed deviceId=%d keyCode=%d action=%d -> P1 handled=%b",
+                event.getDeviceId(), event.getKeyCode(), event.getAction(), handled);
+        sendMemoryFileState();
+        if (handled) sendGamepadState();
         return handled;
     }
 
-    public void setDInputMapperType(byte dinputMapperType) {
-        this.dinputMapperType = dinputMapperType;
+    /** Player 1's controller if the event came from it, else null. Rebinds after a reconnect. */
+    private ExternalController getPlayer1ControllerForEvent(int deviceId) {
+        if (!controllerManager.isPlayer1Device(deviceId)) return null;
+        if (!isEventFromController(currentController, deviceId)) {
+            Log.d(TAG, "Input refresh for deviceId=" + deviceId + " controller="
+                    + (currentController != null ? currentController.getDeviceId() : -1));
+            refreshControllerMappings();
+        }
+        ExternalController controller = currentController;
+        return isEventFromController(controller, deviceId) ? controller : null;
     }
 
     public void setPreferredInputApi(PreferredInputApi preferredInputApi) {
@@ -1552,26 +1375,24 @@ public class WinHandler {
 
 
     private void sendMemoryFileState() {
-        sendMemoryFileState(currentController, gamepadBuffer, 0);
-    }
-
-    private void sendMemoryFileState(ExternalController controller, MappedByteBuffer buffer, int slot) {
+        MappedByteBuffer buffer = gamepadBuffer;
+        ExternalController controller = currentController;
         if (buffer == null || controller == null) {
             return;
         }
-        writeGamepadState(controller.state, buffer, slot);
+        writeGamepadState(controller.state, buffer);
     }
 
-    public void sendVirtualGamepadState(GamepadState state, int slot) {
-        MappedByteBuffer buffer = getGamepadBuffer(slot);
+    public void sendVirtualGamepadState(GamepadState state) {
+        MappedByteBuffer buffer = gamepadBuffer;
         if (buffer == null || state == null) {
             return;
         }
-        writeGamepadState(state, buffer, slot);
+        writeGamepadState(state, buffer);
     }
 
-    /** Writes a gamepad state to a slot's shared memory and notifies the readers only if something changed. */
-    private void writeGamepadState(GamepadState state, MappedByteBuffer buffer, int slot) {
+    /** Writes a gamepad state to Player 1's shared memory and notifies the readers only if something changed. */
+    private void writeGamepadState(GamepadState state, MappedByteBuffer buffer) {
         boolean changed = putIntIfChanged(buffer, OFF_CONNECTED, 1);
 
         // Axes: write by fixed offsets, not sequential position
@@ -1611,7 +1432,7 @@ public class WinHandler {
         changed |= putByteIfChanged(buffer, OFF_HAT, (byte)0);
 
         // Notify native side that state changed
-        if (changed) notifyStateChanged(slot);
+        if (changed) notifyStateChanged(PLAYER1_INDEX);
     }
 
     private static boolean putIntIfChanged(MappedByteBuffer buffer, int offset, int value) {
@@ -1634,9 +1455,5 @@ public class WinHandler {
 
     private static boolean putButtonIfChanged(MappedByteBuffer buffer, int sdlButton, boolean pressed) {
         return putByteIfChanged(buffer, OFF_BTN + sdlButton, pressed ? (byte)1 : (byte)0);
-    }
-
-    public void sendVirtualGamepadState(GamepadState state) {
-        sendVirtualGamepadState(state, 0);
     }
 }

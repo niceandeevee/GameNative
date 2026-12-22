@@ -84,14 +84,10 @@ data class ContainerData(
     val sdlControllerAPI: Boolean = true,
     val fasterExternalLoading: Boolean = false,
     val disableLibredirect: Boolean = false,
-    /** Enable Steam Input **/
-    val useSteamInput: Boolean = false,
     /** Enable XInput API **/
     val enableXInput: Boolean = true,
     /** Enable DirectInput API **/
     val enableDInput: Boolean = true,
-    /** DirectInput mapper type: 1=standard, 2=XInput mapper **/
-    val dinputMapperType: Byte = 1,
     /** Disable external mouse input **/
     val disableMouseInput: Boolean = false,
     /** Touchscreen mode (defaults on for XR builds) **/
@@ -171,10 +167,8 @@ data class ContainerData(
                     "sdlControllerAPI" to state.sdlControllerAPI,
                     "fasterExternalLoading" to state.fasterExternalLoading,
                     "disableLibredirect" to state.disableLibredirect,
-                    "useSteamInput" to state.useSteamInput,
                     "enableXInput" to state.enableXInput,
                     "enableDInput" to state.enableDInput,
-                    "dinputMapperType" to state.dinputMapperType,
                     "disableMouseInput" to state.disableMouseInput,
                     "touchscreenMode" to state.touchscreenMode,
                     "shooterMode" to state.shooterMode,
@@ -253,10 +247,8 @@ data class ContainerData(
                     sdlControllerAPI = savedMap["sdlControllerAPI"] as Boolean,
                     fasterExternalLoading = (savedMap["fasterExternalLoading"] as? Boolean) ?: false,
                     disableLibredirect = (savedMap["disableLibredirect"] as? Boolean) ?: false,
-                    useSteamInput = (savedMap["useSteamInput"] as? Boolean) ?: false,
                     enableXInput = savedMap["enableXInput"] as Boolean,
                     enableDInput = savedMap["enableDInput"] as Boolean,
-                    dinputMapperType = savedMap["dinputMapperType"] as Byte,
                     disableMouseInput = savedMap["disableMouseInput"] as Boolean,
                     touchscreenMode = savedMap["touchscreenMode"] as Boolean,
                     shooterMode = (savedMap["shooterMode"] as? Boolean) ?: true,

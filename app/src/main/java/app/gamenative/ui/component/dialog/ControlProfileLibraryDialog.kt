@@ -970,8 +970,7 @@ private fun ControlProfilePreviewDialog(
                                 }
                             }
                             if (action.preview.sections.any {
-                                    it == ControlProfileSection.GYRO ||
-                                        it == ControlProfileSection.TOUCHSCREEN ||
+                                    it == ControlProfileSection.TOUCHSCREEN ||
                                         it == ControlProfileSection.SHOOTER
                                 }
                             ) {
@@ -1067,26 +1066,13 @@ private fun ProfileSettingsSummary(
     expandedSections: Set<ControlProfileSection>,
     onToggle: (ControlProfileSection) -> Unit,
 ) {
-    val enabled = stringResource(R.string.enabled)
-    val disabled = stringResource(R.string.disabled)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        preview.json.optJSONObject("gyroSettings")?.takeIf { ControlProfileSection.GYRO in preview.sections }?.let { gyroJson ->
-            SettingsSummaryCard(
-                section = ControlProfileSection.GYRO,
-                status = if (gyroJson.optInt("mode") == 0) disabled else enabled,
-                rows = profileSettingRows(gyroJson, ControlProfileSection.GYRO),
-                expanded = ControlProfileSection.GYRO in expandedSections,
-                onToggle = { onToggle(ControlProfileSection.GYRO) },
-            )
-        }
-
         preview.json.optJSONObject("touchscreenSettings")?.takeIf { ControlProfileSection.TOUCHSCREEN in preview.sections }?.let { touchJson ->
             SettingsSummaryCard(
                 section = ControlProfileSection.TOUCHSCREEN,
                 status = enabledLabel(touchJson.optBoolean("enabled")),
                 rows = profileSettingRows(
                     touchJson.optJSONObject("gestures") ?: JSONObject(),
-                    ControlProfileSection.TOUCHSCREEN,
                 ),
                 expanded = ControlProfileSection.TOUCHSCREEN in expandedSections,
                 onToggle = { onToggle(ControlProfileSection.TOUCHSCREEN) },
@@ -1099,7 +1085,6 @@ private fun ProfileSettingsSummary(
                 status = enabledLabel(shooterJson.optBoolean("enabled")),
                 rows = profileSettingRows(
                     shooterJson.optJSONObject("config") ?: JSONObject(),
-                    ControlProfileSection.SHOOTER,
                 ),
                 expanded = ControlProfileSection.SHOOTER in expandedSections,
                 onToggle = { onToggle(ControlProfileSection.SHOOTER) },
@@ -1144,43 +1129,22 @@ private fun enabledLabel(enabled: Boolean): String =
 @Composable
 private fun profileSettingRows(
     json: JSONObject,
-    section: ControlProfileSection,
 ): List<Pair<String, String>> {
     val rows = mutableListOf<Pair<String, String>>()
     val keys = json.keys()
     while (keys.hasNext()) {
         val key = keys.next()
-        rows += friendlySettingName(key) to profileSettingValue(section, key, json.opt(key))
+        rows += friendlySettingName(key) to profileSettingValue(json.opt(key))
     }
     return rows
 }
 
 @Composable
 private fun profileSettingValue(
-    section: ControlProfileSection,
-    key: String,
     value: Any?,
 ): String = when {
     value is Boolean -> enabledLabel(value)
-    value is Number -> when {
-        section == ControlProfileSection.GYRO && key in setOf("mode", "lastTarget") -> when (value.toInt()) {
-            0 -> stringResource(R.string.disabled)
-            1 -> stringResource(R.string.left_stick)
-            3 -> stringResource(R.string.mouse)
-            else -> stringResource(R.string.right_stick)
-        }
-        section == ControlProfileSection.GYRO && key == "activationMode" -> stringResource(
-            when (value.toInt()) {
-                1 -> R.string.gyro_activation_hold
-                2 -> R.string.gyro_activation_toggle
-                3 -> R.string.gyro_activation_ratchet
-                else -> R.string.gyro_activation_always
-            },
-        )
-        section == ControlProfileSection.GYRO && key == "conversionStyle" ->
-            stringResource(gyroConversionStyleLabel(value.toInt()))
-        else -> formatDecimal(value.toDouble())
-    }
+    value is Number -> formatDecimal(value.toDouble())
     value is String -> friendlySettingValue(value)
     else -> value?.toString().orEmpty()
 }
@@ -1204,7 +1168,6 @@ private fun sectionLabel(section: ControlProfileSection): String = stringResourc
         ControlProfileSection.ON_SCREEN -> R.string.control_profile_section_on_screen
         ControlProfileSection.PHYSICAL_CONTROLLER -> R.string.control_profile_section_physical
         ControlProfileSection.RADIAL_MENU -> R.string.radial_menu
-        ControlProfileSection.GYRO -> R.string.gyro_aiming
         ControlProfileSection.TOUCHSCREEN -> R.string.touchscreen_mode
         ControlProfileSection.SHOOTER -> R.string.shooter_mode_toggle
     },

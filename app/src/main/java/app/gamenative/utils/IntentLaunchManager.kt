@@ -310,11 +310,6 @@ object IntentLaunchManager {
             sdlControllerAPI = if (json.has("sdlControllerAPI")) json.getBoolean("sdlControllerAPI") else true,
             enableXInput = if (json.has("enableXInput")) json.getBoolean("enableXInput") else true,
             enableDInput = if (json.has("enableDInput")) json.getBoolean("enableDInput") else true,
-            dinputMapperType = if (json.has("dinputMapperType")) {
-                json.getInt("dinputMapperType").toByte()
-            } else {
-                1.toByte()
-            },
             disableMouseInput = if (json.has("disableMouseInput")) json.getBoolean("disableMouseInput") else false,
             suspendPolicy = if (json.has("suspendPolicy")) {
                 Container.normalizeSuspendPolicy(json.getString("suspendPolicy"))
@@ -401,7 +396,6 @@ object IntentLaunchManager {
             sdlControllerAPI = if (override.sdlControllerAPI != true) override.sdlControllerAPI else base.sdlControllerAPI,
             enableXInput = if (override.enableXInput != true) override.enableXInput else base.enableXInput,
             enableDInput = if (override.enableDInput != true) override.enableDInput else base.enableDInput,
-            dinputMapperType = if (override.dinputMapperType != 1.toByte()) override.dinputMapperType else base.dinputMapperType,
             disableMouseInput = if (override.disableMouseInput != false) override.disableMouseInput else base.disableMouseInput,
             suspendPolicy = base.suspendPolicy,
             shaderBackend = if (override.shaderBackend != "glsl") override.shaderBackend else base.shaderBackend,

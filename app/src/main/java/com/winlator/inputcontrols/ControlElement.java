@@ -81,7 +81,6 @@ public class ControlElement {
     private Type type = Type.BUTTON;
     private Shape shape = Shape.CIRCLE;
     private BindingCombo[] bindings = {BindingCombo.none(), BindingCombo.none(), BindingCombo.none(), BindingCombo.none()};
-    private Object[] bindingSources = createBindingSources(bindings.length);
     private float scale = 1.0f;
     private short x;
     private short y;
@@ -144,12 +143,6 @@ public class ControlElement {
     private void resetTrackpadCursorRemainders() {
         trackpadCursorX.reset();
         trackpadCursorY.reset();
-    }
-
-    private static Object[] createBindingSources(int count) {
-        Object[] sources = new Object[count];
-        for (int i = 0; i < count; i++) sources[i] = new Object();
-        return sources;
     }
 
     private void reset() {
@@ -216,7 +209,6 @@ public class ControlElement {
 
     public void setBindingCount(int bindingCount) {
         bindings = new BindingCombo[bindingCount];
-        bindingSources = createBindingSources(bindingCount);
         setBinding(Binding.NONE);
         states = new boolean[bindingCount];
         gamepadAxisActive = new boolean[bindingCount];
@@ -282,8 +274,6 @@ public class ControlElement {
             int oldLength = bindings.length;
             bindings = Arrays.copyOf(bindings, index+1);
             Arrays.fill(bindings, oldLength, bindings.length, BindingCombo.none());
-            bindingSources = Arrays.copyOf(bindingSources, bindings.length);
-            for (int i = oldLength; i < bindingSources.length; i++) bindingSources[i] = new Object();
             states = new boolean[bindings.length];
             gamepadAxisActive = new boolean[bindings.length];
             boundingBoxNeedsUpdate = true;
@@ -298,14 +288,7 @@ public class ControlElement {
     private void handleBindingInputEvent(int index, boolean isActionDown) {
         BindingCombo bindingCombo = getBindingComboAt(index);
         if (bindingCombo.isSingleBinding()) {
-            Binding binding = bindingCombo.getPrimaryBinding();
-            if (binding == Binding.GYRO_MODIFIER) {
-                inputControlsView.handleInputEvent(binding, isActionDown, 0f, bindingSources[index]);
-            }
-            else inputControlsView.handleInputEvent(binding, isActionDown);
-        }
-        else if (bindingCombo.contains(Binding.GYRO_MODIFIER)) {
-            inputControlsView.handleInputEvent(bindingCombo, isActionDown, 0f, bindingSources[index]);
+            inputControlsView.handleInputEvent(bindingCombo.getPrimaryBinding(), isActionDown);
         }
         else inputControlsView.handleInputEvent(bindingCombo, isActionDown);
     }
@@ -313,14 +296,7 @@ public class ControlElement {
     private void handleBindingInputEvent(int index, boolean isActionDown, float offset) {
         BindingCombo bindingCombo = getBindingComboAt(index);
         if (bindingCombo.isSingleBinding()) {
-            Binding binding = bindingCombo.getPrimaryBinding();
-            if (binding == Binding.GYRO_MODIFIER) {
-                inputControlsView.handleInputEvent(binding, isActionDown, offset, bindingSources[index]);
-            }
-            else inputControlsView.handleInputEvent(binding, isActionDown, offset);
-        }
-        else if (bindingCombo.contains(Binding.GYRO_MODIFIER)) {
-            inputControlsView.handleInputEvent(bindingCombo, isActionDown, offset, bindingSources[index]);
+            inputControlsView.handleInputEvent(bindingCombo.getPrimaryBinding(), isActionDown, offset);
         }
         else inputControlsView.handleInputEvent(bindingCombo, isActionDown, offset);
     }
@@ -363,10 +339,7 @@ public class ControlElement {
         if (isActionDown) {
             for (Binding binding : comboBindings) {
                 if (binding != excludedBinding) {
-                    if (binding == Binding.GYRO_MODIFIER) {
-                        inputControlsView.handleInputEvent(binding, true, offset, bindingSources[bindingIndex]);
-                    }
-                    else inputControlsView.handleInputEvent(binding, true, offset);
+                    inputControlsView.handleInputEvent(binding, true, offset);
                 }
             }
         }
@@ -374,10 +347,7 @@ public class ControlElement {
             for (int i = comboBindings.size() - 1; i >= 0; i--) {
                 Binding binding = comboBindings.get(i);
                 if (binding != excludedBinding) {
-                    if (binding == Binding.GYRO_MODIFIER) {
-                        inputControlsView.handleInputEvent(binding, false, offset, bindingSources[bindingIndex]);
-                    }
-                    else inputControlsView.handleInputEvent(binding, false, offset);
+                    inputControlsView.handleInputEvent(binding, false, offset);
                 }
             }
         }
@@ -883,14 +853,11 @@ public class ControlElement {
     public void draw(Canvas canvas) {
         int snappingSize = inputControlsView.getSnappingSize();
         Paint paint = inputControlsView.getPaint();
-        boolean showGyroState = !inputControlsView.isEditMode()
-                && inputControlsView.isGyroEnabled() && isGyroModifierControl();
-        boolean gyroActive = showGyroState && inputControlsView.isGyroActive();
-        boolean active = selected || (showGyroState ? (gyroActive || currentPointerId != -1) : currentPointerId != -1);
+        boolean active = selected || currentPointerId != -1;
         boolean editSelected = selected && inputControlsView.isEditMode();
         int normalColor = getAppearanceDrawColor(false);
         int activeColor = editSelected ? getEditorSelectionDrawColor() : getAppearanceDrawColor(true);
-        boolean runtimeSelected = (selected || gyroActive) && !editSelected;
+        boolean runtimeSelected = selected && !editSelected;
         if (runtimeSelected) activeColor = getRuntimeSelectedDrawColor();
         int primaryColor = active ? activeColor : normalColor;
         int contentColor = runtimeSelected && !buttonActiveColorCustom ? normalColor : primaryColor;
@@ -1256,29 +1223,8 @@ public class ControlElement {
                 (bindingCombo.contains(Binding.GAMEPAD_BUTTON_L3) || bindingCombo.contains(Binding.GAMEPAD_BUTTON_R3));
     }
 
-    private boolean isGyroModifierControl() {
-        int dispatchableBindingCount;
-        switch (type) {
-            case BUTTON:
-                dispatchableBindingCount = Math.min(2, bindings.length);
-                break;
-            case D_PAD:
-            case STICK:
-            case TRACKPAD:
-                dispatchableBindingCount = bindings.length;
-                break;
-            default:
-                dispatchableBindingCount = 0;
-                break;
-        }
-        for (int i = 0; i < dispatchableBindingCount; i++) {
-            if (bindings[i].contains(Binding.GYRO_MODIFIER)) return true;
-        }
-        return false;
-    }
-
     private boolean usesToggleSwitch() {
-        return toggleSwitch && !isGyroModifierControl();
+        return toggleSwitch;
     }
 
     private boolean isRadialMenuButton() {

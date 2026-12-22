@@ -156,10 +156,6 @@
     </string-array>
     <string-array name="fexcore_version_entries">
     </string-array>
-    <string-array name="dinput_mapper_type_entries">
-        <item>Standard (Old Gamepads)</item>
-        <item>XInput</item>
-    </string-array>
     <string-array name="desktop_theme_entries">
         <item>Light</item>
         <item>Dark</item>

@@ -10,7 +10,6 @@ import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.ExternalController
 import com.winlator.inputcontrols.ExternalControllerBinding
 import com.winlator.inputcontrols.GamepadState
-import com.winlator.widget.InputControlsView
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XServer
 import com.winlator.xserver.XKeycode
@@ -132,7 +131,7 @@ class PhysicalControllerHandlerTest {
     }
 
     @Test
-    fun `vertical physical stick release clears gyro mixed gamepad state`() {
+    fun `vertical physical stick release clears gamepad state`() {
         val deviceId = 42
         val rawDownSource = ExternalControllerBinding.getKeyCodeForAxis(MotionEvent.AXIS_Y, 1)
         val rawUpSource = ExternalControllerBinding.getKeyCodeForAxis(MotionEvent.AXIS_Y, -1)
@@ -148,14 +147,9 @@ class PhysicalControllerHandlerTest {
         val profile = mock<ControlsProfile>()
         whenever(profile.getController(deviceId)).thenReturn(controller)
         whenever(profile.gamepadState).thenReturn(gamepadState)
-        var baseAxis = 0f
         val handler = PhysicalControllerHandler(
             profile = profile,
             xServer = mock<XServer>(),
-            gyroStickMixer = { _, isDown, offset, sourceKeyCode ->
-                InputControlsView.updatePhysicalBaseAxis(baseAxis, isDown, offset, sourceKeyCode)
-                    .also { baseAxis = it }
-            },
             gamepadStateSender = {},
         )
         val event = motionEvent(deviceId)
