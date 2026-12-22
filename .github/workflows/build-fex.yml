@@ -45,7 +45,7 @@ jobs:
     env:
       BUILD_TYPE: Release
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Fetch FEX
         run: |
@@ -181,7 +181,7 @@ jobs:
           tar -C "$pkg" -cf - profile.json system32 | zstd -19 -o "$out"
           echo "WCP=$out" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.WCP }}
           path: ${{ env.WCP }}
