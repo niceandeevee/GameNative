@@ -40,7 +40,12 @@ val DEFAULT_VERSION_CODE = 24
 
 android {
     namespace = "app.gamenative"
-    compileSdk = 37
+    // Libraries built against API 37.2 (libarchive, androidx) refuse an older compileSdk (checkAarMetadata).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     // https://developer.android.com/ndk/downloads
     ndkVersion = "30.0.16248370"
