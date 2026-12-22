@@ -2,7 +2,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.dagger.hilt)
-    alias(libs.plugins.jetbrains.kotlin.android)
     alias(libs.plugins.jetbrains.serialization)
     alias(libs.plugins.kotlinter)
     alias(libs.plugins.ksp)
@@ -20,16 +19,28 @@ kotlin {
 }
 
 // Debug-only: package the repo's manifest.json so debug builds read it locally (never in release).
-val copyDebugManifest by tasks.registering(Copy::class) {
-    from(rootProject.file("manifest.json"))
-    into(layout.buildDirectory.dir("generated/debugManifest"))
+abstract class CopyDebugManifest : DefaultTask() {
+    @get:InputFile
+    abstract val manifest: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        manifest.get().asFile.copyTo(outputDir.file("manifest.json").get().asFile, overwrite = true)
+    }
+}
+
+val copyDebugManifest by tasks.registering(CopyDebugManifest::class) {
+    manifest.set(rootProject.layout.projectDirectory.file("manifest.json"))
 }
 
 val DEFAULT_VERSION_CODE = 24
 
 android {
     namespace = "app.gamenative"
-    compileSdk = 36
+    compileSdk = 37
 
     // https://developer.android.com/ndk/downloads
     ndkVersion = "30.0.16248370"
@@ -158,9 +169,6 @@ android {
                 srcDirs("src/modern/assets", "src/main/assets")
             }
         }
-        getByName("debug") {
-            assets.srcDir(copyDebugManifest)
-        }
     }
 
     kotlinter {
@@ -170,12 +178,12 @@ android {
 
 dependencies {
     // a logging provider for the SLF4J API that JavaSteam pulls in (else: "No SLF4J providers were found" on start)
-    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.20")
     implementation(libs.material)
 
     // Chrome Custom Tabs (Nexus / account sign-in)
-    implementation("androidx.browser:browser:1.8.0")
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.browser:browser:1.10.0")
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     // JavaSteam
     val localBuild = false // Change to 'true' needed when building JavaSteam manually
@@ -245,7 +253,7 @@ dependencies {
     testImplementation(libs.orgJson)
     testImplementation(libs.mockwebserver)
 
-    implementation("com.auth0.android:jwtdecode:2.0.2")
+    implementation("com.auth0.android:jwtdecode:2.1.0")
 
     // Samsung Performance SDK
     implementation(files("src/main/lib/perfsdk-v1.0.0.jar"))
@@ -260,6 +268,10 @@ tasks.withType<JavaCompile>().configureEach {
 // number changes on every build and would otherwise invalidate the configuration cache each time.
 androidComponents {
     onVariants { variant ->
+        // AGP 9 no longer takes task outputs in the source-set DSL; add the debug manifest through the Variant API.
+        if (variant.buildType == "debug") {
+            variant.sources.assets?.addGeneratedSourceDirectory(copyDebugManifest, CopyDebugManifest::outputDir)
+        }
         val versionCodeOverride = providers.gradleProperty("versionCodeOverride").map { it.toInt() }
         variant.outputs.forEach { it.versionCode.set(versionCodeOverride.orElse(DEFAULT_VERSION_CODE)) }
     }

@@ -1,14 +1,13 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
-// R8 from AGP 8.13 can't read Kotlin 2.3 class metadata ("An error occurred when parsing kotlin metadata"), so it
-// skipped its Kotlin-aware optimizations and metadata rewriting. Use the R8 that ships with the newest stable AGP,
-// which reads it; AGP 8.13 runs it from this classpath (https://developer.android.com/build/kotlin-d8-r8-versions).
+// Pin R8 to the newest stable release, newer than the one AGP bundles, so it reads Kotlin 2.5 class metadata
+// and gets the latest optimizations (https://developer.android.com/build/kotlin-d8-r8-versions).
 buildscript {
     repositories {
         google()
     }
     dependencies {
-        classpath("com.android.tools:r8:9.5.39")
+        classpath("com.android.tools:r8:9.6.3")
     }
 }
 
@@ -17,6 +16,7 @@ plugins {
     alias(libs.plugins.compose.compiler) apply false
     alias(libs.plugins.dagger.hilt) apply false
     alias(libs.plugins.jetbrains.jvm) apply false
+    // AGP 9 compiles Kotlin itself; declaring the Kotlin Android plugin here only puts Kotlin 2.5 on the build classpath.
     alias(libs.plugins.jetbrains.kotlin.android) apply false
     alias(libs.plugins.jetbrains.serialization) apply false
     alias(libs.plugins.kotlinter) apply false

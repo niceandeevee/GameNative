@@ -3,10 +3,10 @@
 # GitHub release download, which has had outages (504 for many minutes); after a few tries the same zip
 # is fetched from public mirrors and only used if its SHA-256 matches the official checksum.
 set -u
-version=8.14.3
-sha256=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
-# Folder the wrapper uses for services.gradle.org/distributions/gradle-8.14.3-bin.zip
-dist="${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper/dists/gradle-$version-bin/cv11ve7ro1n3o1j4so8xd9n66"
+version=9.9.4
+sha256=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
+# Folder the wrapper uses for services.gradle.org/distributions/gradle-9.9.4-bin.zip
+dist="${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper/dists/gradle-$version-bin/cz5288b31tb0e8cpplasp7z5l"
 
 for i in 1 2 3; do
   ./gradlew --version && exit 0
