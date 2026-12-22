@@ -829,7 +829,9 @@ object FexCodeCaches {
             put("FEX_APP_CONFIG_LOCATION", "$WIN_WORK_DIR\\")
             put("WINEDEBUG", "+err")
         }
-        val unset = arrayOf("FEX_ENABLECODECACHINGWIP")
+        // The compiler cannot start the thread that writes FEX's disk cache: with FEX_DISKCACHE=1, which several
+        // game fixes set, it stops at "Frontend didn't setup thread creation!" and spins until it is killed.
+        val unset = arrayOf("FEX_ENABLECODECACHINGWIP", "FEX_DISKCACHE")
         val run = scope.async { launcher.execShellCommand("wine cmd /c $WIN_WORK_DIR\\compile.bat", true, env, unset) }
         var ended: String? = null
         var shownSecond = -1L
