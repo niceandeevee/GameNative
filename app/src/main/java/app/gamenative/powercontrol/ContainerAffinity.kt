@@ -23,9 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *   never applied. [arm] waits for the session's first frame, then sends the list to every game
  *   process a few times over the first two minutes (a launcher often starts the game later).
  *   Lists the user set are sent as they are. With neither list set, 32-bit processes get the
- *   cores outside the slowest cluster ([gamescopeMaskWoW64]): power control can't pin cores on
- *   every phone (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the
- *   efficiency cores. A game power control pins itself is still left to it.
+ *   cores outside the slowest cluster ([gamescopeMaskWoW64]): the power drivers can't pin cores
+ *   (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the efficiency
+ *   cores. The game process [PowerManager.recordGameProcess] recorded is still left alone.
  * - X11 with a Wine build that sets no _NET_WM_WOW64 (Proton 10 and later): the window cannot
  *   say whether its process is 32-bit, so [applyToWindowProcess] asks the winhandler.
  *

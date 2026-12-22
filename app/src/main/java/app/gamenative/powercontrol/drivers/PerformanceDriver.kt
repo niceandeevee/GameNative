@@ -1,7 +1,6 @@
 package app.gamenative.powercontrol.drivers
 
 import app.gamenative.powercontrol.PowerProfile
-import app.gamenative.powercontrol.autotuning.DeviceGate
 import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 
@@ -9,8 +8,8 @@ import app.gamenative.powercontrol.profiles.PerformancePreset
  * Abstract base class for device-specific performance management drivers.
  *
  * Implementations include:
- * - PServerDriver: For AYN Odin, Retroid Pocket devices
- * - Future: Samsung Performance SDK driver
+ * - SamsungPerformanceDriver: Samsung Galaxy devices through the Samsung Performance SDK
+ * - NoOpPerformanceDriver: fallback for devices without a driver
  */
 abstract class PerformanceDriver {
 
@@ -47,16 +46,6 @@ abstract class PerformanceDriver {
     open fun isBusSupported(): Boolean = false
 
     /**
-     * Check if this driver can cap each CPU cluster separately, as the cluster tuner needs
-     */
-    open fun isPerClusterSupported(): Boolean = false
-
-    /**
-     * Check if this driver can pin process on specific cpu
-     */
-    open fun isCpuPinningSupported(): Boolean = false
-
-    /**
      * Get the display unit for frequency values
      */
     abstract fun getDisplayUnit(): DisplayUnit
@@ -70,20 +59,6 @@ abstract class PerformanceDriver {
      * Stop the performance driver
      */
     open fun stop() {}
-
-    /**
-     * Begin a batch update session.
-     * For PServerDriver, this starts collecting commands to execute in a single call.
-     * For SamsungDriver, this is a no-op as CustomParams already handles batching.
-     */
-    open fun beginUpdate() {}
-
-    /**
-     * Commit all pending updates from the batch session.
-     * For PServerDriver, this executes all collected commands in a single root call.
-     * For SamsungDriver, this is a no-op as each setter already calls start(params).
-     */
-    open fun commit(): Boolean = true
 
     // ========================================
     // CPU Control
@@ -176,7 +151,6 @@ abstract class PerformanceDriver {
         return PowerProfile(
             enableAutoTuning = false,
             adaptiveFpsCapEnabled = false,
-            enableGamePinning = false,
             name = PerformancePreset.BALANCED.displayName,
             governor = CpuGovernor.SCHEDUTIL,
             minCpuFreq = 0,

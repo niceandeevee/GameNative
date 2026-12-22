@@ -479,14 +479,15 @@ class ContainerConfigDialogContainerUpdateTest {
     }
 
     @Test
-    fun portraitMode_isAppliedCorrectly() {
-        val containerData = ContainerData(
-            portraitMode = true,
-        )
+    fun removedPortraitMode_isDroppedFromSavedContainers() {
+        val data = org.json.JSONObject()
+            .put("portraitMode", true)
+            .put("portraitBelowCutout", true)
 
-        ContainerUtils.applyToContainer(context, container, containerData, saveToDisk = false)
+        Container.checkObsoleteOrMissingProperties(data)
 
-        assertTrue(container.isPortraitMode)
+        assertFalse(data.has("portraitMode"))
+        assertFalse(data.has("portraitBelowCutout"))
     }
 }
 

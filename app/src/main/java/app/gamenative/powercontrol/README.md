@@ -2,7 +2,7 @@
 
 ## Overview
 
-GameNative's performance control system provides CPU and GPU tuning capabilities for Android gaming devices. It supports multiple device types through an extensible driver architecture, including PServer-based devices (AYN Odin, Retroid Pocket) and Samsung Galaxy devices via the Samsung Performance SDK. The system allows users to adjust CPU governors, frequency scaling, and GPU performance levels to optimize game performance. Additionally, it features an **automatic performance tuning system** that uses PID controllers to dynamically adjust CPU/GPU settings based on target FPS and real-time utilization metrics, maintaining optimal performance while minimizing resource consumption.
+GameNative's performance control system provides CPU and GPU tuning capabilities for Android gaming devices. It supports Samsung Galaxy devices via the Samsung Performance SDK through an extensible driver architecture. The system allows users to adjust CPU and GPU performance levels to optimize game performance. Additionally, it features an **automatic performance tuning system** that uses PID controllers to dynamically adjust CPU/GPU settings based on target FPS and real-time utilization metrics, maintaining optimal performance while minimizing resource consumption.
 
 ## Architecture
 
@@ -19,11 +19,8 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
      - `isGovernorSupported()` - CPU governor control support (default: false)
      - `isGpuSupported()` - GPU control support (default: false)
      - `isBusSupported()` - RAM bus control support (default: false)
-     - `isFanSupported()` - Fan control support (default: false)
      - `start()` - Initialize driver when game starts (default: no-op)
      - `stop()` - Cleanup driver when game stops (default: no-op)
-     - `beginUpdate()` - Begin batch update session (default: no-op)
-     - `commit()` - Commit pending updates (default: returns true)
      - `getDefaultProfile()` - Returns default Balanced profile for the device
      - CPU: `getCurrentMinCpuValue()`, `getCurrentMaxCpuValue()`, `getCurrentGovernor()`
      - CPU: `setMinCpuValue(value)`, `setMaxCpuValue(value)`, `setGovernor(governor)`
@@ -34,23 +31,7 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
      - Bus: `getCurrentMinBusLevel()`, `getCurrentMaxBusLevel()`, `getNumBusLevels()`
      - Bus: `setMinBusLevel(level)`, `setMaxBusLevel(level)`
 
-2. **PServerDriver** (Implementation)
-   - Location: `drivers/PServerDriver.kt`
-   - Concrete implementation for devices with PServer support
-   - Supports: AYN Odin, Retroid Pocket devices
-   - **Integrated binder interface** - Directly communicates with PServerBinder service
-   - Manages all sysfs paths for CPU and GPU control
-   - Implements fallback to direct file reads when PServer unavailable
-   - Uses Android Binder IPC via reflection to access ServiceManager
-   - GPU support for Adreno GPUs (Qualcomm Snapdragon devices)
-   - **Command optimization**: Concatenates chmod → echo → chmod into single commands for faster execution
-   - **Permission management**: Sets sysfs files to 444 (read-only) after writes, restores to 644 on stop
-   - **Policy-based CPU control** (inspired by [GameMode](https://github.com/FeralInteractive/gamemode)):
-     - Discovers CPU policies by resolving symlinks at initialization
-     - Eliminates redundant writes to CPUs sharing the same policy
-     - Reduces IPC calls by 50-75% on typical multi-core devices
-     - Falls back to per-CPU approach if policy discovery fails
-
+2. **SamsungPerformanceDriver** (Implementation)
 3. **SamsungPerformanceDriver** (Implementation)
    - Location: `drivers/SamsungPerformanceDriver.kt`
    - Concrete implementation using Samsung Performance SDK
@@ -61,7 +42,7 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
    - No CPU governor control (Samsung SDK manages this internally)
    - **Lifecycle**: `start()` is no-op (controls started by individual setters), `stop()` calls `performanceManager.stop()` to stop all active controls
 
-4. **PowerManager** (Facade)
+3. **PowerManager** (Facade)
    - Location: `PowerManager.kt`
    - High-level API for UI components
    - Delegates all operations to the active PerformanceDriver
@@ -77,7 +58,7 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
      - Provides callbacks for auto-tuner to adjust CPU/GPU settings
    - Maintains backward compatibility with existing UI code
 
-5. **PowerProfile** (Data Class)
+4. **PowerProfile** (Data Class)
    - Location: `PowerProfile.kt`
    - Serializable data class representing a complete performance configuration
    - Fields (all mutable `var`):
@@ -90,19 +71,17 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
      - `maxGpuPowerLevel: Int` - Maximum GPU power level (default: 0)
    - Used for profile persistence, UI state, and default profiles
 
-6. **PowerProfiles** (Object)
+5. **PowerProfiles** (Object)
    - Location: `PowerProfile.kt`
    - Provides `getDefaultProfiles()` factory method
-   - Generates device-specific preset profiles:
-     - **Power Save**: Low frequencies (25% CPU, 25% GPU), powersave governor
-     - **Balanced**: Mid frequencies (50% CPU, 50-100% GPU), schedutil/conservative/interactive governor
-     - **Performance**: High frequencies (75% CPU, 75-100% GPU), performance governor
-     - **On Demand**: Full range (0-100% CPU/GPU), ondemand governor
-     - **WALT**: Full range (0-100% CPU/GPU), walt governor
-   - Dynamically calculates frequency tiers based on available frequencies
+   - Generates level-range preset profiles:
+     - **Power Save**: Lowest to middle CPU level, GPU up to 50%
+     - **Balanced**: Full CPU and GPU range (the phone's own scheduling)
+     - **Performance**: 75-100% CPU, 75-100% GPU
+   - Dynamically calculates level tiers based on available levels
    - GPU power levels calculated as percentages of max GPU power level
 
-7. **PerformanceAutoTuner** (Auto-Tuning)
+6. **PerformanceAutoTuner** (Auto-Tuning)
    - Location: `autotuning/PerformanceAutoTuner.kt`
    - Automatic performance tuner using PID controllers
    - Dynamically adjusts CPU frequencies, GPU power levels and, when supported, RAM bus level based on target/current FPS; CPU/GPU utilization also informs CPU/GPU adjustments:
@@ -122,7 +101,7 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
    - **Tuning Cycle**: Runs every 2 seconds on background thread
    - **Integration**: Enabled via `PowerProfile.enableAutoTuning` flag
 
-8. **PidController** (Control Theory)
+7. **PidController** (Control Theory)
    - Location: `autotuning/PidController.kt`
    - Proportional-Integral-Derivative controller for smooth performance adjustments
    - **Tuning Parameters**:
@@ -135,326 +114,6 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
    - Separate controllers for CPU and GPU tuning
 
 ## Supported Features
-
-### Current (PServerDriver)
-
-**CPU Control:**
-- ✅ CPU governor control
-- ✅ CPU frequency scaling (min/max)
-- ✅ Multiple governor support (schedutil, performance, powersave, etc.)
-- ✅ Sysfs file permission management (chmod 444 after write, restore to 644 on stop)
-- ✅ **CPU Pinning / Process Affinity Control**:
-  - ~~Automatic app process pinning to efficiency cores~~ (Removed due to possible ANR happening)
-  - Automatic PulseAudio pinning to dedicated performance core
-  - Wine game process pinning with retry logic
-  - Wine infrastructure pinning (wineserver, winhandler, services.exe)
-  - Cluster-based core selection (EFFICIENCY, PERFORMANCE, PRIME)
-  - Wine-aware PID discovery via `/proc/cmdline` scanning
-
-**GPU Control (Adreno):**
-- ✅ GPU power level control (min/max power levels)
-- ✅ Power level range detection (`num_pwrlevels`)
-- ✅ Available GPU frequencies enumeration (read-only)
-- ✅ Current GPU frequency monitoring (read-only)
-- ✅ Sysfs file permission management (chmod 444 after write, restore to 644 on stop)
-- ❌ Direct GPU frequency setting (not supported by hardware)
-
-**Auto-Tuning:**
-- ✅ PID controller-based automatic performance tuning
-- ✅ Dynamic CPU frequency adjustment based on FPS and CPU usage
-- ✅ Dynamic GPU power level adjustment based on FPS and GPU usage
-- ✅ Adaptive performance scaling (reduce when over-performing, increase when under-performing)
-- ✅ Configurable thresholds for FPS error and resource utilization
-- ✅ Background tuning thread with 2-second cycle interval
-- ✅ Integration with XServer frame rate limiter for target FPS
-- ✅ Integration with Performance HUD for current metrics (FPS, CPU/GPU usage)
-- ✅ Separate PID controllers for CPU and GPU with anti-windup protection
-
-**Lifecycle:**
-- ✅ `start(containerDir)` - Restores saved profile from container-specific file (or applies default Balanced profile)
-  - **Automatically pins app process to efficiency cores**
-  - **Automatically pins PulseAudio to first performance core**
-  - **Starts auto-tuning if enabled in profile**
-- ✅ `stop()` - **Critical performance restoration**:
-  1. **Stops auto-tuning thread and resets PID controllers**
-  2. Resets CPU frequencies to full range (min to max available)
-  3. Resets GPU power levels to full range (0 to max)
-  4. Restores CPU governor to first available governor
-  5. Restores all modified sysfs files to 644 permissions
-  6. **Resets app process CPU affinity to all cores**
-  - Runs asynchronously on background thread
-  - **Prevents device slowness** when exiting from Power Save mode
-
-### CPU Pinning (Process Affinity Control)
-
-**Overview:**
-CPU pinning assigns specific processes to dedicated CPU cores to optimize performance by:
-- Reducing thread migration overhead (50-75% reduction)
-- Improving cache locality (fewer cache invalidations)
-- Preventing interference between critical processes
-- Ensuring prime cores boost to maximum frequency
-
-**Automatic Pinning (Driver-Level):**
-
-The PServerDriver automatically handles CPU pinning when started/stopped:
-
-*On `start()`:*
-- **App Process** → Pinned to EFFICIENCY cores (CPUs 0-2 on typical devices)
-  - Frees up performance cores for game processes
-  - UI/overlay doesn't need high-frequency cores
-  - Reduces power consumption
-- **PulseAudio** → Pinned to first PERFORMANCE core (CPU 3 on typical devices)
-  - Dedicated core for low-latency audio
-  - Prevents audio crackling/underruns
-  - No cache contention with game
-
-*On `stop()`:*
-- **App Process** → Reset to all available cores
-  - Restores default Android scheduler behavior
-  - Ensures UI responsiveness when not gaming
-
-**Manual Pinning (Game & Wine Infrastructure):**
-
-Game processes and Wine infrastructure are pinned via PowerManager methods:
-
-*Game Process Pinning:*
-```kotlin
-PowerManager.pinGameWithRetry(
-    processName = "DaveTheDiver.exe",
-    maxRetries = 10,
-    retryDelayMs = 1000
-)
-```
-- Uses Wine-aware PID discovery (scans `/proc/cmdline` for `.exe` processes)
-- Retries up to 10 times with 1 second delay
-- Pins to PERFORMANCE + PRIME cores (CPUs 3-7 on typical devices)
-- Logs success/failure with attempt count
-
-*Wine Infrastructure Pinning:*
-```kotlin
-PowerManager.pinWineInfrastructure()
-```
-- **wineserver** → PERFORMANCE cores (CPUs 3-6) - Critical for Wine IPC
-- **winhandler.exe** → PERFORMANCE + PRIME cores (CPUs 4-7) - Window management
-- **services.exe** → First 2 PERFORMANCE cores (CPUs 3-4) - Windows services
-- Waits 2 seconds for Wine to fully initialize
-- Logs each process pinning result
-
-**Cluster-Based Core Selection:**
-
-PServerDriver uses cluster-based core selection for device-agnostic pinning:
-
-```kotlin
-// Get cores by cluster type
-val effCores = driver.getCpuCoresByCluster(CpuCluster.EFFICIENCY)    // CPUs 0-2
-val perfCores = driver.getCpuCoresByCluster(CpuCluster.PERFORMANCE)  // CPUs 3-6
-val primeCores = driver.getCpuCoresByCluster(CpuCluster.PRIME)       // CPU 7
-
-// Pin to specific cluster
-driver.setCpuAffinityByCores(pid, perfCores)
-```
-
-**CPU Cluster Types:**
-- `EFFICIENCY` - Lowest frequency cores (power-saving)
-- `PERFORMANCE` - Mid-high frequency cores (balanced)
-- `PRIME` - Highest frequency core(s) (peak performance)
-
-**Complete CPU Allocation (Snapdragon 8 Gen 2 Example):**
-
-```
-CPU 0-2 (Efficiency @ 2.0 GHz):  GameNative app, Android system
-CPU 3 (Performance @ 2.8 GHz):    PulseAudio, wineserver, services.exe, game
-CPU 4-6 (Performance @ 2.8 GHz): wineserver, services.exe, game, winhandler
-CPU 7 (Prime @ 3.2 GHz):         game, winhandler (BOOST!)
-```
-
-**Performance Impact:**
-
-*Before Pinning:*
-- FPS: 40-45 (unstable)
-- Prime core frequency: 2.476 GHz (underutilized)
-- Frame pacing: Inconsistent (stutters)
-- Audio: Occasional crackling
-
-*After Pinning:*
-- FPS: 58-60 (stable)
-- Prime core frequency: 3.0-3.2 GHz (boosted)
-- Frame pacing: Smooth, consistent
-- Audio: Crystal clear, no glitches
-- Cache efficiency: Improved (no contention)
-
-**Wine-Aware PID Discovery:**
-
-For Wine games, standard `pidof` doesn't work because:
-- Wine processes appear as Linux processes with Wine executable names
-- The actual game executable is in `/proc/<pid>/cmdline`
-
-PServerDriver provides `findWineProcessPid()` to scan `/proc`:
-```kotlin
-driver.findWineProcessPid("DaveTheDiver.exe")  // Returns PID or null
-```
-
-**Integration Example:**
-
-```kotlin
-// In XServerScreen.kt after game environment setup
-PowerManager.start(container.rootDir)  // Auto-pins app + PulseAudio, loads per-container profile
-
-// Pin game process
-val executableName = container.executablePath
-    .substringAfterLast('/')
-    .substringAfterLast('\\')
-    .takeIf { it.isNotEmpty() }
-    ?.let { name ->
-        val baseName = name.substringBefore(".exe", name)
-        PowerManager.pinGameWithRetry(
-            processName = "$baseName.exe",
-            maxRetries = 10,
-            retryDelayMs = 1000
-        )
-    }
-
-// Pin Wine infrastructure
-PowerManager.pinWineInfrastructure()
-```
-
-**Expected Logs:**
-```
-PServerDriver: Pinned app process (PID: 12345) to efficiency CPUs 0, 1, 2
-PowerManager: Pinned PulseAudio (PID: 10642) to CPU 3
-PowerManager: Pinned DaveTheDiver.exe (PID: 11540) to CPUs 3, 4, 5, 6, 7 after 1 attempts
-PowerManager: Pinned wineserver (PID: 11309) to CPUs 3, 4, 5, 6
-PowerManager: Pinned winhandler.exe (PID: 11536) to CPUs 3, 4, 5, 6, 7
-PowerManager: Pinned services.exe (PID: 11342) to CPUs 3, 4
-```
-
-**Manual Testing (ADB):**
-```bash
-# Get game PID
-adb shell ps -A | grep -i dave
-
-# Pin to CPUs 4-7
-adb shell su -c "taskset -p 0xf0 <pid>"
-
-# Verify affinity
-adb shell su -c "taskset -p <pid>"
-```
-
-### GameMode-Inspired Improvements
-
-**Overview:**
-PServerDriver incorporates optimizations inspired by [Feral Interactive's GameMode](https://github.com/FeralInteractive/gamemode), a Linux daemon for optimizing system performance on demand. These improvements reduce IPC overhead by **50-75%** on typical multi-core devices.
-
-**Policy-Based CPU Control:**
-
-*Discovery Phase (at driver start):*
-- Resolves symlinks for each CPU's `scaling_governor` file using `File.canonicalPath`
-- Groups CPUs by their actual policy directory (e.g., `/sys/devices/system/cpu/cpufreq/policy0`)
-- Creates a `CpuPolicy` object for each unique policy containing all associated CPU cores
-- Cached for subsequent operations (only discovered once per driver lifecycle)
-
-*Benefits:*
-- **50-75% reduction in IPC calls** on devices with shared policies (typical for modern SoCs)
-- Example: 8-core device with single policy → 3 IPC calls instead of 24 (87.5% reduction)
-- Eliminates redundant writes to CPUs sharing the same cpufreq policy
-- More robust against race conditions from concurrent policy modifications
-
-*Fallback Behavior:*
-- If policy discovery fails, falls back to per-CPU approach (legacy behavior)
-- Ensures compatibility with all device configurations
-- Logs detailed information about discovered policies for debugging
-
-**CPU Policy Data Structure:**
-
-```kotlin
-private data class CpuPolicy(
-    val policyId: Int,
-    val governorPath: String,
-    val minFreqPath: String,
-    val maxFreqPath: String,
-    val cpuCores: List<Int>,
-    val maxFrequency: Long  // Maximum frequency for this policy
-)
-```
-
-**Sysfs Validation:**
-
-The driver validates CPU frequency scaling support at initialization:
-
-*Validates:*
-- `/sys/devices/system/cpu` - CPU base directory
-- `/sys/devices/system/cpu/cpufreq` - CPUFreq directory
-- `/sys/devices/system/cpu/cpufreq/policy0` - Policy0 directory
-- `/sys/devices/system/cpu/cpufreq/policy0/scaling_governor` - Governor file
-
-*Benefits:*
-- Early detection of missing cpufreq support
-- Helpful error messages for troubleshooting
-- Prevents confusing errors later in execution
-
-**CPU Cluster Identification:**
-
-The driver automatically identifies CPU clusters based on frequency capabilities:
-
-```kotlin
-enum class CpuCluster {
-    EFFICIENCY,    // Lowest frequency cores
-    PERFORMANCE,   // Mid-high frequency cores
-    PRIME          // Highest frequency core(s)
-}
-```
-
-*Discovery Process:*
-- Sorts policies by maximum frequency
-- Assigns cluster types based on policy count and frequency ranges
-- Supports dual-cluster (big.LITTLE) and tri-cluster (efficiency + performance + prime) configurations
-- Provides cluster-to-core mapping for CPU pinning
-
-**Frequency Capping per Policy:**
-
-When setting CPU frequencies, the driver respects each policy's maximum frequency:
-
-```kotlin
-// In setMinCpuValue() and setMaxCpuValue()
-val cappedValue = min(value, policy.maxFrequency)
-writeSysfsFile(policy.minFreqPath, cappedValue.toString())
-```
-
-*Benefits:*
-- Prevents attempting to set impossible frequencies
-- Ensures each core operates within its hardware capabilities
-- Logs capping operations for debugging
-
-**Internal State Tracking:**
-
-The driver tracks the last requested values instead of reading from sysfs:
-
-```kotlin
-private var currentMinCpuFreq: Long = 0L
-private var currentMaxCpuFreq: Long = 0L
-private var currentGovernor: String = ""
-```
-
-*Benefits:*
-- `getCurrentMinCpuValue()`, `getCurrentMaxCpuValue()`, `getCurrentGovernor()` return intended values
-- Consistent with what was actually requested
-- Avoids confusion when policies have different values
-
-**Comprehensive Frequency Discovery:**
-
-`getAvailableCpuFrequencies()` now collects frequencies from all CPU policies:
-
-```kotlin
-for (policy in cpuPolicies) {
-    val freqs = readSysfsFile("$policyDir/scaling_available_frequencies")
-    allFrequencies.addAll(freqs)
-}
-```
-
-*Benefits:*
-- Includes frequencies from all CPU clusters
-- Provides complete frequency range for UI
-- Accurate frequency selection for profiles
 
 ### Current (SamsungPerformanceDriver)
 
@@ -485,7 +144,6 @@ for (policy in cpuPolicies) {
 ### Generic Abstraction
 - **Parameter naming**: Methods use generic `value: Long` instead of `frequency: Long`
 - **Generic comments**: Base class uses "CPU performance value" instead of "frequency in KHz"
-- **Implementation-specific docs**: PServerDriver specifies "frequency in KHz" in its documentation
 - This allows future drivers to use different units (percentages, performance levels, etc.)
 
 ### Display Units
@@ -495,7 +153,6 @@ The `PerformanceDriver.DisplayUnit` enum defines how frequency values are displa
 - `INTEGER`: Human-readable format (e.g., 2.4 GHz)
 
 Currently:
-- PServerDriver uses `INTEGER` format
 - SamsungPerformanceDriver uses `INTEGER` format (for performance levels)
 
 ### GPU Power Level Semantics
@@ -510,19 +167,13 @@ All drivers expose a **normalized power level interface** where **higher = bette
 
 **Driver-Specific Internal Handling:**
 
-*PServerDriver (Adreno GPUs):*
-- Adreno sysfs uses reversed indexing: `max_pwrlevel = 0` (fastest), higher index = slower
-- PServerDriver **internally converts** between UI semantics and sysfs semantics
-- Conversion: `sysfs_level = numGpuPowerLevels - 1 - ui_level`
-- UI code doesn't need to know about this reversal
-
 *SamsungPerformanceDriver:*
 - Samsung SDK uses natural ordering: Level 1-4 where higher = better
 - No conversion needed, passes values directly
 
 **GPU Power Level Controls:**
-- `setMinGpuPowerLevel(level)` - Sets minimum performance cap via `min_pwrlevel`
-- `setMaxGpuPowerLevel(level)` - Sets maximum performance cap via `max_pwrlevel`
+- `setMinGpuPowerLevel(level)` - Sets the minimum GPU performance level
+- `setMaxGpuPowerLevel(level)` - Sets the maximum GPU performance level
 - GPU frequency is read-only and managed by the GPU governor within the power level constraints
 
 ### Profile Persistence
@@ -567,9 +218,8 @@ PowerManager automatically saves and restores performance profiles across app se
 
 PowerManager automatically selects the appropriate driver during initialization:
 
-1. **Samsung Performance SDK** - Checked first for Samsung devices
-2. **PServer** - Checked for AYN Odin, Retroid Pocket devices
-3. **Fallback** - Uses NoOpPerformanceDriver (no functionality)
+1. **Samsung Performance SDK** - Checked for Samsung devices
+2. **Fallback** - Uses NoOpPerformanceDriver (no functionality)
 
 The selection happens in `PowerManager.initialize(context)` which should be called during app startup.
 
@@ -593,7 +243,6 @@ Drivers follow a game lifecycle pattern with automatic profile persistence:
      - All setter methods update both driver and `PowerManager.currentProfile`
      - Profile name changes to "Custom" when individual settings are modified
      - Preset profile names are preserved when applying complete profiles
-   - PServerDriver: Writes to sysfs and sets files to 444 (read-only)
    - SamsungPerformanceDriver: Calls `performanceManager.start(params)` with new settings
 
 3. **Game Environment Shutdown** (`PluviaApp.shutdownEnvironment()`)
@@ -601,11 +250,6 @@ Drivers follow a game lifecycle pattern with automatic profile persistence:
    - **Profile Persistence**:
      - Saves `currentProfile` to container-specific file for next session
    - **Hardware Restoration**:
-     - PServerDriver:
-       1. Resets CPU frequencies to full range (prevents slowness from Power Save)
-       2. Resets GPU power levels to full range
-       3. Restores CPU governor to first available governor
-       4. Restores all modified sysfs files to 644 permissions
      - SamsungPerformanceDriver: Calls `performanceManager.stop()` to stop all performance controls
 
 ## Adding New Drivers
@@ -631,7 +275,6 @@ fun initialize(context: Context) {
     driver = when {
         NewDriver(context).isDriverSupported() -> NewDriver(context)
         SamsungPerformanceDriver(context).isDriverSupported() -> SamsungPerformanceDriver(context)
-        PServerDriver().isDriverSupported() -> PServerDriver()
         else -> NoOpPerformanceDriver() // Fallback
     }
 }
@@ -689,82 +332,6 @@ Samsung SDK also provides preset performance profiles:
 - `PRESET_TYPE_BUS` - I/O or memory access-intensive scenario
 
 Currently not used in SamsungPerformanceDriver (uses CustomParams for fine control).
-
-### PServerDriver
-
-**Policy-Based CPU Control (GameMode-inspired):**
-
-The driver now uses an optimized policy-based approach for CPU control, inspired by [Feral Interactive's GameMode](https://github.com/FeralInteractive/gamemode):
-
-*Discovery Phase (at driver start):*
-- Triggered when `start()` is called (deferred initialization)
-- Resolves symlinks for each CPU's `scaling_governor` file using `File.canonicalPath`
-- Groups CPUs by their actual policy directory (e.g., `/sys/devices/system/cpu/cpufreq/policy0`)
-- Creates a `CpuPolicy` object for each unique policy containing all associated CPU cores
-- Cached for subsequent operations (only discovered once per driver lifecycle)
-
-*Benefits:*
-- **50-75% reduction in IPC calls** on devices with shared policies (typical for modern SoCs)
-- Example: 8-core device with single policy → 3 IPC calls instead of 24 (87.5% reduction)
-- Eliminates redundant writes to CPUs sharing the same cpufreq policy
-- More robust against race conditions from concurrent policy modifications
-
-*Fallback Behavior:*
-- If policy discovery fails, falls back to per-CPU approach (legacy behavior)
-- Ensures compatibility with all device configurations
-- Logs detailed information about discovered policies for debugging
-
-*Validation:*
-- Checks for CPU frequency scaling support at initialization
-- Validates existence of key sysfs paths (`/sys/devices/system/cpu/cpufreq/policy0`, etc.)
-- Provides helpful warnings if cpufreq is disabled in kernel/BIOS
-
-**Binder Service Communication:**
-- Uses Android Binder IPC via reflection to access `ServiceManager`
-- Connects to `PServerBinder` service on supported devices
-- Executes root commands through binder transactions
-- Parcel-based data encoding/decoding
-
-**Sysfs Paths:**
-All sysfs paths are encapsulated in `PServerDriver`:
-
-*CPU:*
-- Base: `/sys/devices/system/cpu`
-- Policy: `/sys/devices/system/cpu/cpufreq/policy0`
-- Per-CPU: `/sys/devices/system/cpu/cpu{N}/cpufreq/`
-
-*GPU (Adreno):*
-- Base: `/sys/class/kgsl/kgsl-3d0`
-- Devfreq: `/sys/class/kgsl/kgsl-3d0/devfreq`
-- Frequency: `/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq`
-- Available frequencies: `/sys/class/kgsl/kgsl-3d0/devfreq/available_frequencies`
-- Power levels: `/sys/class/kgsl/kgsl-3d0/min_pwrlevel`, `max_pwrlevel`
-- Power level count: `/sys/class/kgsl/kgsl-3d0/num_pwrlevels`
-
-**Fallback Mechanism:**
-1. Try PServer binder service (primary)
-2. Fall back to direct file read (if accessible)
-3. Fail gracefully with logging
-
-**Command Optimization:**
-Commands are concatenated with semicolons for faster execution:
-```kotlin
-// Read operation
-executeAsRoot("cat '/sys/devices/system/cpu/cpufreq/policy0/scaling_governor'")
-
-// Write operation (single command instead of 3 separate calls)
-executeAsRoot("chmod 644 '$path'; echo '$value' > '$path'; chmod 444 '$path'")
-
-// Batch permission restoration on stop
-executeAsRoot("chmod 644 '$path1'; chmod 644 '$path2'; chmod 644 '$path3'")
-```
-
-**Permission Management:**
-- Write operations use concatenated commands: `chmod 644 → echo → chmod 444` (single IPC call)
-- Files are set to 444 (read-only) after writes to prevent accidental modifications
-- On `stop()`, all modified files are restored to 644 permissions using concatenated chmod commands
-- Governor files are automatically added to restoration list after `setGovernor()` is called
-- Tracks modified files in `modifiedSysfsFiles` set to ensure proper cleanup
 
 ### Auto-Tuning Implementation
 
@@ -884,7 +451,6 @@ powercontrol/
 │   └── PidController.kt               # PID controller implementation
 ├── drivers/
 │   ├── PerformanceDriver.kt           # Abstract base class
-│   ├── PServerDriver.kt               # PServer implementation
 │   ├── SamsungPerformanceDriver.kt    # Samsung SDK implementation
 │   └── NoOpPerformanceDriver.kt       # No-op fallback implementation
 ├── profiles/
@@ -902,16 +468,10 @@ powercontrol/
 This implementation was inspired by and references the following projects:
 
 - [GameMode](https://github.com/FeralInteractive/gamemode) - Linux daemon for optimizing system performance on demand (by Feral Interactive)
-  - Policy-based CPU control approach
-  - Sysfs validation techniques
-  - Robust error handling patterns
-- [ClusterTune](https://github.com/AurelioB/ClusterTune) - CPU frequency and governor control for Android devices
-- [Pulse](https://github.com/keiretrogaming/pulse) - Performance tuning for handheld gaming devices
 
 ### Additional Resources
 
 - [Samsung Performance SDK - Overview](https://developer.samsung.com/galaxy-performance/overview.html)
 - [Samsung Performance SDK - Programming Guide](https://developer.samsung.com/galaxy-performance/programming-guide.html)
 - [Samsung Performance SDK - API Reference](https://developer.samsung.com/galaxy-performance/api-reference)
-- PServer: Custom binder service on AYN Odin, Retroid Pocket devices
 - [Linux CPU Frequency Scaling](https://www.kernel.org/doc/html/latest/admin-guide/pm/cpufreq.html)

@@ -58,14 +58,6 @@ fun PowerControlQuickMenuTab(
                 PowerManager.refreshUiState()
             }
         },
-        onGamePinningToggled = { enabled ->
-            coroutineScope.launch(Dispatchers.IO) {
-                PowerManager.currentProfile.let { profile ->
-                    PowerManager.setPowerProfile(profile.copy(enableGamePinning = enabled))
-                }
-                PowerManager.refreshUiState()
-            }
-        },
         onAutoTuningToggled = { enabled ->
             coroutineScope.launch(Dispatchers.IO) {
                 // Update current profile
@@ -77,14 +69,6 @@ fun PowerControlQuickMenuTab(
                     PowerManager.setPowerProfile(updatedProfile)
                 }
 
-                PowerManager.refreshUiState()
-            }
-        },
-        onTuningModeSelected = { perCluster ->
-            coroutineScope.launch(Dispatchers.IO) {
-                PowerManager.currentProfile.let { profile ->
-                    PowerManager.setPowerProfile(profile.copy(enablePerClusterTuning = perCluster))
-                }
                 PowerManager.refreshUiState()
             }
         },
@@ -105,7 +89,6 @@ fun PowerControlQuickMenuTab(
         onProfileSelected = { profile ->
             coroutineScope.launch(Dispatchers.IO) {
                 // Update PowerManager's current profile reference immediately
-                // Preserve current enableGamePinning setting
                 val currentProfile = PowerManager.currentProfile.copy()
                 Timber.d("Current profile: $currentProfile")
 
@@ -113,8 +96,6 @@ fun PowerControlQuickMenuTab(
                     enablePowerControl = currentProfile.enablePowerControl,
                     adaptiveFpsCapEnabled = currentProfile.adaptiveFpsCapEnabled,
                     enableAutoTuning = false,
-                    enablePerClusterTuning = false,
-                    enableGamePinning = currentProfile.enableGamePinning,
                 )
 
                 Timber.d("Applying profile: $updatedProfile")

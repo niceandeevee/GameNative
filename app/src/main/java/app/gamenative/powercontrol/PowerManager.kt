@@ -7,10 +7,8 @@ import android.os.Looper
 import android.util.AtomicFile
 import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
-import app.gamenative.powercontrol.autotuning.ClusterTuner
 import app.gamenative.powercontrol.autotuning.PerformanceAutoTuner
 import app.gamenative.powercontrol.drivers.NoOpPerformanceDriver
-import app.gamenative.powercontrol.drivers.PServerDriver
 import app.gamenative.powercontrol.drivers.PerformanceDriver
 import app.gamenative.powercontrol.drivers.SamsungPerformanceDriver
 import app.gamenative.powercontrol.metrics.MetricsSnapshot
@@ -18,8 +16,6 @@ import app.gamenative.powercontrol.metrics.PerformanceMetricsCollector
 import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 import com.winlator.container.Container
-import com.winlator.core.ProcessHelper
-import com.winlator.winhandler.WinHandler
 import com.winlator.xserver.extensions.PresentExtension
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,9 +50,8 @@ data class BusInfo(
  * Uses a PerformanceDriver implementation for device-specific operations.
  */
 object PowerManager {
-    private const val AFFINITY_SETTLE_MS = 1500L
-    private const val GAME_PIN_MAX_RETRIES = 10
-    private const val GAME_PIN_RETRY_DELAY_MS = 1000L
+    /** Directory under the app's files dir that holds the power control session logs. */
+    const val LOG_DIRECTORY_NAME = "powercontrol"
 
     private val json = Json {
         encodeDefaults = true
@@ -67,7 +62,6 @@ object PowerManager {
     private var containerDir: File? = null
     private lateinit var driver: PerformanceDriver
     private var autoTuner: PerformanceAutoTuner? = null
-    private var clusterTuner: ClusterTuner? = null
 
     /**
      * Flag to track if a game has been started.
@@ -121,41 +115,22 @@ object PowerManager {
     var latestMetrics: MetricsSnapshot? = null
 
     /**
-     * Process name of the game [pinGameWithRetry] pinned, or null when nothing is pinned.
+     * Process name of this session's game, recorded by [recordGameProcess] while power control
+     * is enabled, or null otherwise. [ContainerAffinity] leaves this process out of the gamescope
+     * mask while [ownsGameAffinity] is true.
      */
     @Volatile
     var pinnedGameProcessName: String? = null
         private set
 
     /**
-     * PID of the pinned game process, or null when nothing is pinned.
-     */
-    @Volatile
-    var pinnedGamePid: Int? = null
-        private set
-
-    /**
-     * Exact core list last applied to the pinned game, empty when nothing is pinned.
-     */
-    @Volatile
-    var pinnedGameCores: List<Int> = emptyList()
-        private set
-
-    /**
-     * True while power control is allowed to move the game between cores. False when the
-     * container carries an explicit CPU list, because that list is the user's own choice and the
-     * winhandler applies it to every thread of the game anyway.
+     * True when the container carries no explicit CPU list, so the game affinity is not the
+     * user's own choice. False when the container has its own list, which the winhandler applies
+     * to every thread of the game anyway.
      */
     @Volatile
     var ownsGameAffinity: Boolean = false
         private set
-
-    /**
-     * Bumped whenever a pin run starts or is called off, so a retry loop left over from an earlier
-     * run stops instead of pinning the game again.
-     */
-    @Volatile
-    private var gamePinGeneration: Int = 0
 
     /**
      * Autostart with contain dir and application context
@@ -195,10 +170,6 @@ object PowerManager {
             samsungDriver != null -> {
                 Timber.tag("PowerManager").i("Using Samsung Performance Driver")
                 samsungDriver
-            }
-            PServerDriver.checkPServerAvailability() -> {
-                Timber.tag("PowerManager").i("Using PServer Driver")
-                PServerDriver(appContext)
             }
             else -> {
                 Timber.tag("PowerManager").w("No performance driver available")
@@ -246,17 +217,6 @@ object PowerManager {
     private fun startPowerControl() {
         driver.start()
         applyCurrentProfile()
-
-        // Pin PulseAudio to dedicated performance cores if PServer is available
-        pinPulseAudioToDedicatedCores()
-
-        // Reset the driver on initialize. For PServer this also restores the recorded
-        // baseline of a session that died without restoring it.
-        (driver as? PServerDriver)?.let {
-            if (it.hasPendingBaseline()) {
-                Timber.tag("PowerControl").i("Power baseline from a previous session found on disk, restoring it")
-            }
-        }
     }
 
     @Synchronized
@@ -285,8 +245,6 @@ object PowerManager {
         frameSampleStride = 1
         containerDir = null
         pinnedGameProcessName = null
-        pinnedGamePid = null
-        pinnedGameCores = emptyList()
         ownsGameAffinity = false
     }
 
@@ -327,23 +285,14 @@ object PowerManager {
     fun startAutoTuning() {
         val driver = driver
 
-        if (autoTuner?.isRunning() == true || clusterTuner?.isRunning() == true) {
+        if (autoTuner?.isRunning() == true) {
             Timber.tag("PowerManager").w("Auto-tuning already running")
             return
         }
 
-        val perClusterTuning = currentProfile.enablePerClusterTuning
-        val clusterTuningSupported = driver.isPerClusterSupported()
-        val pserver = driver as? PServerDriver
-        if (perClusterTuning && clusterTuningSupported && pserver != null) {
-            Timber.tag("PowerManager").i("Selected ClusterTuner (per-cluster tuning on, PServer driver, model: ${Build.MODEL})")
-            if (startClusterTuning(pserver)) return
-            Timber.tag("PowerManager").w("Cluster tuner unavailable, falling back to PerformanceAutoTuner")
-        } else {
-            Timber.tag("PowerManager").i(
-                "Selected PerformanceAutoTuner (per-cluster tuning: $perClusterTuning, cluster tuning supported: $clusterTuningSupported, model: ${Build.MODEL}, driver: ${driver::class.simpleName})"
-            )
-        }
+        Timber.tag("PowerManager").i(
+            "Selected PerformanceAutoTuner (model: ${Build.MODEL}, driver: ${driver::class.simpleName})"
+        )
 
         // Check if driver supports required features
         val availableCpuFreqs = driver.getAvailableCpuFrequencies()
@@ -392,83 +341,13 @@ object PowerManager {
         Timber.tag("PowerManager").i("Auto-tuning started (CPU freqs: ${availableCpuFreqs.size}, GPU levels: $numGpuLevels, Bus levels: $numBusLevels)")
     }
 
-    /**
-     * Start the per-cluster, frame-pacing aware tuner.
-     * Unlike [PerformanceAutoTuner] it caps each cluster separately, never touches
-     * scaling_min_freq and never writes its values back into [currentProfile].
-     * @return true when the tuner took over tuning for this session
-     */
-    private fun startClusterTuning(pserver: PServerDriver): Boolean {
-        val primeSteps = pserver.getAvailableCpuFrequenciesForCluster(PServerDriver.CpuCluster.PRIME)
-        val performanceSteps = pserver.getAvailableCpuFrequenciesForCluster(PServerDriver.CpuCluster.PERFORMANCE)
-        val gpuSteps = if (pserver.isGpuSupported()) {
-            val numLevels = pserver.getNumGpuPowerLevels()
-            if (numLevels > 0) (0 until numLevels).toList() else emptyList()
-        } else {
-            emptyList()
-        }
-
-        if (primeSteps.size < 2 && performanceSteps.size < 2 && gpuSteps.size < 2) {
-            Timber.tag("PowerManager").w("Cluster tuner has no controllable domain")
-            return false
-        }
-
-        val tuner = ClusterTuner(
-            primeSteps = primeSteps,
-            performanceSteps = performanceSteps,
-            gpuSteps = gpuSteps,
-            applyPrimeCapKhz = { freq ->
-                pserver.setMaxCpuValueForCluster(PServerDriver.CpuCluster.PRIME, freq)
-            },
-            applyPerformanceCapKhz = { freq ->
-                pserver.setMaxCpuValueForCluster(PServerDriver.CpuCluster.PERFORMANCE, freq)
-            },
-            applyGpuMaxLevel = { level -> pserver.setMaxGpuPowerLevel(level) },
-            metricsProvider = { latestMetrics },
-            targetFpsProvider = { targetFps },
-            strategyProvider = { currentProfile.tuningStrategy },
-            fpsCapProvider = { AdaptiveFpsCapController.snapshot() },
-            stateFile = ClusterTuner.stateFileFor(containerDir),
-            logDirectory = tunerLogDirectory(),
-        )
-
-        clusterTuner = tuner
-        tuner.start()
-        Timber.tag("PowerManager").i(
-            "Cluster tuning started (prime: ${primeSteps.size} steps, performance: ${performanceSteps.size} steps, GPU: ${gpuSteps.size} levels)"
-        )
-        return true
-    }
-
     private fun tunerLogDirectory(): File {
         return appContext.let { context ->
             File(
                 context.getExternalFilesDir(null) ?: context.filesDir,
-                PowerBaselineScripts.DIRECTORY_NAME
+                LOG_DIRECTORY_NAME
             )
         }
-    }
-
-    /**
-     * Clock steps the cluster tuner currently holds back, or null when it is not running.
-     */
-    internal fun tunerTrimmedSteps(): Int? = clusterTuner?.trimmedSteps()
-
-    /**
-     * True while the cluster tuner's trimmed steps come from a harvest, so they are taken
-     * off a domain that is not the bottleneck. Null when it is not running.
-     */
-    internal fun tunerIsHarvesting(): Boolean? = clusterTuner?.isHarvesting()
-
-    /**
-     * Asks the cluster tuner to reopen every domain for an FPS cap probe.
-     * @return true when a running tuner took the request
-     */
-    internal fun openTunerClocksForProbe(): Boolean {
-        val tuner = clusterTuner ?: return false
-        if (!tuner.isRunning()) return false
-        tuner.requestOpenClocks()
-        return true
     }
 
     /**
@@ -509,19 +388,13 @@ object PowerManager {
     }
 
     /**
-     * Stop automatic performance tuning. Both tuners are stopped so a tuner left over from
-     * an earlier selection can never keep running.
+     * Stop automatic performance tuning.
      */
     fun stopAutoTuning() {
-        if (clusterTuner == null && autoTuner == null) {
+        if (autoTuner == null) {
             // stopping is called at every game exit, also when no tuner was started: nothing to stop is not a fault
             Timber.tag("PowerManager").d("Auto-tuning was not running")
             return
-        }
-
-        clusterTuner?.let {
-            it.stop()
-            clusterTuner = null
         }
 
         autoTuner?.let {
@@ -539,18 +412,11 @@ object PowerManager {
      * Should be called when the UI changes the active profile.
      */
     fun setPowerProfile(profile: PowerProfile) {
-        val previousProfile = currentProfile
         currentProfile = profile
 
         // Handle auto-tuning based on profile setting
         if (profile.enablePowerControl) {
             if (profile.enableAutoTuning) {
-                if (previousProfile.enablePerClusterTuning != profile.enablePerClusterTuning) {
-                    Timber.tag("PowerManager").i(
-                        "Per-cluster tuning changed to ${profile.enablePerClusterTuning}, restarting the tuner"
-                    )
-                    stopAutoTuning()
-                }
                 startAutoTuning()
             } else {
                 stopAutoTuning()
@@ -563,22 +429,6 @@ object PowerManager {
             AdaptiveFpsCapController.start(containerDir, tunerLogDirectory())
         } else {
             AdaptiveFpsCapController.stop()
-        }
-
-        if (isGameStarted) {
-            if (previousProfile.enableGamePinning != profile.enableGamePinning) {
-                val processName = pinnedGameProcessName
-                if (profile.enableGamePinning) {
-                    if (processName != null) {
-                        Timber.tag("PowerManager").i("Game pinning switched on, pinning $processName now")
-                        startGamePin(processName, "live toggle")
-                    } else {
-                        Timber.tag("PowerManager").i("Game pinning switched on, no game process recorded yet")
-                    }
-                } else {
-                    unpinGame()
-                }
-            }
         }
     }
 
@@ -651,7 +501,7 @@ object PowerManager {
             }.coerceAtLeast(0)
 
             val maxGpuPowerLevel = gpuDisplayInfo?.maxAvailablePowerLevel ?: 0
-            val profiles = PowerProfiles.getDefaultProfiles(availableGovernors, availableFrequencies, maxGpuPowerLevel)
+            val profiles = PowerProfiles.getDefaultProfiles(availableFrequencies, maxGpuPowerLevel)
 
             val currentGovernor = CpuGovernor.fromString(cpuInfo.currentGovernor)
 
@@ -674,9 +524,7 @@ object PowerManager {
                 // Preserve enableAutoTuning and tuningStrategy from PowerManager's current profile
                 enablePowerControl = currentProfile.enablePowerControl,
                 enableAutoTuning = currentProfile.enableAutoTuning,
-                enablePerClusterTuning = currentProfile.enablePerClusterTuning,
                 adaptiveFpsCapEnabled = currentProfile.adaptiveFpsCapEnabled,
-                enableGamePinning = currentProfile.enableGamePinning,
                 tuningStrategy = currentProfile.tuningStrategy
             )
 
@@ -701,21 +549,6 @@ object PowerManager {
     }
 
     /**
-     * Caps currently applied by the cluster tuner, or null when it is not running.
-     */
-    fun latestTunerCaps(): ClusterTuner.Caps? = clusterTuner?.latestCaps()
-
-    /**
-     * True when this session can hold the game on the fast CPU cores.
-     */
-    fun isGamePinningAvailable(): Boolean = driver.isCpuPinningSupported()
-
-    /**
-     * True when auto-tuning caps each CPU cluster separately via [ClusterTuner].
-     */
-    fun isClusterTuningAvailable(): Boolean = driver.isPerClusterSupported()
-
-    /**
      * Check if driver is supported
      */
     fun isDriverSupported(): Boolean = driver.isDriverSupported()
@@ -728,24 +561,6 @@ object PowerManager {
      * Get display unit preference for frequency values
      */
     fun getDisplayUnit(): PerformanceDriver.DisplayUnit = driver.getDisplayUnit()
-
-    /**
-     * Begin a batch update session.
-     * For PServerDriver, this starts collecting commands to execute in a single call.
-     * For SamsungDriver, this is a no-op as CustomParams already handles batching.
-     */
-    fun beginUpdate() {
-        driver.beginUpdate()
-    }
-
-    /**
-     * Commit all pending updates from the batch session.
-     * For PServerDriver, this executes all collected commands in a single root call.
-     * For SamsungDriver, this is a no-op as each setter already calls start(params).
-     */
-    fun commit(): Boolean {
-        return driver.commit()
-    }
 
     /**
      * Builder for batch updates. Provides a fluent API for setting multiple values.
@@ -797,21 +612,15 @@ object PowerManager {
             setMaxBusLevel(level)
             return this
         }
-
-        fun build(): Boolean {
-            return commit()
-        }
     }
 
     /**
-     * Execute a batch update using a builder pattern.
-     * All updates are collected and executed in a single call for PServerDriver.
+     * Apply several settings using a builder pattern. Each setter reaches the driver directly.
+     * @return true once every setter has run
      */
     inline fun update(block: UpdateBuilder.() -> Unit): Boolean {
-        beginUpdate()
-        val builder = UpdateBuilder()
-        builder.block()
-        return builder.build()
+        UpdateBuilder().block()
+        return true
     }
 
     // ========================================
@@ -905,15 +714,6 @@ object PowerManager {
     fun getGpuInfo(): GpuInfo? {
         return try {
             if (!driver.isGpuSupported()) return null
-            // Batched single-round-trip read when the driver supports it
-            (driver as? PServerDriver)?.readGpuState()?.let { state ->
-                return GpuInfo(
-                    currentGpuValue = state.currentFreqKHz,
-                    minGpuPowerLevel = state.minPowerLevel,
-                    maxGpuPowerLevel = state.maxPowerLevel,
-                    numGpuPowerLevels = state.numPowerLevels
-                )
-            }
             GpuInfo(
                 currentGpuValue = driver.getCurrentGpuValue(),
                 minGpuPowerLevel = driver.getCurrentMinGpuPowerLevel(),
@@ -1032,358 +832,16 @@ object PowerManager {
     }
 
     // ========================================
-    // CPU Affinity / Process Pinning
+    // Game Process
     // ========================================
 
     /**
-     * All CPU cores sorted from lowest to highest frequency.
-     * Order is efficiency, performance, then prime. For dual-cluster devices,
-     * PERFORMANCE is the lower-frequency cluster and PRIME is the higher one.
+     * Records the game process of this session while power control is enabled, see
+     * [pinnedGameProcessName].
      */
-    private fun allCpuCoresSorted(pserver: PServerDriver): List<Int> {
-        return pserver.getCpuCoresByCluster(PServerDriver.CpuCluster.EFFICIENCY) +
-            pserver.getCpuCoresByCluster(PServerDriver.CpuCluster.PERFORMANCE) +
-            pserver.getCpuCoresByCluster(PServerDriver.CpuCluster.PRIME)
-    }
-
-    /**
-     * The N lowest-frequency cores, reserved for non-game processes
-     * (PulseAudio, Wine infrastructure, etc.).
-     */
-    private fun lowestCores(pserver: PServerDriver, count: Int = 2): List<Int> =
-        allCpuCoresSorted(pserver).take(count)
-
-    /**
-     * Cores the game should use: all cores except the 2 lowest-frequency ones
-     * reserved for audio/background.
-     */
-    private fun gameCores(pserver: PServerDriver): List<Int> {
-        val all = allCpuCoresSorted(pserver)
-        return if (all.size <= 2) all else all.drop(2)
-    }
-
-    /**
-     * Pin PulseAudio daemon to the 2 lowest-frequency cores.
-     * The game is pinned to all remaining cores, so PulseAudio never shares
-     * a CPU with the game.
-     */
-    private fun pinPulseAudioToDedicatedCores() {
-        val driver = driver
-        if (driver !is PServerDriver) return
-
-        Thread {
-            try {
-                // Give PulseAudio time to start if it wasn't already running
-                Thread.sleep(500)
-
-                val audioPid = driver.getProcessId("libpulseaudio.so")
-                if (audioPid != null) {
-                    val audioCores = lowestCores(driver, 2)
-
-                    if (audioCores.isNotEmpty()) {
-                        val success = driver.setCpuAffinityByCores(audioPid, audioCores)
-                        if (success) {
-                            Timber.tag("PowerManager").i("Pinned PulseAudio (PID: $audioPid) to CPU $audioCores")
-                        }
-                    }
-                } else {
-                    Timber.tag("PowerManager").d("PulseAudio not found, skipping audio pinning")
-                }
-            } catch (e: Exception) {
-                Timber.tag("PowerManager").e(e, "Failed to pin PulseAudio")
-            }
-        }.start()
-    }
-
-    /**
-     * Pin Wine/background processes to the 2 lowest-frequency cores.
-     * The game is pinned to all remaining cores, so these processes never
-     * share a CPU with the game.
-     */
-    fun pinBackgroundProcesses() {
-        if (!isProfilePowerControlEnabled()) return
-        val driver = driver
-        if (driver !is PServerDriver) return
-
-        Thread {
-            try {
-                // Wait for Wine to fully initialize
-                Thread.sleep(2000)
-
-                val backgroundCores = lowestCores(driver, 2)
-
-                if (backgroundCores.isEmpty()) {
-                    Timber.tag("PowerManager").w("No cores available for background pinning")
-                    return@Thread
-                }
-
-                // Pin wineserver to the background cores (critical for Wine IPC)
-                driver.findRunningProcesses("wineserver")
-                    .firstOrNull { it.second.endsWith("wineserver") }?.let {
-                        val pid = it.first
-                        val success = driver.setCpuAffinityByCores(pid, backgroundCores)
-                        if (success) {
-                            Timber.tag("PowerManager").i("Pinned wineserver (PID: $pid) to CPUs ${backgroundCores.joinToString()}")
-                        }
-                    }
-
-                // Pin winhandler to the background cores
-                driver.findRunningProcesses("winhandler.exe")
-                    .firstOrNull { it.second.endsWith("winhandler.exe") }?.let {
-                        val pid = it.first
-                        val success = driver.setCpuAffinityByCores(pid, backgroundCores)
-                        if (success) {
-                            Timber.tag("PowerManager").i("Pinned winhandler.exe (PID: $pid) to CPUs ${backgroundCores.joinToString()}")
-                        }
-                    }
-
-                // Pin services.exe to the background cores
-                driver.findRunningProcesses("services.exe")
-                    .firstOrNull { it.second.endsWith("services.exe") }?.let {
-                        val pid = it.first
-                        val success = driver.setCpuAffinityByCores(pid, backgroundCores)
-                        if (success) {
-                            Timber.tag("PowerManager").i("Pinned services.exe (PID: $pid) to CPUs ${backgroundCores.joinToString()}")
-                        }
-                    }
-            } catch (e: Exception) {
-                Timber.tag("PowerManager").e(e, "Failed to pin Wine infrastructure")
-            }
-        }.start()
-    }
-
-    /**
-     * Records the game process of this session and pins it onto the fast cores when the profile
-     * asks for it. The name is recorded whatever the gates say, so a later toggle of
-     * [PowerProfile.enableGamePinning] knows which process to move.
-     *
-     * @param processName Process name or package name
-     * @param maxRetries Maximum number of retry attempts
-     * @param retryDelayMs Delay between retries in milliseconds
-     */
-    fun pinGameWithRetry(
-        processName: String,
-        maxRetries: Int = GAME_PIN_MAX_RETRIES,
-        retryDelayMs: Long = GAME_PIN_RETRY_DELAY_MS
-    ) {
+    fun recordGameProcess(processName: String) {
         if (!isProfilePowerControlEnabled()) return
         pinnedGameProcessName = processName
-        startGamePin(processName, "game start", maxRetries, retryDelayMs)
-    }
-
-    /**
-     * Hands the game process to the winhandler by name, which resolves it against the Windows
-     * process list and applies the mask to every thread. The request is repeated until the kernel
-     * reports the mask on the game, because the winhandler drops a request for a process that has
-     * not started yet.
-     */
-    private fun startGamePin(
-        processName: String,
-        reason: String,
-        maxRetries: Int = GAME_PIN_MAX_RETRIES,
-        retryDelayMs: Long = GAME_PIN_RETRY_DELAY_MS
-    ) {
-        val pserver = driver as? PServerDriver
-        if (pserver == null) {
-            Timber.tag("PowerManager").i(
-                "Game pinning inactive (driver=${driver.let { it::class.simpleName }}), not pinning $processName"
-            )
-            return
-        }
-
-        if (!currentProfile.enableGamePinning) {
-            Timber.tag("PowerManager").i("Game pinning switched off in the profile, not pinning $processName")
-            return
-        }
-
-        if (!ownsGameAffinity) {
-            Timber.tag("PowerManager").i(
-                "Container CPU list owns the game affinity, not pinning $processName"
-            )
-            return
-        }
-
-        val generation = ++gamePinGeneration
-        Thread {
-            try {
-                val gameCores = gamePinCores(pserver)
-                if (gameCores.isEmpty()) {
-                    Timber.tag("PowerManager").w("No cores to pin $processName on, leaving its affinity alone")
-                    return@Thread
-                }
-
-                var pid: Int? = null
-                var attempt = 1
-                while (attempt <= maxRetries) {
-                    if (generation != gamePinGeneration) {
-                        Timber.tag("PowerManager").i("Pin run of $processName called off ($reason)")
-                        return@Thread
-                    }
-
-                    val applied = applyAffinity(processName, pid, gameCores)
-                    pid = findGamePid(pserver, processName)
-
-                    if (pid == null) {
-                        Timber.tag("PowerManager").d(
-                            "$processName has not started yet, pin attempt $attempt of $maxRetries ($reason)"
-                        )
-                    } else {
-                        if (!applied) applyAffinity(processName, pid, gameCores)
-                        val verified = verifyGameAffinity(pid, gameCores, "PowerManager")
-                        pinnedGameProcessName = processName
-                        pinnedGamePid = pid
-                        pinnedGameCores = gameCores
-                        Timber.tag("PowerManager").i(
-                            "Pinned $processName (PID: $pid) to CPUs ${gameCores.joinToString()} after $attempt attempts, verified=$verified ($reason)"
-                        )
-                        return@Thread
-                    }
-
-                    if (attempt < maxRetries) Thread.sleep(retryDelayMs)
-                    attempt++
-                }
-                Timber.tag("PowerManager").w(
-                    "Pin of $processName onto CPUs ${gameCores.joinToString()} did not take after $maxRetries attempts ($reason)"
-                )
-            } catch (e: Exception) {
-                Timber.tag("PowerManager").e(e, "Failed to pin game: $processName")
-            }
-        }.start()
-    }
-
-    /**
-     * Hands the recorded game process back every core and forgets the pinned mask.
-     */
-    private fun unpinGame() {
-        val processName = pinnedGameProcessName
-        if (processName == null) {
-            Timber.tag("PowerManager").i("No game process recorded, nothing to unpin")
-            return
-        }
-
-        val allCores = parseCpuList(Container.getAllCPUList()).sorted()
-        if (allCores.isEmpty()) {
-            Timber.tag("PowerManager").w("No all-cores mask available, affinity of $processName left alone")
-            return
-        }
-
-        val pid = pinnedGamePid
-        gamePinGeneration++
-        Thread {
-            try {
-                val success = applyAffinity(processName, pid, allCores)
-                pinnedGameCores = emptyList()
-                Timber.tag("PowerManager").i(
-                    "Game pinning switched off, gave $processName CPUs ${allCores.joinToString()} back (success=$success)"
-                )
-                if (success && pid != null) verifyGameAffinity(pid, allCores, "PowerManager")
-            } catch (e: Exception) {
-                Timber.tag("PowerManager").e(e, "Failed to unpin game: $processName")
-            }
-        }.start()
-    }
-
-    /**
-     * Cores a pinned game runs on: all cores except the 2 lowest-frequency ones,
-     * which are reserved for PulseAudio and other background/Wine processes.
-     * This applies uniformly to single, dual, and tri-cluster devices.
-     */
-    private fun gamePinCores(pserver: PServerDriver): List<Int> {
-        return gameCores(pserver)
-    }
-
-    /**
-     * Linux PID of the game process, or null while it is not running. Only read to verify a pin
-     * against /proc, the winhandler resolves the process by name on its own side.
-     */
-    private fun findGamePid(pserver: PServerDriver, processName: String): Int? {
-        if (!processName.endsWith(".exe", ignoreCase = true)) {
-            return pserver.getProcessId(processName)
-        }
-        val exe = Regex("""(^|[\\/ "])""" + Regex.escape(processName) + """("|\s|$)""", RegexOption.IGNORE_CASE)
-        return pserver.findRunningProcesses(processName).find {
-            !it.second.contains("winhandler.exe") && exe.containsMatchIn(it.second)
-        }?.first
-    }
-
-    /**
-     * Moves a game process onto [cores] through the winhandler, which hands the mask to
-     * SetProcessAffinityMask and so reaches every thread of the process. `taskset` only moves the
-     * thread it is given and is kept as the fallback for a session without a live winhandler.
-     *
-     * The request carries the process name, not [pid]: the winhandler resolves the name against
-     * the Windows process list, while [pid] is the Linux pid this side found and means nothing to
-     * OpenProcess on the other side.
-     * @return true when the request left this side
-     */
-    private fun applyAffinity(processName: String, pid: Int?, cores: List<Int>): Boolean {
-        val mask = ProcessHelper.getAffinityMask(cores.joinToString(","))
-        if (mask == 0) return false
-
-        val winHandler = WinHandler.getActiveInstance()
-            ?.takeIf { processName.endsWith(".exe", ignoreCase = true) }
-        if (winHandler != null) {
-            winHandler.setProcessAffinity(processName, mask)
-            Timber.tag("PowerManager").i(
-                "Applied affinity ${cores.joinToString()} (mask 0x${Integer.toHexString(mask)}) to $processName over the winhandler"
-            )
-            return true
-        }
-
-        val pserver = driver as? PServerDriver
-        if (pserver == null || pid == null) {
-            Timber.tag("PowerManager").w("No winhandler and no PID for $processName, its affinity is left alone")
-            return false
-        }
-
-        val success = pserver.setCpuAffinityByCores(pid, cores)
-        Timber.tag("PowerManager").w(
-            "No winhandler available, applied affinity ${cores.joinToString()} to PID $pid over taskset (success=$success)"
-        )
-        return success
-    }
-
-    /**
-     * Waits for the winhandler round trip and compares what the kernel reports for [pid] with the
-     * core list this app applied.
-     * @return true when the mask took effect
-     */
-    internal fun verifyGameAffinity(pid: Int, cores: List<Int>, tag: String): Boolean {
-        try {
-            Thread.sleep(AFFINITY_SETTLE_MS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            return false
-        }
-
-        val kernelCores = kernelCpuList(pid)
-        if (kernelCores == null) {
-            Timber.tag(tag).w("Could not read the affinity of PID $pid, treating the pin as unverified")
-            return false
-        }
-
-        if (kernelCores == cores.toSet()) {
-            Timber.tag(tag).i("Affinity of PID $pid settled on ${formatCores(kernelCores)}")
-            return true
-        }
-
-        Timber.tag(tag).w(
-            "Affinity of PID $pid is ${formatCores(kernelCores)}, applied ${cores.joinToString()}"
-        )
-        return false
-    }
-
-    /**
-     * Cores the kernel currently allows for [pid], or null when the read failed.
-     */
-    internal fun kernelCpuList(pid: Int): Set<Int>? {
-        val pserver = driver as? PServerDriver ?: return null
-        val value = pserver.executeRootCommand("cat /proc/$pid/status | grep Cpus_allowed_list")
-            .getOrNull()
-            ?.substringAfter(':', "")
-            ?.trim()
-        if (value.isNullOrEmpty()) return null
-        return parseCpuList(value).takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -1405,12 +863,10 @@ object PowerManager {
         return cores
     }
 
-    internal fun formatCores(cores: Collection<Int>): String = cores.sorted().joinToString(", ")
-
     /**
-     * Decides once per session whether power control may move the game between cores. A container
-     * with an explicit CPU list keeps its own pin, anything else (no list, or the all-cores
-     * default) leaves the game affinity to power control.
+     * Decides once per session whether the container's own CPU list owns the game affinity. A
+     * container with an explicit CPU list keeps its own pin, anything else (no list, or the
+     * all-cores default) does not.
      */
     private fun resolveGameAffinityOwnership() {
         val cpuList = containerCpuList(containerDir)
@@ -1422,11 +878,11 @@ object PowerManager {
 
         if (explicit) {
             Timber.tag("PowerManager").i(
-                "Container CPU list is $cpuList, power control does not manage the game affinity this session"
+                "Container CPU list is $cpuList, the container owns the game affinity this session"
             )
         } else {
             Timber.tag("PowerManager").i(
-                "Container CPU list is ${cpuList ?: "unset"}, power control manages the game affinity this session"
+                "Container CPU list is ${cpuList ?: "unset"}, the container does not own the game affinity this session"
             )
         }
     }

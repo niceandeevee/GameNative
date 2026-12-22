@@ -20,7 +20,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import app.gamenative.PrefManager
 import app.gamenative.display.SessionWindowHints
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.metrics.CpuUsageSampler
@@ -111,7 +110,6 @@ class PerformanceHudView(
     private val cpuTempMetric = createMetricViews(MetricId.CPU_TEMP, 0xFFBDBDBD.toInt())
     private val gpuTempMetric = createMetricViews(MetricId.GPU_TEMP, 0xFFBDBDBD.toInt())
     private val batteryTempMetric = createMetricViews(MetricId.BATTERY_TEMP, 0xFFBDBDBD.toInt())
-    private val tuneMetric = createMetricViews(MetricId.TUNE, 0xFFCE93D8.toInt())
 
     private val allMetrics = listOf(
         fpsMetric,
@@ -125,7 +123,6 @@ class PerformanceHudView(
         cpuTempMetric,
         gpuTempMetric,
         batteryTempMetric,
-        tuneMetric,
     )
 
     private val allTextRows = allMetrics.flatMap { listOf(it.stackedText, it.compactText) }
@@ -355,17 +352,7 @@ class PerformanceHudView(
             clock = if (cfg.showClockTime) readClockText() else "",
             cpuTemp = cpuTempC?.let { "CPU TEMP ${it}°C" },
             gpuTemp = gpuTempC?.let { "GPU TEMP ${it}°C" },
-            tune = readTuneText(),
         )
-    }
-
-    private fun readTuneText(): String? {
-        if (!PrefManager.showPerformanceHudTunerCaps) return null
-        val caps = PowerManager.latestTunerCaps() ?: return null
-        val prime = caps.primeKhz?.let { String.format(Locale.US, "%.2f", it / 1_000_000.0) } ?: "-"
-        val performance = caps.performanceKhz?.let { String.format(Locale.US, "%.2f", it / 1_000_000.0) } ?: "-"
-        val gpu = caps.gpuLevel?.toString() ?: "-"
-        return "TUNE $prime/${performance}GHz G$gpu"
     }
 
     private fun collectBatterySnapshot(): BatterySnapshot {
@@ -455,7 +442,6 @@ class PerformanceHudView(
         updateMetricText(clockMetric, snapshot.clock)
         updateMetricText(cpuTempMetric, snapshot.cpuTemp)
         updateMetricText(gpuTempMetric, snapshot.gpuTemp)
-        updateMetricText(tuneMetric, snapshot.tune)
     }
 
     private fun shownText(metric: MetricViews): TextView =
@@ -481,7 +467,6 @@ class PerformanceHudView(
             addMetricIfVisible(cpuTempMetric, config.showCpuTemperature)
             addMetricIfVisible(gpuTempMetric, config.showGpuTemperature)
             addMetricIfVisible(batteryTempMetric, config.showBatteryTemperature)
-            addMetricIfVisible(tuneMetric, true)
         }
 
         val signatures = visibleMetrics.map {

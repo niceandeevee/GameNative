@@ -12,7 +12,6 @@ import androidx.navigation.NavController
 import app.gamenative.display.GamescopeCommandQueue
 import app.gamenative.events.EventDispatcher
 import app.gamenative.mods.NexusAuthManager
-import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
@@ -214,7 +213,6 @@ class PluviaApp : Application() {
 
             // Stop performance driver
             PowerManager.stop()
-            NeuralScaleNpu.endSession()
 
             xEnvironment = null
             inputControlsView = null

@@ -55,9 +55,7 @@ fun PowerControlQuickMenuContent(
     firstItemFocusRequester: FocusRequester? = null,
     onAdaptiveFpsCapToggled: (Boolean) -> Unit = {},
     onPowerControlToggled: (Boolean) -> Unit = {},
-    onGamePinningToggled: (Boolean) -> Unit = {},
     onAutoTuningToggled: (Boolean) -> Unit = {},
-    onTuningModeSelected: (Boolean) -> Unit = {},
     onTuningStrategySelected: (AutoTuningStrategy) -> Unit = {},
     onProfileSelected: (PowerProfile) -> Unit = {},
     onGovernorSelected: (String) -> Unit = {},
@@ -92,9 +90,7 @@ fun PowerControlQuickMenuContent(
                         firstItemFocusRequester = firstItemFocusRequester,
                         onAdaptiveFpsCapToggled = onAdaptiveFpsCapToggled,
                         onPowerControlToggled = onPowerControlToggled,
-                        onGamePinningToggled = onGamePinningToggled,
                         onAutoTuningToggled = onAutoTuningToggled,
-                        onTuningModeSelected = onTuningModeSelected,
                         onTuningStrategySelected = onTuningStrategySelected,
                         onProfileSelected = onProfileSelected,
                         onGovernorSelected = onGovernorSelected,
@@ -166,9 +162,7 @@ private fun FlowRowScope.SuccessView(
     firstItemFocusRequester: FocusRequester? = null,
     onAdaptiveFpsCapToggled: (Boolean) -> Unit,
     onPowerControlToggled: (Boolean) -> Unit,
-    onGamePinningToggled: (Boolean) -> Unit,
     onAutoTuningToggled: (Boolean) -> Unit,
-    onTuningModeSelected: (Boolean) -> Unit,
     onTuningStrategySelected: (AutoTuningStrategy) -> Unit,
     onProfileSelected: (PowerProfile) -> Unit,
     onGovernorSelected: (String) -> Unit,
@@ -183,7 +177,6 @@ private fun FlowRowScope.SuccessView(
     var isProfileDropdownExpanded by remember { mutableStateOf(false) }
     var isGovernorDropdownExpanded by remember { mutableStateOf(false) }
     var isTuningStrategyDropdownExpanded by remember { mutableStateOf(false) }
-    var isTuningModeDropdownExpanded by remember { mutableStateOf(false) }
     var selectedMinFreqIndex by remember { mutableIntStateOf(state.cpuInfo?.selectedMinFreqIndex ?: 0) }
     var selectedMaxFreqIndex by remember { mutableIntStateOf(state.cpuInfo?.selectedMaxFreqIndex ?: 0) }
     var selectedMinGpuPowerLevel by remember { mutableIntStateOf(state.gpuInfo?.minPowerLevel ?: 0) }
@@ -243,21 +236,6 @@ private fun FlowRowScope.SuccessView(
 
     // All controls below only make sense while power control is active
     if (state.selectedProfile.enablePowerControl) {
-        val isGamePinningAvailable = PowerManager.isGamePinningAvailable()
-        QuickMenuToggleRow(
-            title = stringResource(R.string.power_control_game_pinning),
-            subtitle = stringResource(R.string.power_control_game_pinning_desc),
-            modifier = Modifier.weight(1f),
-            selectable = isDriverSupported && isGamePinningAvailable,
-            enabled = state.selectedProfile.enableGamePinning,
-            onToggle = {
-                if (isGamePinningAvailable) {
-                    onGamePinningToggled(!state.selectedProfile.enableGamePinning)
-                }
-            },
-            accentColor = accentColor,
-        )
-
         QuickMenuToggleRow(
             title = stringResource(R.string.power_control_auto_tuning),
             subtitle = stringResource(R.string.power_control_auto_tuning_desc),
@@ -270,62 +248,8 @@ private fun FlowRowScope.SuccessView(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        // Tuning Mode Dropdown (only shown when auto-tuning is enabled)
-        val isClusterTuningAvailable = PowerManager.isClusterTuningAvailable()
+        // Tuning strategy (only shown when auto-tuning is enabled)
         if (state.selectedProfile.enableAutoTuning) {
-            val isPerClusterSelected = isClusterTuningAvailable && state.selectedProfile.enablePerClusterTuning
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.power_control_tuning_mode),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                SelectorRow(
-                    valueText = if (isPerClusterSelected) {
-                        stringResource(R.string.power_control_tuning_mode_per_cluster)
-                    } else {
-                        stringResource(R.string.power_control_tuning_mode_whole_cpu)
-                    },
-                    accentColor = accentColor,
-                    expanded = isTuningModeDropdownExpanded,
-                    onExpandedChange = { isTuningModeDropdownExpanded = it },
-                ) { menuFocusRequester ->
-                    SelectorMenuItem(
-                        accentColor = accentColor,
-                        enabled = isClusterTuningAvailable,
-                        focusRequester = if (isClusterTuningAvailable) menuFocusRequester else null,
-                        onClick = {
-                            isTuningModeDropdownExpanded = false
-                            onTuningModeSelected(true)
-                        },
-                        text = {
-                            Text(
-                                text = stringResource(R.string.power_control_tuning_mode_per_cluster),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        },
-                    )
-                    SelectorMenuItem(
-                        accentColor = accentColor,
-                        focusRequester = if (isClusterTuningAvailable) null else menuFocusRequester,
-                        onClick = {
-                            isTuningModeDropdownExpanded = false
-                            onTuningModeSelected(false)
-                        },
-                        text = {
-                            Text(
-                                text = stringResource(R.string.power_control_tuning_mode_whole_cpu),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        },
-                    )
-                }
-            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

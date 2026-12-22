@@ -102,7 +102,6 @@ import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleQuickMenuTab
 import app.gamenative.R
 import app.gamenative.data.GyroSettings
-import app.gamenative.powercontrol.PowerManager
 import app.gamenative.ui.component.dialog.GyroSettingsDialog
 import app.gamenative.ui.component.dialog.OnScreenControllerSettingsDialog
 import app.gamenative.ui.component.dialog.ControlProfileLibraryDialog
@@ -1561,19 +1560,6 @@ private fun PerformanceHudQuickMenuTab(
             },
             accentColor = accentColor,
         )
-        if (PowerManager.isClusterTuningAvailable()) {
-            var showTunerCaps by remember { mutableStateOf(PrefManager.showPerformanceHudTunerCaps) }
-            QuickMenuToggleRow(
-                title = stringResource(R.string.power_control_hud_show_tuner),
-                enabled = showTunerCaps,
-                onToggle = {
-                    showTunerCaps = !showTunerCaps
-                    PrefManager.showPerformanceHudTunerCaps = showTunerCaps
-                },
-                accentColor = accentColor,
-            )
-        }
-
         Spacer(modifier = Modifier.height(12.dp))
     }
 }
