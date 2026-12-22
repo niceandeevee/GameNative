@@ -924,7 +924,7 @@ public class Container {
                 case "inputType" :
                     setInputType(data.getInt(key));
                     break;
-                // "dinputMapperType" from older saves is ignored: only the XInput mapper remains.
+                // "dinputMapperType" from older saves is ignored: the standard mapper is always used.
                 case "wow64Mode" :
                     setWoW64Mode(data.getBoolean(key));
                     break;
