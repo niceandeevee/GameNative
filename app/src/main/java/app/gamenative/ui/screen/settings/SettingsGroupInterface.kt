@@ -61,7 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.ImageView
 import app.gamenative.utils.IconSwitcher
 import app.gamenative.ui.component.settings.SettingsMenuLink
-import androidx.compose.material3.Slider
+import app.gamenative.ui.component.ValueSlider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -344,7 +344,7 @@ fun SettingsGroupInterface(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.size(8.dp))
-            Slider(
+            ValueSlider(
                 value = downloadSpeedValue,
                 onValueChange = { newIndex ->
                     downloadSpeedValue = newIndex

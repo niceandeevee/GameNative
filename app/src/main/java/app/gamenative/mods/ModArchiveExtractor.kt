@@ -300,8 +300,8 @@ object ModArchiveExtractor {
         } catch (e: ArchiveException) {
             throw friendlyLibarchiveException(format, e)
         } finally {
-            runCatching { Archive.readClose(archive) }
-            runCatching { Archive.readFree(archive) }
+            val _ = runCatching { Archive.readClose(archive) }
+            val _ = runCatching { Archive.readFree(archive) }
         }
         return entries
     }

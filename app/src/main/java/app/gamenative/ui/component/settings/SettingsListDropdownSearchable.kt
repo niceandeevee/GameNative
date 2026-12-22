@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -61,8 +60,8 @@ fun SettingsListDropdownSearchable(
     subtitle: (@Composable () -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
     colors: SettingsTileColors = SettingsTileDefaults.colors(),
-    tonalElevation: Dp = ListItemDefaults.Elevation,
-    shadowElevation: Dp = ListItemDefaults.Elevation,
+    tonalElevation: Dp = SettingsTileDefaults.Elevation,
+    shadowElevation: Dp = SettingsTileDefaults.Elevation,
     action: @Composable (() -> Unit)? = null,
 ) {
     var isDropdownExpanded by remember { mutableStateOf(false) }
@@ -155,12 +154,12 @@ fun SettingsListDropdownSearchable(
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (event.key) {
                             Key.DirectionDown -> {
-                                runCatching { listFocusRequester.requestFocus() }
+                                val _ = runCatching { listFocusRequester.requestFocus() }
                                 true
                             }
                             Key.DirectionUp -> {
                                 isDropdownExpanded = false
-                                runCatching { focusRequester.requestFocus() }
+                                val _ = runCatching { focusRequester.requestFocus() }
                                 true
                             }
                             else -> false

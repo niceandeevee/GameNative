@@ -181,7 +181,7 @@ object StorageUtils {
 
     fun ensureInstallRoot(dir: File): Boolean {
         if (!dir.isDirectory && !dir.mkdirs()) return false
-        runCatching { File(dir, ".nomedia").createNewFile() }
+        val _ = runCatching { File(dir, ".nomedia").createNewFile() }
         return true
     }
 

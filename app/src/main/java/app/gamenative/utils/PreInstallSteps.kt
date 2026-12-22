@@ -172,7 +172,7 @@ object PreInstallSteps {
 
     private fun touchPrefixStamp(container: Container) {
         val stamp = prefixStamp(container) ?: return
-        runCatching { stamp.createNewFile() }
+        val _ = runCatching { stamp.createNewFile() }
     }
 
     private fun resetMarkers(gameDirPath: String) {

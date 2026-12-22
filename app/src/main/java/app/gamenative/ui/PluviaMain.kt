@@ -35,7 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -279,7 +279,7 @@ fun PluviaMain(
     // incremented each time a launch is deferred, so the timeout restarts per request
     var pendingLaunchGeneration by rememberSaveable { mutableIntStateOf(0) }
 
-    var gameBackAction by remember { mutableStateOf<() -> Unit?>({}) }
+    var gameBackAction by remember { mutableStateOf<() -> Unit>({}) }
 
 
     var openContainerConfigForAppId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -490,7 +490,7 @@ fun PluviaMain(
 
                 MainViewModel.MainUiEvent.OnBackPressed -> {
                     if (SteamService.keepAlive){
-                        gameBackAction() ?: run { navController.popBackStack() }
+                        gameBackAction()
                     } else if (hasBack) {
                         // TODO: check if back leads to log out and present confidence modal
                         navController.popBackStack()

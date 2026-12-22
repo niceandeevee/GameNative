@@ -142,8 +142,8 @@ internal object LibarchiveCabEntryExtractor : CabEntryExtractor {
             }
             return false
         } finally {
-            runCatching { Archive.readClose(archive) }
-            runCatching { Archive.readFree(archive) }
+            val _ = runCatching { Archive.readClose(archive) }
+            val _ = runCatching { Archive.readFree(archive) }
         }
     }
 
@@ -193,8 +193,8 @@ internal object LibarchiveCabEntryExtractor : CabEntryExtractor {
             }
             return written
         } finally {
-            runCatching { Archive.readClose(archive) }
-            runCatching { Archive.readFree(archive) }
+            val _ = runCatching { Archive.readClose(archive) }
+            val _ = runCatching { Archive.readFree(archive) }
         }
     }
 

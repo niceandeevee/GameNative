@@ -3,7 +3,6 @@ package app.gamenative.ui.component.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -25,8 +24,8 @@ fun SettingsCenteredLabel(
     icon: (@Composable () -> Unit)? = null,
     action: @Composable (() -> Unit)? = null,
     colors: SettingsTileColors = SettingsTileDefaults.colors(),
-    tonalElevation: Dp = ListItemDefaults.Elevation,
-    shadowElevation: Dp = ListItemDefaults.Elevation,
+    tonalElevation: Dp = SettingsTileDefaults.Elevation,
+    shadowElevation: Dp = SettingsTileDefaults.Elevation,
 ) {
     val decoratedTitle: @Composable () -> Unit = {
         ProvideFontSize(

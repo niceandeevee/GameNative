@@ -620,7 +620,7 @@ class FomodInstallerTest {
             allowOverwrite = true,
         )
         assertTrue(applied.errors.isEmpty())
-        assertEquals(result.plan!!.placedCount, executionPlan.files.size)
+        assertEquals(result.plan.placedCount, executionPlan.files.size)
         assertEquals(result.plan.digest, executionPlan.reviewedPlan.digest)
         assertEquals(
             expected,

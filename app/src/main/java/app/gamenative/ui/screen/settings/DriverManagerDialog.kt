@@ -184,7 +184,7 @@ fun DriverManagerDialog(open: Boolean, onDismiss: () -> Unit) {
     }
 
     // Function to download and install a driver from URL
-    val downloadAndInstallDriver = { driverFileName: String ->
+    fun downloadAndInstallDriver(driverFileName: String) {
         scope.launch {
             val overallStart = System.currentTimeMillis()
             isDownloading = true

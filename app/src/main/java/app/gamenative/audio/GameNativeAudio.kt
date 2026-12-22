@@ -49,7 +49,7 @@ object GameNativeAudio {
             Log.w(TAG, "could not unpack $PAYLOAD_ASSET into ${guestDir.path}")
             return false
         }
-        if (build.isNotEmpty()) runCatching { stamp.writeText(build) }
+        if (build.isNotEmpty()) { val _ = runCatching { stamp.writeText(build) } }
         return true
     }
 

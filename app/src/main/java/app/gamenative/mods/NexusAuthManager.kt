@@ -183,7 +183,7 @@ internal class NexusOAuthController(
                 if (account == null) {
                     synchronized(authorizationLock) {
                         if (store.readTokens()?.accessToken == response.accessToken) {
-                            runCatching { store.clearTokens() }
+                            val _ = runCatching { store.clearTokens() }
                             invalidateSessionSideData()
                             mutableState.value = NexusAuthState(
                                 connection = NexusConnectionState.DISCONNECTED,
@@ -230,7 +230,7 @@ internal class NexusOAuthController(
                         // An opaque token has no locally verifiable account identity. If its
                         // lookup is canceled, discard it instead of leaving a permanent
                         // CONNECTING session that cannot safely authorize downloads.
-                        runCatching { store.clearTokens() }
+                        val _ = runCatching { store.clearTokens() }
                         activeAuthorizationState = null
                         invalidateSessionSideData()
                         mutableState.value = NexusAuthState(
@@ -284,7 +284,7 @@ internal class NexusOAuthController(
                 throw error
             } catch (error: Exception) {
                 if (error is NexusOAuthException && error.isInvalidGrant) {
-                    runCatching { store.clearTokens() }
+                    val _ = runCatching { store.clearTokens() }
                     invalidateSessionSideData()
                     mutableState.value = NexusAuthState(
                         connection = NexusConnectionState.DISCONNECTED,
@@ -311,7 +311,7 @@ internal class NexusOAuthController(
             } catch (storageError: Exception) {
                 // A rotating refresh-token server may already have invalidated the old token.
                 // Never continue using a session whose new pair could not be saved atomically.
-                runCatching { store.clearTokens() }
+                val _ = runCatching { store.clearTokens() }
                 invalidateSessionSideData()
                 mutableState.value = NexusAuthState(
                     connection = NexusConnectionState.DISCONNECTED,

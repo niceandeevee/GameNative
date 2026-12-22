@@ -55,7 +55,7 @@ object GameFileDetection {
                 Timber.tag("FileDetect").i(
                     "Scanned ${result.fileCount} files in ${System.currentTimeMillis() - started} ms: ${result.detection}",
                 )
-                toJson(result, rulesVersion).toString().also { text -> stored?.let { runCatching { it.writeText(text) } } }
+                toJson(result, rulesVersion).toString().also { text -> stored?.let { val _ = runCatching { it.writeText(text) } } }
             }
             container.putSessionMetadata(METADATA_KEY, JSONObject(json))
             container.saveData()

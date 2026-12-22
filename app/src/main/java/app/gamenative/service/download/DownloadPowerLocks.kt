@@ -50,8 +50,8 @@ object DownloadPowerLocks {
         try {
             return block()
         } finally {
-            runCatching { if (f?.isHeld == true) f.release() }
-            runCatching { if (w?.isHeld == true) w.release() }
+            val _ = runCatching { if (f?.isHeld == true) f.release() }
+            val _ = runCatching { if (w?.isHeld == true) w.release() }
         }
     }
 }

@@ -121,7 +121,7 @@ object SlayTheSpireModTheSpireCompatibility {
             }
         } catch (e: Exception) {
             (managedFiles.map { File(modsDir, it) } + listOfNotNull(currentOutFile))
-                .forEach { runCatching { Files.deleteIfExists(it.toPath()) } }
+                .forEach { val _ = runCatching { Files.deleteIfExists(it.toPath()) } }
             throw e
         }
 

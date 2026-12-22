@@ -86,7 +86,7 @@ object NeuralScalePayload {
             error("Failed to extract $ARCHIVE")
         }
         tempDir.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach {
-            runCatching { FileUtils.chmod(it, MODE_0755) }
+            val _ = runCatching { FileUtils.chmod(it, MODE_0755) }
         }
         File(tempDir, STAMP).writeText(VERSION)
         AssetUtils.deleteTree(target)

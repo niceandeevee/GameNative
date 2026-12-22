@@ -105,7 +105,7 @@ fun SteamAgreementDialog(
                 LaunchedEffect(isWindowFocused) {
                     if (isWindowFocused) {
                         delay(100)
-                        runCatching { acceptFocusRequester.requestFocus() }
+                        val _ = runCatching { acceptFocusRequester.requestFocus() }
                         webView.value?.isFocusable = true
                     }
                 }

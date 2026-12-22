@@ -113,14 +113,14 @@ object NativeSteamDownload {
     @JvmStatic
     fun cancel(handle: Long) {
         if (handle == 0L) return
-        runCatching { nativeCancel(handle) }
+        val _ = runCatching { nativeCancel(handle) }
     }
 
     /** Releases the handle. Call once after `onComplete`. */
     @JvmStatic
     fun release(handle: Long) {
         if (handle == 0L) return
-        runCatching { nativeRelease(handle) }
+        val _ = runCatching { nativeRelease(handle) }
     }
 
     @JvmStatic

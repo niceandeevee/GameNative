@@ -230,7 +230,7 @@ private fun Modifier.configTabFocus(isSelected: Boolean, focus: ConfigTabFocus):
     focusProperties {
         onEnter = {
             if (!isSelected && requestedFocusDirection == FocusDirection.Down) {
-                runCatching { focus.selectedTab.requestFocus() }
+                val _ = runCatching { focus.selectedTab.requestFocus() }
             }
         }
     }
@@ -243,7 +243,7 @@ private fun Modifier.configTabContentFocus(focus: ConfigTabFocus): Modifier =
     focusRequester(focus.content)
         .focusProperties {
             onExit = {
-                if (requestedFocusDirection == FocusDirection.Up) runCatching { focus.selectedTab.requestFocus() }
+                if (requestedFocusDirection == FocusDirection.Up) { val _ = runCatching { focus.selectedTab.requestFocus() } }
             }
         }
         .focusGroup()

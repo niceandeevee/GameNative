@@ -1,7 +1,6 @@
 package app.gamenative.ui.component.settings
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,8 +19,8 @@ fun SettingsSwitchWithAction(
     subtitle: @Composable (() -> Unit)? = null,
     action: @Composable (() -> Unit)? = null,
     colors: SettingsTileColors = SettingsTileDefaults.colors(),
-    tonalElevation: Dp = ListItemDefaults.Elevation,
-    shadowElevation: Dp = ListItemDefaults.Elevation,
+    tonalElevation: Dp = SettingsTileDefaults.Elevation,
+    shadowElevation: Dp = SettingsTileDefaults.Elevation,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     SettingsMenuLink(

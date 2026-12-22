@@ -79,7 +79,7 @@ fun AnticheatWarningDialog(onChoice: (AnticheatGate.Choice) -> Unit) {
                     LaunchedEffect(isWindowFocused) {
                         if (isWindowFocused) {
                             delay(100)
-                            runCatching { checkboxFocusRequester.requestFocus() }
+                            val _ = runCatching { checkboxFocusRequester.requestFocus() }
                         }
                     }
                     Row(

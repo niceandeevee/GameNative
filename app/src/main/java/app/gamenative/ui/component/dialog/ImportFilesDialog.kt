@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.gamenative.R
+import app.gamenative.ui.component.BaselineListItem
 import app.gamenative.ui.component.RingButton
 import app.gamenative.ui.component.RingIconButton
 import app.gamenative.ui.component.ringClickable
@@ -201,7 +201,7 @@ fun ImportFilesDialog(
                             Column {
                                 val files = selectedFiles.toList()
                                 files.forEachIndexed { index, file ->
-                                    ListItem(
+                                    BaselineListItem(
                                         headlineContent = {
                                             Column {
                                                 Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)

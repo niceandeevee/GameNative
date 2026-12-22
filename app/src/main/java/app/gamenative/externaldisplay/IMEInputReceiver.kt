@@ -112,7 +112,7 @@ class IMEInputReceiver(
         if (!imeSessionActive) return
         if (!hasFocus()) requestFocus()
         val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        imm?.showSoftInput(this, 0)
         Timber.d("IMEInputReceiver: Restored keyboard")
     }
 
@@ -226,7 +226,7 @@ class IMEInputReceiver(
             isFocusableInTouchMode = true
             requestFocus()
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            imm?.showSoftInput(this, 0)
             Timber.d("IMEInputReceiver: Requested to show keyboard")
         }
     }

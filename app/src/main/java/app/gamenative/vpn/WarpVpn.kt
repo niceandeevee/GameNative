@@ -76,7 +76,7 @@ object WarpVpn {
             Timber.e(e, "VPN: could not start")
             // a stored account that cannot make a config is dropped, so the next launch registers anew
             if (e is JSONException || e is BadConfigException) PrefManager.warpAccount = ""
-            runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }
+            val _ = runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }
             false
         }
     }

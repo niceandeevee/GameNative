@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Clear
@@ -35,11 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -63,7 +65,6 @@ import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,7 +166,9 @@ private fun SearchBarInput(
     val fieldInteraction = remember { MutableInteractionSource() }
     val isFocused by fieldInteraction.collectIsFocusedAsState()
     val fieldFocusRequester = remember { FocusRequester() }
-    var fieldValue by remember { mutableStateOf(TextFieldValue(searchQuery, TextRange(searchQuery.length))) }
+    val fieldState = remember { TextFieldState(searchQuery, TextRange(searchQuery.length)) }
+    // the text last shown to or reported by the field: a change to anything else is the user's edit
+    val reportedText = remember { ReportedSearchText(searchQuery) }
 
     // Request focus when search bar appears
     LaunchedEffect(Unit) {
@@ -174,16 +177,33 @@ private fun SearchBarInput(
         } catch (_: IllegalStateException) {}
     }
 
-    // the query is only changed from outside to clear it
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isEmpty() && fieldValue.text.isNotEmpty()) fieldValue = TextFieldValue()
-    }
-
     val onSearchText: (String) -> Unit = { newText ->
-        if (fieldValue.text != newText) fieldValue = TextFieldValue(newText, TextRange(newText.length))
+        if (fieldState.text.toString() != newText) {
+            reportedText.text = newText
+            fieldState.setTextAndPlaceCursorAtEnd(newText)
+        }
         currentOnSearchQuery.value(newText)
         scope.launch {
             currentOnScrollToTop.value()
+        }
+    }
+    val currentOnSearchText = rememberUpdatedState(onSearchText)
+
+    // the query is only changed from outside to clear it
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isEmpty() && fieldState.text.isNotEmpty()) {
+            reportedText.text = ""
+            fieldState.clearText()
+        }
+    }
+
+    // the user's edits
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            if (text != reportedText.text) {
+                reportedText.text = text
+                currentOnSearchText.value(text)
+            }
         }
     }
 
@@ -258,12 +278,7 @@ private fun SearchBarInput(
             },
         ) {
             BasicTextField(
-                value = fieldValue,
-                onValueChange = { newValue ->
-                    val changed = newValue.text != fieldValue.text
-                    fieldValue = newValue
-                    if (changed) onSearchText(newValue.text)
-                },
+                state = fieldState,
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(fieldFocusRequester)
@@ -278,14 +293,14 @@ private fun SearchBarInput(
                         true
                     },
                 textStyle = textStyle,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(cursorColor),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                onKeyboardAction = { keyboardController?.hide() },
                 interactionSource = fieldInteraction,
-                decorationBox = { innerTextField ->
+                decorator = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (fieldValue.text.isEmpty()) {
+                        if (fieldState.text.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.library_search_placeholder),
                                 style = textStyle.copy(color = hintColor),
@@ -318,6 +333,9 @@ private fun SearchBarInput(
         }
     }
 }
+
+/** The search text last set on the field or reported from it. */
+private class ReportedSearchText(var text: String)
 
 /***********
  * PREVIEW *

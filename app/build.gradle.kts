@@ -32,7 +32,7 @@ abstract class CopyDebugManifest : DefaultTask() {
     }
 }
 
-val copyDebugManifest by tasks.registering(CopyDebugManifest::class) {
+val copyDebugManifest = tasks.register<CopyDebugManifest>("copyDebugManifest") {
     manifest.set(rootProject.layout.projectDirectory.file("manifest.json"))
 }
 
@@ -171,7 +171,7 @@ android {
     sourceSets {
         getByName("modern") {
             assets {
-                srcDirs("src/modern/assets", "src/main/assets")
+                directories += listOf("src/modern/assets", "src/main/assets")
             }
         }
     }
