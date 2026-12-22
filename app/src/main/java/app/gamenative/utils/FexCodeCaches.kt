@@ -76,6 +76,10 @@ object FexCodeCaches {
     // change clears the marks, so the next build is tried again.
     private const val UNUSABLE_COMPILER_FAILURES = 3
 
+    // Raised to retry, once, the images whose compile failed under an earlier app version.
+    private const val FAIL_GEN = 2
+    private const val FAIL_GEN_KEY = "failGen"
+
     // One large game's exe is about 240 MB of cache; the base cap keeps it plus its own DLLs and the Steam
     // client's. The cap grows to a quarter of the storage the caches could use (their own size plus the
     // free space), up to the max, so a full container keeps more when the device has room. Every cache
@@ -1126,8 +1130,18 @@ object FexCodeCaches {
     private fun imagesOf(state: JSONObject): JSONObject =
         state.optJSONObject("images") ?: JSONObject().also { state.put("images", it) }
 
-    private fun readState(container: Container): JSONObject =
-        runCatching { JSONObject(File(container.rootDir, STATE_FILE).readText()) }.getOrElse { JSONObject() }
+    private fun readState(container: Container): JSONObject {
+        val state = runCatching { JSONObject(File(container.rootDir, STATE_FILE).readText()) }.getOrElse { JSONObject() }
+        // Compile failures recorded before this retry generation are cleared once, so every image is
+        // compiled again and the compiler's output is logged (failures from earlier app versions were
+        // only in logs that are gone). The state is written back by the next compile step.
+        if (state.optInt(FAIL_GEN_KEY) < FAIL_GEN) {
+            val entries = imagesOf(state)
+            entries.keys().forEach { entries.getJSONObject(it).remove("failedBlocks") }
+            state.put(FAIL_GEN_KEY, FAIL_GEN)
+        }
+        return state
+    }
 
     private fun writeState(container: Container, state: JSONObject) {
         runCatching {

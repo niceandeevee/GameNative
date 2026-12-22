@@ -61,6 +61,16 @@ public class WinHandler {
     private MappedByteBuffer gamepadBuffer;
     private static final short SERVER_PORT = 7947;
     private static final short CLIENT_PORT = 7946;
+    // winhandler.exe sends to and listens on 127.0.0.1.
+    private static final InetAddress LOOPBACK = ipv4Loopback();
+
+    private static InetAddress ipv4Loopback() {
+        try {
+            return InetAddress.getByAddress("localhost", new byte[]{127, 0, 0, 1});
+        } catch (UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+    }
     private static final long INIT_TIMEOUT_MS = 15000;
     private final ArrayDeque<Runnable> actions;
     private ExternalController currentController;
@@ -925,7 +935,10 @@ public class WinHandler {
 
     public void start() {
         try {
-            this.localhost = InetAddress.getLocalHost();
+            // The same IPv4 loopback address the socket is bound to. Android's getLoopbackAddress() and
+            // getLocalHost() can return ::1 or another address, and a socket bound to one loopback family
+            // cannot send to the other: every send then failed with ENETUNREACH.
+            this.localhost = LOOPBACK;
             Context context = activity.getApplicationContext();
             File gamepadShmDir = new File(
                     context.getFilesDir(),
@@ -951,10 +964,7 @@ public class WinHandler {
 
         } catch (IOException e) {
             Log.e("EVSHIM_HOST", "FATAL: Failed to create memory-mapped file(s).", e);
-            try {
-                this.localhost = InetAddress.getByName("127.0.0.1");
-            } catch (UnknownHostException e2) {
-            }
+            this.localhost = LOOPBACK;
         }
         refreshControllerMappings();
         Log.i(TAG, "WinHandler start: localhost=" + this.localhost);
@@ -966,7 +976,7 @@ public class WinHandler {
             this.socket = datagramSocket;
             datagramSocket.setReuseAddress(true);
             // Loopback only: winhandler.exe runs on this device, so the port need not be reachable over Wi-Fi.
-            this.socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), SERVER_PORT));
+            this.socket.bind(new InetSocketAddress(LOOPBACK, SERVER_PORT));
             Log.i(TAG, "WinHandler bound to " + this.socket.getLocalSocketAddress());
         } catch (IOException e) {
             Log.e(TAG, "WinHandler bind failed", e);

@@ -45,7 +45,8 @@ public class SteamPipeServer {
             try {
                 ss.setReuseAddress(true);
                 // Loopback only: the Wine-side steam_api connects to 127.0.0.1, so no need to expose the port on Wi-Fi.
-                ss.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), PORT));
+                // Bind 127.0.0.1 itself: Android's getLoopbackAddress() is ::1, which 127.0.0.1 cannot reach.
+                ss.bind(new InetSocketAddress(InetAddress.getByAddress("localhost", new byte[]{127, 0, 0, 1}), PORT));
                 Log.d("SteamPipeServer", "Server started on port " + PORT);
 
                 while (running && !ss.isClosed()) {
