@@ -210,7 +210,6 @@ object ContainerUtils {
             useSteamInput = PrefManager.useSteamInput,
             enableXInput = PrefManager.xinputEnabled,
 			enableDInput = PrefManager.dinputEnabled,
-			dinputMapperType = PrefManager.dinputMapperType.toByte(),
             disableMouseInput = PrefManager.disableMouseInput,
             portraitMode = PrefManager.portraitMode,
             portraitBelowCutout = PrefManager.portraitBelowCutout,
@@ -281,7 +280,6 @@ object ContainerUtils {
         PrefManager.useSteamInput = containerData.useSteamInput
         PrefManager.xinputEnabled = containerData.enableXInput
 		PrefManager.dinputEnabled = containerData.enableDInput
-		PrefManager.dinputMapperType = containerData.dinputMapperType.toInt()
         PrefManager.forceDlc = containerData.forceDlc
         PrefManager.localSavesOnly = containerData.localSavesOnly
         PrefManager.steamOfflineMode = containerData.steamOfflineMode
@@ -336,7 +334,6 @@ object ContainerUtils {
         val apiOrdinal = container.getInputType()
         val enableX = apiOrdinal == PreferredInputApi.XINPUT.ordinal || apiOrdinal == PreferredInputApi.BOTH.ordinal
         val enableD = apiOrdinal == PreferredInputApi.DINPUT.ordinal || apiOrdinal == PreferredInputApi.BOTH.ordinal
-        val mapperType = container.getDinputMapperType()
         val useSteamInput = container.getExtra("useSteamInput", "false").toBoolean()
         // Read disable-mouse flag from container
         val disableMouse = container.isDisableMouseInput()
@@ -403,7 +400,6 @@ object ContainerUtils {
             portraitBelowCutout = container.isPortraitBelowCutout,
             enableXInput = enableX,
             enableDInput = enableD,
-            dinputMapperType = mapperType,
             disableMouseInput = disableMouse,
             touchscreenMode = touchscreenMode,
             shooterMode = shooterMode,
@@ -709,10 +705,9 @@ object ContainerUtils {
             else -> PreferredInputApi.AUTO
         }
         container.setInputType(api.ordinal)
-        container.setDinputMapperType(containerData.dinputMapperType)
         container.setUseDRI3(containerData.useDRI3)
         container.setHdrEnabled(containerData.hdrEnabled)
-        Timber.d("Container set: preferredInputApi=%s, dinputMapperType=0x%02x", api, containerData.dinputMapperType)
+        Timber.d("Container set: preferredInputApi=%s", api)
 
         if (saveToDisk) {
             container.saveData()
@@ -1030,7 +1025,6 @@ object ContainerUtils {
                 mouseWarpOverride = PrefManager.mouseWarpOverride,
                 enableXInput = PrefManager.xinputEnabled,
                 enableDInput = PrefManager.dinputEnabled,
-                dinputMapperType = PrefManager.dinputMapperType.toByte(),
                 disableMouseInput = PrefManager.disableMouseInput,
                 forceDlc = PrefManager.forceDlc,
                 steamOfflineMode = PrefManager.steamOfflineMode,

@@ -14,8 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.gamenative.PrefManager
 import app.gamenative.R
-import app.gamenative.ui.component.settings.SettingsListDropdown
-import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsGroup
 import app.gamenative.ui.component.settings.SettingsSwitch
@@ -57,15 +55,6 @@ fun ControllerTabContent(state: ContainerConfigState, default: Boolean) {
             title = { Text(text = stringResource(R.string.enable_directinput_api)) },
             state = config.enableDInput,
             onCheckedChange = { state.config.value = config.copy(enableDInput = it) },
-        )
-        SettingsListDropdown(
-            colors = settingsTileColors(),
-            title = { Text(text = stringResource(R.string.directinput_mapper_type)) },
-            value = if (config.dinputMapperType == 1.toByte()) 0 else 1,
-            items = listOf("Standard", "XInput Mapper"),
-            onItemSelected = { index ->
-                state.config.value = config.copy(dinputMapperType = if (index == 0) 1 else 2)
-            },
         )
         SettingsSwitch(
             colors = settingsTileColorsAlt(),

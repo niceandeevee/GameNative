@@ -2485,7 +2485,6 @@ fun XServerScreen(
                                 container.saveData()
                             }
                             handler.setPreferredInputApi(PreferredInputApi.values()[container.inputType])
-                            handler.setDInputMapperType(container.dinputMapperType)
                             handler.setVibrationIntensity(container.getExtra("vibrationIntensity", "100").toIntOrNull() ?: 100)
                             if (container.isDisableMouseInput()) {
                                 PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
@@ -2495,7 +2494,7 @@ fun XServerScreen(
                                 val gestureConfig = app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig())
                                 PluviaApp.touchpadView?.setGestureConfig(gestureConfig)
                             }
-                            Timber.d("WinHandler configured: preferredInputApi=%s, dinputMapperType=0x%02x", PreferredInputApi.values()[container.inputType], container.dinputMapperType)
+                            Timber.d("WinHandler configured: preferredInputApi=%s", PreferredInputApi.values()[container.inputType])
                             // Timber.d("1 Container drives: ${container.drives}")
                             containerManager.activateContainer(container)
                             // Timber.d("2 Container drives: ${container.drives}")

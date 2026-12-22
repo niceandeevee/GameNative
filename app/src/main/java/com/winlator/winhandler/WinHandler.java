@@ -65,7 +65,9 @@ public class WinHandler {
     private final ArrayDeque<Runnable> actions;
     private ExternalController currentController;
     private volatile int currentControllerId;
-    private byte dinputMapperType;
+    // DirectInput mapper mode sent to winhandler.exe in GET_GAMEPAD replies.
+    // Only the XInput mapper (2) is supported; the old "standard" mode (1) was removed.
+    private static final byte DINPUT_MAPPER_TYPE_XINPUT = 2;
     private final List<Integer> gamepadClients;
     // UDP gamepad state per client port. Guarded by actions.
     private final SparseArray<GamepadStatePort> gamepadStatePorts = new SparseArray<>();
@@ -266,7 +268,6 @@ public class WinHandler {
         this.actions = new ArrayDeque<>();
         this.initReceived = false;
         this.running = false;
-        this.dinputMapperType = (byte) 1;
         this.preferredInputApi = PreferredInputApi.BOTH;
         this.gamepadClients = new CopyOnWriteArrayList<>();
         this.xinputProcesses = new ArrayList<>();
@@ -887,7 +888,7 @@ public class WinHandler {
                         this.sendData.put((byte) RequestCodes.GET_GAMEPAD);
                         if (finalEnabled) {
                             this.sendData.putInt(!useVirtualGamepad ? replyController.getDeviceId() : profile.id);
-                            this.sendData.put(this.dinputMapperType);
+                            this.sendData.put(DINPUT_MAPPER_TYPE_XINPUT);
                             String originalName = (useVirtualGamepad ? profile.getName() : replyController.getName());
                             byte[] originalBytes = originalName.getBytes();
                             final int MAX_NAME_LENGTH = 54;
@@ -921,7 +922,7 @@ public class WinHandler {
                     this.sendData.put((byte) 8);
                     if (finalEnabled2) {
                         this.sendData.putInt(!useVirtualGamepad ? replyController.getDeviceId() : profile.id);
-                        this.sendData.put(this.dinputMapperType);
+                        this.sendData.put(DINPUT_MAPPER_TYPE_XINPUT);
                         byte[] bytes2 = (useVirtualGamepad ? profile.getName() : replyController.getName()).getBytes();
                         this.sendData.putInt(bytes2.length);
                         this.sendData.put(bytes2);
@@ -1536,10 +1537,6 @@ public class WinHandler {
             }
         }
         return handled;
-    }
-
-    public void setDInputMapperType(byte dinputMapperType) {
-        this.dinputMapperType = dinputMapperType;
     }
 
     public void setPreferredInputApi(PreferredInputApi preferredInputApi) {

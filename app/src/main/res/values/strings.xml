@@ -819,7 +819,6 @@
     <string name="use_steam_input">Use Steam Input</string>
     <string name="enable_xinput_api">Enable XInput API</string>
     <string name="enable_directinput_api">Enable DirectInput API</string>
-    <string name="directinput_mapper_type">DirectInput Mapper Type</string>
     <string name="show_controller_debug_menu">Show Controller Debug Menu</string>
     <string name="show_controller_debug_menu_subtitle">Show the live P1-P4 controller slot panel in the in-game quick menu</string>
     <string name="disable_mouse_input">Disable Mouse Input</string>

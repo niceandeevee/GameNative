@@ -887,12 +887,6 @@ object PrefManager {
             setPref(DINPUT_ENABLED, value)
         }
 
-    private val DINPUT_MAPPER_TYPE = intPreferencesKey("dinput_mapper_type")
-    var dinputMapperType: Int
-        get() = getPref(DINPUT_MAPPER_TYPE, 1)
-        set(value) {
-            setPref(DINPUT_MAPPER_TYPE, value)
-        }
 
     // External display input mode (off|touchpad|keyboard|hybrid)
     private val EXTERNAL_DISPLAY_INPUT_MODE = stringPreferencesKey("external_display_input_mode")
