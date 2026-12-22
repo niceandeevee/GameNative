@@ -991,7 +991,7 @@ fun XServerScreen(
         // Stop the X-server key auto-repeat (a main-thread Handler) BEFORE suspending the guest. Otherwise, if a key
         // is still "held" when the guest is SIGSTOPped, the auto-repeat's next blocking ClientSocket.write to the
         // non-draining guest hangs the UI thread -> ANR (seen when opening the SC editor with a key still down).
-        runCatching { ui.xServerView?.getxServer()?.inputDeviceManager?.onGuestSuspended() }
+        val _ = runCatching { ui.xServerView?.getxServer()?.inputDeviceManager?.onGuestSuspended() }
         PluviaApp.xEnvironment?.onPause()
         PluviaApp.isOverlayPaused = true
     }
@@ -3552,7 +3552,7 @@ private fun runSteamHostCegPass(
                 // Ends the blocking pass below: steam.exe and its cmd wrapper exit with the wineserver.
                 abortReason.set(reason)
                 Timber.w("Aborting steamhost CEG pass: $reason")
-                runCatching { launcher.execShellCommand("wineserver -k") }
+                val _ = runCatching { launcher.execShellCommand("wineserver -k") }
                 break
             }
             val text = cegSplashText(progressFile, status, passStartedAt)
@@ -3758,7 +3758,7 @@ private fun setupXEnvironment(
     }
     sessionStartedAt = System.currentTimeMillis()
     if (ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM) {
-        runCatching { prewarmInstallExecutables(SteamService.getAppDirPath(ContainerUtils.extractGameIdFromContainerId(appId))) }
+        val _ = runCatching { prewarmInstallExecutables(SteamService.getAppDirPath(ContainerUtils.extractGameIdFromContainerId(appId))) }
     }
     try {
         PreInstallSteps.getGameDir(container)?.let(DotNetBitness::applyForLaunch)
@@ -4140,8 +4140,8 @@ private fun setupXEnvironment(
         }
     } catch (e: Exception) {
         Timber.e(e, "Failed to start environment components, cleaning up")
-        runCatching { xServer.winHandler.stop() }
-        runCatching { WarpVpn.stop() }
+        val _ = runCatching { xServer.winHandler.stop() }
+        val _ = runCatching { WarpVpn.stop() }
         try {
             environment.stopEnvironmentComponents()
         } catch (cleanupEx: Exception) {
@@ -5032,7 +5032,9 @@ private suspend fun setupWineSystemFiles(
         }
 
         // As before, only a hive that already existed is checked.
-        if (containerSystemRegExisted) runCatching { WineUtils.ensureBluetoothServiceDisabled(containerRegEditor) }
+        if (containerSystemRegExisted) {
+            val _ = runCatching { WineUtils.ensureBluetoothServiceDisabled(containerRegEditor) }
+        }
     } finally {
         // One write per hive, and only when an edit changed something.
         prefixRegEditor.close()

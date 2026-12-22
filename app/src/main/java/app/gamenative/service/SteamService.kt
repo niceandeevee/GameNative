@@ -3740,7 +3740,7 @@ class SteamService : Service(), IChallengeUrlChanged {
         )
 
         // JavaSteam logger CME hot-fix
-        runCatching {
+        val _ = runCatching {
             val clazz = Class.forName("in.dragonbra.javasteam.util.log.LogManager")
             val field = clazz.getDeclaredField("LOGGERS").apply { isAccessible = true }
             field.set(
@@ -4237,7 +4237,7 @@ class SteamService : Service(), IChallengeUrlChanged {
     internal fun addPendingSyncApp(appId: Int) {
         synchronized(pendingSyncFileLock) {
             pendingSyncAppIds.add(appId)
-            runCatching { pendingSyncFile.writeText(pendingSyncAppIds.joinToString("\n")) }
+            val _ = runCatching { pendingSyncFile.writeText(pendingSyncAppIds.joinToString("\n")) }
         }
         Timber.tag("achievements").d("Recording appId=$appId for offline achievement sync on reconnect")
     }
@@ -4245,7 +4245,7 @@ class SteamService : Service(), IChallengeUrlChanged {
     internal fun removePendingSyncApp(appId: Int) {
         synchronized(pendingSyncFileLock) {
             pendingSyncAppIds.remove(appId)
-            runCatching {
+            val _ = runCatching {
                 if (pendingSyncAppIds.isEmpty()) pendingSyncFile.delete()
                 else pendingSyncFile.writeText(pendingSyncAppIds.joinToString("\n"))
             }
@@ -4255,7 +4255,7 @@ class SteamService : Service(), IChallengeUrlChanged {
     internal fun clearPendingSync() {
         synchronized(pendingSyncFileLock) {
             pendingSyncAppIds.clear()
-            runCatching { pendingSyncFile.delete() }
+            val _ = runCatching { pendingSyncFile.delete() }
         }
     }
 

@@ -370,7 +370,7 @@ class PhysicalControllerHandler(
         init { isDaemon = true }
 
         override fun run() {
-            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+            val _ = runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) }
             var deadline = System.nanoTime()
             while (running) {
                 step()

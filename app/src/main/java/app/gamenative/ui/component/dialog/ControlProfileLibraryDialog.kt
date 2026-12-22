@@ -1,5 +1,6 @@
 package app.gamenative.ui.component.dialog
 
+import app.gamenative.ui.component.BaselineListItem
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,7 +51,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -783,7 +783,7 @@ internal fun CreateControlProfileScreen(
             )
         }
         item(key = "create-current") {
-            ListItem(
+            BaselineListItem(
                 headlineContent = { Text(stringResource(R.string.control_profile_create_current)) },
                 supportingContent = { Text(stringResource(R.string.control_profile_create_current_hint)) },
                 leadingContent = { RadioButton(selected = fromCurrent, onClick = null) },
@@ -793,7 +793,7 @@ internal fun CreateControlProfileScreen(
             )
         }
         item(key = "create-blank") {
-            ListItem(
+            BaselineListItem(
                 headlineContent = { Text(stringResource(R.string.control_profile_create_blank)) },
                 supportingContent = { Text(stringResource(R.string.control_profile_create_blank_hint)) },
                 leadingContent = { RadioButton(selected = !fromCurrent, onClick = null) },
@@ -865,7 +865,7 @@ private fun SectionCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    ListItem(
+    BaselineListItem(
         headlineContent = { Text(sectionLabel(section)) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },

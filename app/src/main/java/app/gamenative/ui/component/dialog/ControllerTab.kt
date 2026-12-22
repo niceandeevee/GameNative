@@ -1,8 +1,8 @@
 package app.gamenative.ui.component.dialog
 
+import app.gamenative.ui.component.ValueSlider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -41,7 +41,7 @@ fun ControllerTabContent(state: ContainerConfigState, default: Boolean) {
         )
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(text = stringResource(R.string.vibration_intensity))
-            Slider(
+            ValueSlider(
                 value = state.vibrationIntensity.value.toFloat(),
                 onValueChange = { newValue ->
                     val clamped = newValue.roundToInt().coerceIn(0, 100)

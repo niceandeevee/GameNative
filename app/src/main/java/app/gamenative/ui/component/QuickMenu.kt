@@ -813,7 +813,7 @@ fun QuickMenu(
                                             fpsLimiterMax = fpsLimiterMax,
                                             lsfgMultiplier = if (isLsfgAvailable) lsfgMultiplier else 0,
                                             onTogglePerformanceHud = {
-                                                onItemSelected(QuickMenuAction.PERFORMANCE_HUD)
+                                                val _ = onItemSelected(QuickMenuAction.PERFORMANCE_HUD)
                                             },
                                             onPerformanceHudConfigChanged = onPerformanceHudConfigChanged,
                                             onFpsLimiterEnabledChanged = onFpsLimiterEnabledChanged,
@@ -972,7 +972,7 @@ fun QuickMenu(
                                                     onSecondaryClick = if (item.id == QuickMenuAction.INPUT_CONTROLS && item.id in activeToggleIds)
                                                         ({ onScreenControllerSettingsProfile = PluviaApp.inputControlsView?.profile })
                                                     else if (item.id == QuickMenuAction.EDIT_PHYSICAL_CONTROLLER)
-                                                        ({ onItemSelected(QuickMenuAction.PHYSICAL_CONTROLLER_SETTINGS); Unit })
+                                                        ({ val _ = onItemSelected(QuickMenuAction.PHYSICAL_CONTROLLER_SETTINGS) })
                                                     else if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && touchscreenEnabled)
                                                         onTouchGestureSettingsClick
                                                     else if (item.id == QuickMenuAction.SHOOTER_MODE && shooterEnabled)
@@ -1016,7 +1016,7 @@ fun QuickMenu(
                 // background I/O. Refresh the live manager on the UI thread only
                 // after the transaction has committed.
                 PluviaApp.inputControlsManager?.reloadProfiles()
-                onItemSelected(QuickMenuAction.CONTROL_PROFILE_APPLIED)
+                val _ = onItemSelected(QuickMenuAction.CONTROL_PROFILE_APPLIED)
             },
         )
     }
