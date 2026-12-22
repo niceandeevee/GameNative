@@ -54,6 +54,11 @@ object FexCodeCaches {
     private const val WIN_WORK_DIR = "C:\\users\\xuser\\AppData\\Local\\fex-emu\\gamenative"
     private const val STATE_FILE = ".gamenative/fex-codecache.json"
 
+    // The compiler's output for the last run with failures, added to every exported app log: logcat had
+    // already dropped it by the time a log was exported.
+    private const val FAILURE_REPORT = "fex-codecache-failures.txt"
+    private const val REPORT_LINES_PER_IMAGE = 40
+
     // FEXOfflineCompiler names caches <image>-<file id>-<config id> and always writes config id 0.
     private const val CACHE_SUFFIX = "-0000000000000000"
 
@@ -77,7 +82,7 @@ object FexCodeCaches {
     private const val UNUSABLE_COMPILER_FAILURES = 3
 
     // Raised to retry, once, the images whose compile failed under an earlier app version.
-    private const val FAIL_GEN = 2
+    private const val FAIL_GEN = 3
     private const val FAIL_GEN_KEY = "failGen"
 
     // One large game's exe is about 240 MB of cache; the base cap keeps it plus its own DLLs and the Steam
@@ -139,6 +144,9 @@ object FexCodeCaches {
         { stopReason ?: if (appInBackground) "the app went to the background" else null },
         { _, _, _, _ -> },
     )
+
+    /** The compiler's output from the last run in which an image failed; missing when none has. */
+    fun failureReport(context: Context) = File(context.filesDir, FAILURE_REPORT)
 
     private fun fexDir(container: Container) = File(container.rootDir, FEX_DIR)
     private fun cacheDir(container: Container) = File(fexDir(container), "cache")
@@ -885,12 +893,22 @@ object FexCodeCaches {
                 .onFailure { Timber.tag(TAG).w(it, "wineserver -k after the compile failed") }
             withTimeoutOrNull(STOP_WAIT_MS) { run.join() }
         }
+        var wineOutput = ""
         if (run.isCompleted && !run.isCancelled) {
             val output = runCatching { run.await() }.getOrDefault("")
+            wineOutput = output
             if (output.isNotBlank()) Timber.tag(TAG).i("Wine output:\n${tail(output)}")
         }
 
         val cacheDir = cacheDir(container).apply { mkdirs() }
+        val failures = StringBuilder()
+        fun reportFailure(key: String, entry: JSONObject, result: String) {
+            failures.append("\n--- ${entry.optString("name")} ($key, ${entry.optInt("blocks")} blocks, ${entry.optInt("bits")}-bit): $result\n")
+            for (kind in listOf("out", "err")) {
+                val text = File(logs, "$key.$kind.txt").takeIf { it.isFile }?.readText()?.trim().orEmpty()
+                failures.append("[$kind] ").append(text.lines().takeLast(REPORT_LINES_PER_IMAGE).joinToString("\n").ifEmpty { "(empty)" }).append('\n')
+            }
+        }
         var produced = 0
         var producedBytes = 0L
         var failed = 0
@@ -917,10 +935,12 @@ object FexCodeCaches {
                 // Marked like a failure, so it waits until its map grows instead of stalling every run.
                 failed++
                 entry.put("failedBlocks", blocks)
+                reportFailure(key, entry, "stalled and was stopped")
                 Timber.tag(TAG).w("Compile of $name ($key) stalled and was stopped; skipped until its map grows")
             } else if (exit != null) {
                 failed++
                 entry.put("failedBlocks", blocks)
+                reportFailure(key, entry, "exit $exit")
                 Timber.tag(TAG).w(
                     "Compile of $name ($key) failed (exit $exit):\n" +
                         tail(listOf("out", "err").joinToString("\n") { File(logs, "$key.$it.txt").takeIf { f -> f.isFile }?.readText().orEmpty() }),
@@ -928,6 +948,15 @@ object FexCodeCaches {
             } else {
                 Timber.tag(TAG).i("Not compiled: $name ($key); the run ended before it")
             }
+        }
+        if (failures.isNotEmpty()) {
+            runCatching {
+                failureReport(context).writeText(
+                    "${java.util.Date()}: ${container.id}, FEX ${container.fexCoreVersion}, Wine ${container.wineVersion}, config $config\n" +
+                        "$failed failed, $produced built${ended?.let { ", $it" }.orEmpty()}\n$failures\n" +
+                        "--- Wine output\n${wineOutput.trim().lines().takeLast(REPORT_LINES_PER_IMAGE * 2).joinToString("\n")}\n",
+                )
+            }.onFailure { Timber.tag(TAG).w(it, "Could not save the compile failure report") }
         }
         staging.listFiles().orEmpty().forEach { it.delete() }
         val total = enforceCap(container, state)

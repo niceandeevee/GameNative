@@ -41,6 +41,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import app.gamenative.ui.component.dialog.WineDebugChannelsDialog
 import app.gamenative.utils.AppExitRecorder
+import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.NativeXAudioRepair
 import app.gamenative.utils.SteamContainerLogs
 
@@ -142,6 +143,10 @@ fun SettingsGroupDebug() {
                     NativeXAudioRepair.logFile(context).takeIf { it.isFile }?.let { setup ->
                         outputStream.write("\n\n===== Last launch setup =====\n".toByteArray())
                         outputStream.write(setup.readBytes())
+                    }
+                    FexCodeCaches.failureReport(context).takeIf { it.isFile }?.let { report ->
+                        outputStream.write("\n\n===== Last FEX code cache failures =====\n".toByteArray())
+                        outputStream.write(report.readBytes())
                     }
                     // Steam's own logs from inside the container (connection, bootstrap, ...): what a
                     // game stuck on "connecting" is waiting for. Before the Wine log, which can be large.

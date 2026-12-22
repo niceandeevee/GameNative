@@ -358,6 +358,16 @@ private val CORE_WINE_PROCESSES = setOf(
     "svchost",
 )
 
+/** Whether any app window other than the Wine desktop's own is on screen. */
+private fun hasVisibleGameWindow(xServer: XServer): Boolean {
+    fun visible(window: Window): Boolean = window.children.any { child ->
+        child.attributes.isMapped() && (
+            (child.isApplicationWindow() && child.isRenderable() && normalizeProcessName(child.className) != "explorer") || visible(child)
+        )
+    }
+    return xServer.lock(XServer.Lockable.WINDOW_MANAGER).use { visible(xServer.windowManager.rootWindow) }
+}
+
 private fun normalizeProcessName(name: String): String {
     val trimmed = name.trim().trim('"')
     val base = trimmed.substringAfterLast('/').substringAfterLast('\\')
@@ -1070,6 +1080,7 @@ fun XServerScreen(
             }
 
             winHandler.setOnGetProcessInfoListener(listener)
+            val hungExit = HungExitDetector(normalizeProcessName(window.className))
             try {
                 val startTime = System.currentTimeMillis()
                 while (System.currentTimeMillis() - startTime < EXIT_PROCESS_TIMEOUT_MS) {
@@ -1084,9 +1095,18 @@ fun XServerScreen(
                     if (snapshot == null) {
                         Timber.w("Exit watch: no process snapshot within ${EXIT_PROCESS_RESPONSE_TIMEOUT_MS}ms")
                     } else {
-                        val nonEssential = snapshot.map { normalizeProcessName(it.name) }.filter { it !in allowlist }
-                        Timber.i("Exit watch: ${snapshot.size} processes, non-essential=$nonEssential")
-                        if (nonEssential.isEmpty()) {
+                        val nonEssential = snapshot.associate { it.pid to normalizeProcessName(it.name) }.filterValues { it !in allowlist }
+                        Timber.i("Exit watch: ${snapshot.size} processes, non-essential=${nonEssential.values}")
+                        val hung = hungExit.update(
+                            SystemClock.elapsedRealtime(),
+                            nonEssential,
+                            ui.xServerView?.getxServer()?.let { hasVisibleGameWindow(it) } ?: true,
+                            PluviaApp.isOverlayPaused,
+                        )
+                        if (hung) {
+                            Timber.w("Exit watch: ${nonEssential.values} closed its window but did not exit in ${HungExitDetector.WAIT_MS} ms; ending the session")
+                        }
+                        if (nonEssential.isEmpty() || hung) {
                             withContext(Dispatchers.Main) {
                                 exit(
                                     winHandler,
@@ -1096,7 +1116,7 @@ fun XServerScreen(
                                     appId,
                                     onExit,
                                     navigateBack,
-                                    "processes_exited",
+                                    if (hung) "game_hung_on_exit" else "processes_exited",
                                 )
                             }
                             return@launch
