@@ -396,7 +396,10 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                     }
                 }
             }
-            if (viewable) list.add(new RenderableWindow(window.getContent(), x, y));
+            // A window that was just mapped can have no content yet; it has nothing to draw, and a
+            // null drawable in the list crashed pushRenderList's fullscreen and windowed paths.
+            Drawable content = window.getContent();
+            if (viewable && content != null) list.add(new RenderableWindow(content, x, y));
         }
         for (Window child : window.getChildren())
             collectWindows(list, child, child.getX() + x, child.getY() + y);
