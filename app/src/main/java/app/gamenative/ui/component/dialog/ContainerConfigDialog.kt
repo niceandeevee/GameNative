@@ -151,7 +151,6 @@ private data class ContainerConfigDialogStaticData(
     val rendererPresentModes: List<String>,
     val resourceTypes: List<String>,
     val bcnEmulationEntries: List<String>,
-    val bcnEmulationTypeEntries: List<String>,
     val sharpnessEffects: List<String>,
     val sharpnessDisplayItems: List<String>,
     val renderingModes: List<String>,
@@ -190,7 +189,6 @@ private fun rememberContainerConfigDialogStaticData(): ContainerConfigDialogStat
         rendererPresentModes = listOf("fifo", "mailbox"),
         resourceTypes = stringArrayResource(R.array.resource_type_entries).toList(),
         bcnEmulationEntries = stringArrayResource(R.array.bcn_emulation_entries).toList(),
-        bcnEmulationTypeEntries = stringArrayResource(R.array.bcn_emulation_type_entries).toList(),
         sharpnessEffects = sharpnessEffects,
         sharpnessDisplayItems = if (sharpnessEffectLabels.size == sharpnessEffects.size) sharpnessEffectLabels else sharpnessEffects,
         renderingModes = stringArrayResource(R.array.offscreen_rendering_modes).toList(),
@@ -327,7 +325,6 @@ fun ContainerConfigDialog(
         val rendererPresentModes = staticData.rendererPresentModes
         val resourceTypes = staticData.resourceTypes
         val bcnEmulationEntries = staticData.bcnEmulationEntries
-        val bcnEmulationTypeEntries = staticData.bcnEmulationTypeEntries
         val sharpnessEffects = staticData.sharpnessEffects
         val sharpnessDisplayItems = staticData.sharpnessDisplayItems
         val renderingModes = staticData.renderingModes
@@ -609,8 +606,6 @@ fun ContainerConfigDialog(
         var resourceTypeIndex by resourceTypeIndexRef
         val bcnEmulationIndexRef = rememberSaveable { mutableIntStateOf(0) }
         var bcnEmulationIndex by bcnEmulationIndexRef
-        val bcnEmulationTypeIndexRef = rememberSaveable { mutableIntStateOf(0) }
-        var bcnEmulationTypeIndex by bcnEmulationTypeIndexRef
         val bcnEmulationCacheEnabledRef = rememberSaveable { mutableStateOf(false) }
         var bcnEmulationCacheEnabled by bcnEmulationCacheEnabledRef
         val disablePresentWaitCheckedRef = rememberSaveable { mutableStateOf(false) }
@@ -654,10 +649,6 @@ fun ContainerConfigDialog(
             val defaultBcnIdx = bcnEmulationEntries.indexOfFirst { it.equals("auto", true) }.takeIf { it >= 0 } ?: 0
             bcnEmulationIndex =
                 bcnEmulationEntries.indexOfFirst { it.equals(bcnMode, true) }.let { if (it >= 0) it else defaultBcnIdx }
-
-            val bcnType = cfg.get("bcnEmulationType", bcnEmulationTypeEntries.firstOrNull().orEmpty())
-            val defaultBcnTypeIdx = bcnEmulationTypeEntries.indexOfFirst { it.equals(bcnType, true) }.takeIf { it >= 0 } ?: 0
-            bcnEmulationTypeIndex = defaultBcnTypeIdx
 
             bcnEmulationCacheEnabled = cfg.get("bcnEmulationCache", "1") == "1"
             disablePresentWaitChecked = cfg.get("disablePresentWait", "0") == "1"
@@ -970,7 +961,6 @@ fun ContainerConfigDialog(
             rendererPresentModeIndex = rendererPresentModeIndexRef,
             resourceTypeIndex = resourceTypeIndexRef,
             bcnEmulationIndex = bcnEmulationIndexRef,
-            bcnEmulationTypeIndex = bcnEmulationTypeIndexRef,
             bcnEmulationCacheEnabled = bcnEmulationCacheEnabledRef,
             disablePresentWaitChecked = disablePresentWaitCheckedRef,
             syncEveryFrameChecked = syncEveryFrameCheckedRef,
@@ -1009,7 +999,6 @@ fun ContainerConfigDialog(
             rendererPresentModes = rendererPresentModes,
             resourceTypes = resourceTypes,
             bcnEmulationEntries = bcnEmulationEntries,
-            bcnEmulationTypeEntries = bcnEmulationTypeEntries,
             sharpnessEffects = sharpnessEffects,
             sharpnessDisplayItems = sharpnessDisplayItems,
             renderingModes = renderingModes,

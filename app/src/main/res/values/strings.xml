@@ -786,7 +786,6 @@
     <string name="renderer_present_modes">Renderer Present Mode</string>
     <string name="resource_type">Memory Resource Type</string>
     <string name="bcn_emulation">BCn Emulation</string>
-    <string name="bcn_emulation_type">BCn Emulation Type</string>
     <string name="vkbasalt_effects">Post-processing effects</string>
     <string name="vkbasalt_files_access">Allow access to your shaders</string>
     <string name="vkbasalt_files_access_description">Shaders in Download/GameNative/reshade only show up with All files access. Tap to turn it on.</string>

@@ -282,18 +282,6 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                     state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
                 },
             )
-            SettingsListDropdown(
-                colors = settingsTileColors(),
-                title = { Text(text = stringResource(R.string.bcn_emulation_type)) },
-                value = state.bcnEmulationTypeIndex.value.coerceIn(0, state.bcnEmulationTypeEntries.lastIndex.coerceAtLeast(0)),
-                items = state.bcnEmulationTypeEntries,
-                onItemSelected = { i ->
-                    state.bcnEmulationTypeIndex.value = i
-                    val cfg = KeyValueSet(config.graphicsDriverConfig)
-                    cfg.put("bcnEmulationType", state.bcnEmulationTypeEntries[i])
-                    state.config.value = config.copy(graphicsDriverConfig = cfg.toString())
-                },
-            )
             // Stacked post-processing effects (vkBasalt, ReShade FX)
             val vkContext = LocalContext.current
             // Shaders copied in with a file manager are only visible with All files access;

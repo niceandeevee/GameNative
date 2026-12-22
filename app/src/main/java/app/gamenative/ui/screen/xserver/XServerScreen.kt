@@ -6110,13 +6110,6 @@ private suspend fun extractGraphicsDriverFiles(
     envVars.put("GALLIUM_DRIVER", "zink")
     if (sessionDisplay == SessionDisplay.X11) envVars.put("LIBGL_KOPPER_DISABLE", "true")
 
-    if (currentWrapperVersion.lowercase(Locale.getDefault()).contains("turnip")
-        && GPUInformation.isAdreno710_720_732(context)) {
-        var tuDebug = envVars.get("TU_DEBUG").replace("sysmem", "gmem")
-        if (!tuDebug.contains("gmem")) tuDebug = (if (tuDebug.isEmpty()) "" else "$tuDebug,") + "gmem"
-        envVars.put("TU_DEBUG", tuDebug)
-    }
-
     // 1. Get the main WRAPPER selection (e.g., "Wrapper-v2") from the class field.
     val mainWrapperSelection: String = graphicsDriver
 
@@ -6219,24 +6212,10 @@ private suspend fun extractGraphicsDriverFiles(
     val disablePresentWait = graphicsDriverConfig.get("disablePresentWait")
     envVars.put("WRAPPER_DISABLE_PRESENT_WAIT", disablePresentWait)
 
-    val excludeBcnCompute = GPUInformation.getVendorID(null, null) == 0x5143 // Adreno
-    val bcnEmulation = graphicsDriverConfig.get("bcnEmulation")
-    val bcnEmulationType = graphicsDriverConfig.get("bcnEmulationType")
-    when (bcnEmulation) {
-        "auto" -> {
-            if (bcnEmulationType.equals("compute") && !excludeBcnCompute) {
-                envVars.put("ENABLE_BCN_COMPUTE", "1");
-                envVars.put("BCN_COMPUTE_AUTO", "1");
-            }
-            envVars.put("WRAPPER_EMULATE_BCN", "3");
-        }
-        "full" -> {
-            if (bcnEmulationType.equals("compute") && !excludeBcnCompute) {
-                envVars.put("ENABLE_BCN_COMPUTE", "1");
-                envVars.put("BCN_COMPUTE_AUTO", "0");
-            }
-            envVars.put("WRAPPER_EMULATE_BCN", "2");
-        }
+    // Compute-shader BCn decoding is never used on Adreno, so only the emulation level is set.
+    when (graphicsDriverConfig.get("bcnEmulation")) {
+        "auto" -> envVars.put("WRAPPER_EMULATE_BCN", "3")
+        "full" -> envVars.put("WRAPPER_EMULATE_BCN", "2")
         "none" -> envVars.put("WRAPPER_EMULATE_BCN", "0")
         else -> envVars.put("WRAPPER_EMULATE_BCN", "1")
     }

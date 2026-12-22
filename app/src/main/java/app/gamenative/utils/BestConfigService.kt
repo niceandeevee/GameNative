@@ -84,7 +84,17 @@ object BestConfigService {
     ): JSONObject {
         val effectiveMatchType = if (preserveConfigValues) "exact_gpu_match" else matchType
         val filteredConfig = filterConfigByMatchType(configJson, effectiveMatchType, storeMatch)
-        return dropBox64Settings(JSONObject(filteredConfig.toString()))
+        return migrateRemovedGraphicsDriver(dropBox64Settings(JSONObject(filteredConfig.toString())))
+    }
+
+    /** A best config naming a removed graphics driver gets the Wrapper driver with the default Turnip config. */
+    internal fun migrateRemovedGraphicsDriver(json: JSONObject): JSONObject {
+        val driver = json.optString("graphicsDriver", "")
+        if (Container.isRemovedGraphicsDriver(driver)) {
+            json.put("graphicsDriver", Container.migrateGraphicsDriver(driver))
+            json.put("graphicsDriverConfig", Container.migrateGraphicsDriverConfig(driver, ""))
+        }
+        return json
     }
 
     /**

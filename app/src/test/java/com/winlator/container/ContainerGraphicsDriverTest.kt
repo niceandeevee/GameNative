@@ -1,5 +1,6 @@
 package com.winlator.container
 
+import app.gamenative.utils.BestConfigService
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -34,5 +35,40 @@ class ContainerGraphicsDriverTest {
             assertEquals("version=System", data.getString("graphicsDriverConfig"))
         }
         assertEquals("turnip", load("turnip-zink").getString("graphicsDriver"))
+    }
+
+    @Test
+    fun `saved preferences map removed drivers to Wrapper with the default config`() {
+        for (driver in listOf("vortek", "VirGL", "sd-8-elite-800.51", "adreno", "wrapper-gamenative")) {
+            assertEquals(driver, Container.getDefaultGraphicsDriver(), Container.migrateGraphicsDriver(driver))
+            assertEquals(
+                driver,
+                Container.getDefaultGraphicsDriverConfig(),
+                Container.migrateGraphicsDriverConfig(driver, "vkMaxVersion=1.3"),
+            )
+        }
+        assertEquals("Wrapper-v2", Container.migrateGraphicsDriver("Wrapper-v2"))
+        assertEquals("version=System", Container.migrateGraphicsDriverConfig("Wrapper", "version=System"))
+    }
+
+    @Test
+    fun `best configs with a removed driver get Wrapper with the default config`() {
+        val removed = BestConfigService.migrateRemovedGraphicsDriver(
+            JSONObject().put("graphicsDriver", "sd-8-elite").put("graphicsDriverConfig", "adrenotoolsDriver=vulkan.adreno.so"),
+        )
+        assertEquals(Container.getDefaultGraphicsDriver(), removed.getString("graphicsDriver"))
+        assertEquals(Container.getDefaultGraphicsDriverConfig(), removed.getString("graphicsDriverConfig"))
+
+        val noConfig = BestConfigService.migrateRemovedGraphicsDriver(JSONObject().put("graphicsDriver", "vortek"))
+        assertEquals(Container.getDefaultGraphicsDriverConfig(), noConfig.getString("graphicsDriverConfig"))
+
+        val kept = BestConfigService.migrateRemovedGraphicsDriver(
+            JSONObject().put("graphicsDriver", "Wrapper").put("graphicsDriverConfig", "version=System"),
+        )
+        assertEquals("Wrapper", kept.getString("graphicsDriver"))
+        assertEquals("version=System", kept.getString("graphicsDriverConfig"))
+
+        val absent = BestConfigService.migrateRemovedGraphicsDriver(JSONObject().put("dxwrapper", "dxvk"))
+        assertEquals(false, absent.has("graphicsDriver"))
     }
 }

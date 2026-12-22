@@ -59,7 +59,7 @@ public class Container {
     }
 
     public static String getDefaultGraphicsDriverConfig() {
-        return "vulkanVersion=1.3" + ",version=" + DefaultVersion.WRAPPER + ",blacklistedExtensions=" + ",maxDeviceMemory=0" + ",presentMode=mailbox" + ",syncFrame=0" + ",disablePresentWait=0" + ",resourceType=auto" + ",bcnEmulation=auto" + ",bcnEmulationType=compute" + ",bcnEmulationCache=1" + ",gpuName=Device";
+        return "vulkanVersion=1.3" + ",version=" + DefaultVersion.WRAPPER + ",blacklistedExtensions=" + ",maxDeviceMemory=0" + ",presentMode=mailbox" + ",syncFrame=0" + ",disablePresentWait=0" + ",resourceType=auto" + ",bcnEmulation=auto" + ",bcnEmulationCache=1" + ",gpuName=Device";
     }
     public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=1,directinput8=0,directinput=0,directmusic=0,directshow=0,directplay=0,vcrun2010=1,wmdecoder=1,opengl=0";
     /**
@@ -1088,15 +1088,29 @@ public class Container {
 
     }
 
+    // The Vortek, VirGL, Zink, Qualcomm stock (Adreno, SD 8 Elite) and Wrapper-gamenative drivers are gone.
+    // Saved containers, preferences and best configs that name one use the Wrapper driver with the
+    // default Turnip config instead.
     private static final String[] REMOVED_GRAPHICS_DRIVERS = {"vortek", "virgl", "llvmpipe", "zink", "adreno", "sd-8-elite"};
 
-    private static boolean isRemovedGraphicsDriver(String graphicsDriver) {
+    public static boolean isRemovedGraphicsDriver(String graphicsDriver) {
+        if (graphicsDriver == null) return false;
         String id = graphicsDriver.toLowerCase(Locale.ENGLISH);
         if (id.equals("wrapper-gamenative")) return true;
         for (String removed : REMOVED_GRAPHICS_DRIVERS) {
             if (id.equals(removed) || id.startsWith(removed + "-")) return true;
         }
         return false;
+    }
+
+    /** The driver to use for a saved graphics driver name: the default driver if it was removed. */
+    public static String migrateGraphicsDriver(String graphicsDriver) {
+        return isRemovedGraphicsDriver(graphicsDriver) ? getDefaultGraphicsDriver() : graphicsDriver;
+    }
+
+    /** The driver config to use with a saved driver name and config: the default config if the driver was removed. */
+    public static String migrateGraphicsDriverConfig(String graphicsDriver, String graphicsDriverConfig) {
+        return isRemovedGraphicsDriver(graphicsDriver) ? getDefaultGraphicsDriverConfig() : graphicsDriverConfig;
     }
 
     public static void checkObsoleteOrMissingProperties(JSONObject data) {
@@ -1143,10 +1157,8 @@ public class Container {
                     data.put("graphicsDriver", "turnip");
                 }
                 else if (isRemovedGraphicsDriver(graphicsDriver)) {
-                    // The Vortek, VirGL, Zink, Qualcomm stock (Adreno, SD 8 Elite) and Wrapper-gamenative
-                    // drivers are gone: such containers load as Wrapper with the default Turnip config.
-                    data.put("graphicsDriver", getDefaultGraphicsDriver());
-                    data.put("graphicsDriverConfig", getDefaultGraphicsDriverConfig());
+                    data.put("graphicsDriver", migrateGraphicsDriver(graphicsDriver));
+                    data.put("graphicsDriverConfig", migrateGraphicsDriverConfig(graphicsDriver, ""));
                 }
             }
 

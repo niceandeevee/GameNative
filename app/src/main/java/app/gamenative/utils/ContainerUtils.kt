@@ -1,7 +1,6 @@
 package app.gamenative.utils
 
 import android.content.Context
-import android.os.Build
 import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import app.gamenative.gamefixes.GameFixesRegistry
@@ -16,8 +15,6 @@ import com.winlator.container.ContainerData
 import com.winlator.container.ContainerManager
 import com.winlator.core.DefaultVersion
 import com.winlator.core.FileUtils
-import com.winlator.core.GPUInformation
-import com.winlator.core.envvars.EnvVars
 import com.winlator.core.WineRegistryEditor
 import com.winlator.core.WineThemeManager
 import com.winlator.winhandler.WinHandler.PreferredInputApi
@@ -908,7 +905,7 @@ object ContainerUtils {
         }
 
         // Initialize container with default/custom config or best config
-        var containerData = if (customConfig != null) {
+        val containerData = if (customConfig != null) {
             // Use custom config, but ensure drives are set if not specified
             if (customConfig.drives == Container.DEFAULT_DRIVES) {
                 customConfig.copy(drives = drives)
@@ -986,14 +983,6 @@ object ContainerUtils {
                 externalDisplaySwap = PrefManager.externalDisplaySwap,
                 vibrationIntensity = PrefManager.vibrationIntensity,
             )
-        }
-
-        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true) && GPUInformation.isAdreno740(context)) {
-            val ev = EnvVars(containerData.envVars)
-            if (!ev.has("FD_DEV_FEATURES")) {
-                ev.put("FD_DEV_FEATURES", "enable_tp_ubwc_flag_hint=1")
-                containerData = containerData.copy(envVars = ev.toString())
-            }
         }
 
         // If custom config is provided, just apply it and return

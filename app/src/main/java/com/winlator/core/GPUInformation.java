@@ -12,7 +12,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Locale;
 import java.util.Objects;
 
 import javax.microedition.khronos.egl.EGL10;
@@ -179,22 +178,6 @@ public abstract class GPUInformation {
 
         ArrayMap<String, String> gpuInfo = loadGPUInformation(context);
         return gpuInfo.get("version");
-    }
-
-    /**
-     * Detects Adreno 710-, 720-, or 732-class GPUs.
-     *
-     * @return true if the renderer string contains “adreno” and the exact model
-     *         number 710, or 720; false otherwise.
-     */
-    public static boolean isAdreno710_720_732(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\b(710|720|732)\\b.*");
-    }
-
-    public static boolean isAdreno740(Context context) {
-        String r = getRenderer(context).toLowerCase(Locale.ENGLISH);
-        return r.contains("adreno") && r.matches(".*\\b740\\b.*");
     }
 
     // This method appears to crash on several devices
