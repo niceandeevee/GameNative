@@ -12,8 +12,6 @@ sealed class PowerControlUiState {
 }
 
 data class CpuDisplayInfo(
-    val currentGovernor: String,
-    val availableGovernors: List<String>,
     val availableFrequencies: List<Long>,
     val currentMinValue: Long,
     val currentMaxValue: Long,
@@ -22,8 +20,6 @@ data class CpuDisplayInfo(
 )
 
 data class GpuDisplayInfo(
-    val availableFrequencies: List<Long>,
-    val currentFreqIndex: Int,
     val minPowerLevel: Int,
     val maxPowerLevel: Int,
     val maxAvailablePowerLevel: Int

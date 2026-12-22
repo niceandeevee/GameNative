@@ -1,7 +1,6 @@
 package app.gamenative.powercontrol.drivers
 
 import app.gamenative.powercontrol.PowerProfile
-import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 
 /**
@@ -29,11 +28,6 @@ abstract class PerformanceDriver {
      * Check if this driver is supported on the current device
      */
     abstract fun isDriverSupported(): Boolean
-
-    /**
-     * Check if CPU governor control is supported
-     */
-    open fun isGovernorSupported(): Boolean = false
 
     /**
      * Check if GPU control is supported
@@ -75,24 +69,9 @@ abstract class PerformanceDriver {
     open fun getCurrentMaxCpuValue(): Long = 0L
 
     /**
-     * Get current CPU governor
-     */
-    open fun getCurrentGovernor(): String = "none"
-
-    /**
-     * Get available CPU governors
-     */
-    open fun getAvailableGovernors(): List<String> = emptyList()
-
-    /**
      * Get available CPU frequencies in KHz
      */
     open fun getAvailableCpuFrequencies(): List<Long> = emptyList()
-
-    /**
-     * Set CPU governor
-     */
-    open fun setGovernor(governor: String): Boolean = false
 
     /**
      * Set minimum CPU Value in KHz / Integer
@@ -107,16 +86,6 @@ abstract class PerformanceDriver {
     // ========================================
     // GPU Control
     // ========================================
-
-    /**
-     * Get current GPU Value in KHz / Integer
-     */
-    open fun getCurrentGpuValue(): Long = 0L
-
-    /**
-     * Get available GPU frequencies in KHz
-     */
-    open fun getAvailableGpuFrequencies(): List<Long> = emptyList()
 
     /**
      * Get current GPU minimum power level (0 = fastest)
@@ -152,7 +121,6 @@ abstract class PerformanceDriver {
             enableAutoTuning = false,
             adaptiveFpsCapEnabled = false,
             name = PerformancePreset.BALANCED.displayName,
-            governor = CpuGovernor.SCHEDUTIL,
             minCpuFreq = 0,
             maxCpuFreq = 0,
             minGpuPowerLevel = 0,

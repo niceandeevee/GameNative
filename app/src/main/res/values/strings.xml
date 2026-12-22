@@ -2133,10 +2133,8 @@
     <!-- Power Control -->
     <string name="power_control">Power Control</string>
     <string name="power_control_profiles">Power Profiles</string>
-    <string name="power_control_governor">CPU Governor</string>
     <string name="power_control_cpu_min_freq">Min CPU Frequency</string>
     <string name="power_control_cpu_max_freq">Max CPU Frequency</string>
-    <string name="power_control_gpu_freq">GPU Frequency</string>
     <string name="power_control_gpu_min_power">Min GPU Power</string>
     <string name="power_control_gpu_max_power">Max GPU Power</string>
     <string name="power_control_ram_min_power">Min RAM Frequency</string>

@@ -17,7 +17,6 @@ import app.gamenative.powercontrol.PowerControlUiState
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.powercontrol.PowerProfile
 import app.gamenative.powercontrol.RamDisplayInfo
-import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -103,7 +102,6 @@ fun PowerControlQuickMenuTab(
 
                 val success = PowerManager.update {
                     name(updatedProfile.name)
-                    governor(updatedProfile.governor.governorName)
                     minCpuValue(updatedProfile.minCpuFreq)
                     maxCpuValue(updatedProfile.maxCpuFreq)
                     if (PowerManager.isGpuSupported()) {
@@ -117,13 +115,6 @@ fun PowerControlQuickMenuTab(
                 }
 
                 Timber.d("Profile application result: $success")
-                PowerManager.refreshUiState()
-            }
-        },
-        onGovernorSelected = { governor ->
-            coroutineScope.launch(Dispatchers.IO) {
-                PowerManager.setProfileName(PerformancePreset.CUSTOM.displayName)
-                PowerManager.setGovernor(governor)
                 PowerManager.refreshUiState()
             }
         },
@@ -197,33 +188,27 @@ fun PowerControlSuccessCpuOnlyPreview() {
             uiState = PowerControlUiState.Success(
                 selectedProfile = PowerProfile(
                     name = PerformancePreset.PERFORMANCE.displayName,
-                    governor = CpuGovernor.PERFORMANCE,
                     minCpuFreq = 300000,
                     maxCpuFreq = 2800000
                 ),
                 availableProfiles = listOf(
                     PowerProfile(
                         name = PerformancePreset.PERFORMANCE.displayName,
-                        governor = CpuGovernor.PERFORMANCE,
                         minCpuFreq = 300000,
                         maxCpuFreq = 2800000
                     ),
                     PowerProfile(
                         name = PerformancePreset.BALANCED.displayName,
-                        governor = CpuGovernor.SCHEDUTIL,
                         minCpuFreq = 300000,
                         maxCpuFreq = 2200000
                     ),
                     PowerProfile(
                         name = PerformancePreset.POWER_SAVE.displayName,
-                        governor = CpuGovernor.POWERSAVE,
                         minCpuFreq = 300000,
                         maxCpuFreq = 1400000
                     )
                 ),
                 cpuInfo = CpuDisplayInfo(
-                    currentGovernor = "performance",
-                    availableGovernors = listOf("performance", "powersave", "ondemand", "schedutil"),
                     availableFrequencies = listOf(300000, 825000, 1400000, 1800000, 2200000, 2800000),
                     currentMinValue = 300000,
                     currentMaxValue = 2800000,
@@ -246,27 +231,22 @@ fun PowerControlSuccessWithGpuPreview() {
             uiState = PowerControlUiState.Success(
                 selectedProfile = PowerProfile(
                     name = PerformancePreset.BALANCED.displayName,
-                    governor = CpuGovernor.SCHEDUTIL,
                     minCpuFreq = 300000,
                     maxCpuFreq = 2200000
                 ),
                 availableProfiles = listOf(
                     PowerProfile(
                         name = PerformancePreset.PERFORMANCE.displayName,
-                        governor = CpuGovernor.PERFORMANCE,
                         minCpuFreq = 300000,
                         maxCpuFreq = 2800000
                     ),
                     PowerProfile(
                         name = PerformancePreset.BALANCED.displayName,
-                        governor = CpuGovernor.SCHEDUTIL,
                         minCpuFreq = 300000,
                         maxCpuFreq = 2200000
                     )
                 ),
                 cpuInfo = CpuDisplayInfo(
-                    currentGovernor = "schedutil",
-                    availableGovernors = listOf("performance", "powersave", "ondemand", "schedutil"),
                     availableFrequencies = listOf(300000, 825000, 1400000, 1800000, 2200000, 2800000),
                     currentMinValue = 300000,
                     currentMaxValue = 2200000,
@@ -274,8 +254,6 @@ fun PowerControlSuccessWithGpuPreview() {
                     selectedMaxFreqIndex = 4
                 ),
                 gpuInfo = GpuDisplayInfo(
-                    availableFrequencies = listOf(180000000, 305000000, 427000000, 587000000, 710000000),
-                    currentFreqIndex = 3,
                     minPowerLevel = 0,
                     maxPowerLevel = 4,
                     maxAvailablePowerLevel = 4

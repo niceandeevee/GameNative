@@ -16,16 +16,13 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
      - `isDriverSupported()` - Driver availability detection
      - `getDisplayUnit()` - Returns display unit for frequency values (HZ or INTEGER)
    - **Open methods with defaults** (can be overridden):
-     - `isGovernorSupported()` - CPU governor control support (default: false)
      - `isGpuSupported()` - GPU control support (default: false)
      - `isBusSupported()` - RAM bus control support (default: false)
      - `start()` - Initialize driver when game starts (default: no-op)
      - `stop()` - Cleanup driver when game stops (default: no-op)
      - `getDefaultProfile()` - Returns default Balanced profile for the device
-     - CPU: `getCurrentMinCpuValue()`, `getCurrentMaxCpuValue()`, `getCurrentGovernor()`
-     - CPU: `setMinCpuValue(value)`, `setMaxCpuValue(value)`, `setGovernor(governor)`
-     - CPU: `getAvailableGovernors()`, `getAvailableCpuFrequencies()`
-     - GPU: `getCurrentGpuValue()`, `getAvailableGpuFrequencies()`
+     - CPU: `getCurrentMinCpuValue()`, `getCurrentMaxCpuValue()`, `getAvailableCpuFrequencies()`
+     - CPU: `setMinCpuValue(value)`, `setMaxCpuValue(value)`
      - GPU: `getCurrentMinGpuPowerLevel()`, `getCurrentMaxGpuPowerLevel()`, `getNumGpuPowerLevels()`
      - GPU: `setMinGpuPowerLevel(level)`, `setMaxGpuPowerLevel(level)`
      - Bus: `getCurrentMinBusLevel()`, `getCurrentMaxBusLevel()`, `getNumBusLevels()`
@@ -47,7 +44,7 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
    - High-level API for UI components
    - Delegates all operations to the active PerformanceDriver
    - Provides data classes: `CpuInfo`, `GpuInfo`
-   - Exposes methods for CPU governor, frequency, and GPU control
+   - Exposes methods for CPU, GPU and RAM bus level control
    - **Profile Management**: Tracks `currentProfile` and synchronizes it with driver state
    - **Profile Persistence**: Saves/restores profiles via `PrefManager` using JSON serialization
    - **Automatic Sync**: All setter methods update both driver and `currentProfile` data
@@ -64,7 +61,6 @@ GameNative's performance control system provides CPU and GPU tuning capabilities
    - Fields (all mutable `var`):
      - `enableAutoTuning: Boolean` - Enable automatic performance tuning (default: false)
      - `name: String` - Profile name (e.g., "Balanced", "Performance", "Custom")
-     - `governor: CpuGovernor` - CPU governor enum
      - `minCpuFreq: Long` - Minimum CPU frequency/level
      - `maxCpuFreq: Long` - Maximum CPU frequency/level
      - `minGpuPowerLevel: Int` - Minimum GPU power level (default: 0)
@@ -174,7 +170,6 @@ All drivers expose a **normalized power level interface** where **higher = bette
 **GPU Power Level Controls:**
 - `setMinGpuPowerLevel(level)` - Sets the minimum GPU performance level
 - `setMaxGpuPowerLevel(level)` - Sets the maximum GPU performance level
-- GPU frequency is read-only and managed by the GPU governor within the power level constraints
 
 ### Profile Persistence
 
@@ -184,7 +179,7 @@ PowerManager automatically saves and restores performance profiles across app se
 - Profiles are serialized to JSON using `kotlinx.serialization`
 - Stored per-container in `<container_dir>/.config/.power-profile`
 - Each container maintains its own independent power profile
-- Includes all profile fields: name, governor, CPU frequencies, GPU power levels, bus levels, auto-tuning settings
+- Includes all profile fields: name, CPU levels, GPU power levels, bus levels, auto-tuning settings
 
 **Lifecycle Integration:**
 1. **On `start(containerDir)`**:
@@ -199,7 +194,7 @@ PowerManager automatically saves and restores performance profiles across app se
    - Ensures user's last settings are preserved for next session per container
 
 3. **During Runtime**:
-   - All setter methods (`setGovernor`, `setMinCpuValue`, etc.) automatically update `currentProfile`
+   - All setter methods (`setMinCpuValue`, `setMaxGpuPowerLevel`, etc.) automatically update `currentProfile`
    - Profile name is set to "Custom" when individual settings are changed
    - Profile name is preserved when applying preset profiles
 
@@ -265,7 +260,6 @@ To add support for a new device:
 3. Add necessary imports:
    ```kotlin
    import app.gamenative.powercontrol.PowerProfile
-   import app.gamenative.powercontrol.profiles.CpuGovernor
    import app.gamenative.powercontrol.profiles.PerformancePreset
    ```
 4. Update `PowerManager.initialize()` to include the new driver in the selection logic:
@@ -454,7 +448,6 @@ powercontrol/
 │   ├── SamsungPerformanceDriver.kt    # Samsung SDK implementation
 │   └── NoOpPerformanceDriver.kt       # No-op fallback implementation
 ├── profiles/
-│   ├── CpuGovernor.kt                 # CPU governor enum
 │   └── PerformancePreset.kt           # Performance preset enum
 ├── PowerManager.kt                    # High-level facade
 ├── PowerProfile.kt                    # Profile data class and factory

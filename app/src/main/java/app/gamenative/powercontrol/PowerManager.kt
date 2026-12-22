@@ -13,7 +13,6 @@ import app.gamenative.powercontrol.drivers.PerformanceDriver
 import app.gamenative.powercontrol.drivers.SamsungPerformanceDriver
 import app.gamenative.powercontrol.metrics.MetricsSnapshot
 import app.gamenative.powercontrol.metrics.PerformanceMetricsCollector
-import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 import com.winlator.container.Container
 import com.winlator.xserver.extensions.PresentExtension
@@ -26,13 +25,11 @@ import timber.log.Timber
 import java.io.File
 
 data class CpuInfo(
-    val currentGovernor: String,
     val currentMinValue: Long,
     val currentMaxValue: Long
 )
 
 data class GpuInfo(
-    val currentGpuValue: Long,
     val minGpuPowerLevel: Int,
     val maxGpuPowerLevel: Int,
     val numGpuPowerLevels: Int
@@ -46,7 +43,7 @@ data class BusInfo(
 
 /**
  * Manager for CPU and GPU performance control.
- * Provides a unified interface for CPU frequency, governor, and GPU power management.
+ * Provides a unified interface for CPU and GPU performance level management.
  * Uses a PerformanceDriver implementation for device-specific operations.
  */
 object PowerManager {
@@ -451,26 +448,15 @@ object PowerManager {
         try {
             val cpuInfo = getCpuInfo() ?: return
 
-            val availableGovernors = getAvailableGovernors()
             val availableFrequencies = getAvailableCpuFrequencies()
 
             val gpuDisplayInfo = if (isGpuSupported()) {
                 val gpuInfo = getGpuInfo()
-                val availableGpuFrequencies = getAvailableGpuFrequencies()
                 if (gpuInfo != null) {
                     val maxGpuPowerLevel = if (gpuInfo.numGpuPowerLevels > 0) {
                         gpuInfo.numGpuPowerLevels - 1
                     } else 0
-                    val currentFreqIndex = if (availableGpuFrequencies.isNotEmpty()) {
-                        availableGpuFrequencies.indexOfFirst {
-                            it >= gpuInfo.currentGpuValue
-                        }.coerceAtLeast(0)
-                    } else {
-                        0
-                    }
                     GpuDisplayInfo(
-                        availableFrequencies = availableGpuFrequencies,
-                        currentFreqIndex = currentFreqIndex,
                         minPowerLevel = gpuInfo.minGpuPowerLevel,
                         maxPowerLevel = gpuInfo.maxGpuPowerLevel,
                         maxAvailablePowerLevel = maxGpuPowerLevel
@@ -503,8 +489,6 @@ object PowerManager {
             val maxGpuPowerLevel = gpuDisplayInfo?.maxAvailablePowerLevel ?: 0
             val profiles = PowerProfiles.getDefaultProfiles(availableFrequencies, maxGpuPowerLevel)
 
-            val currentGovernor = CpuGovernor.fromString(cpuInfo.currentGovernor)
-
             // Try to match current settings against available profiles
             // Match by PowerManager's current profile name
             val matchingProfile = profiles.find { profile ->
@@ -513,7 +497,6 @@ object PowerManager {
 
             val selectedProfile = (matchingProfile ?: PowerProfile(
                 name = PerformancePreset.CUSTOM.displayName,
-                governor = currentGovernor ?: CpuGovernor.SCHEDUTIL,
                 minCpuFreq = cpuInfo.currentMinValue,
                 maxCpuFreq = cpuInfo.currentMaxValue,
                 minGpuPowerLevel = gpuDisplayInfo?.minPowerLevel ?: 0,
@@ -532,8 +515,6 @@ object PowerManager {
                 selectedProfile = selectedProfile,
                 availableProfiles = profiles,
                 cpuInfo = CpuDisplayInfo(
-                    currentGovernor = cpuInfo.currentGovernor,
-                    availableGovernors = availableGovernors,
                     availableFrequencies = availableFrequencies,
                     currentMinValue = cpuInfo.currentMinValue,
                     currentMaxValue = cpuInfo.currentMaxValue,
@@ -553,8 +534,6 @@ object PowerManager {
      */
     fun isDriverSupported(): Boolean = driver.isDriverSupported()
 
-    fun isGovernorSupported(): Boolean = driver.isGovernorSupported()
-
     fun driverName(): String = driver::class.java.simpleName
 
     /**
@@ -567,7 +546,6 @@ object PowerManager {
      * Usage:
      * ```
      * PowerManager.update {
-     *     governor(profile.governor.governorName)
      *     minCpuValue(profile.minFreq)
      *     maxCpuValue(profile.maxFreq)
      * }
@@ -576,10 +554,6 @@ object PowerManager {
     class UpdateBuilder {
         fun name(name: String): UpdateBuilder {
             setProfileName(name)
-            return this
-        }
-        fun governor(governor: String): UpdateBuilder {
-            setGovernor(governor)
             return this
         }
 
@@ -628,12 +602,11 @@ object PowerManager {
     // ========================================
 
     /**
-     * Get current CPU information (governor, min/max frequencies)
+     * Get current CPU information (min/max values)
      */
     fun getCpuInfo(): CpuInfo? {
         return try {
             CpuInfo(
-                currentGovernor = driver.getCurrentGovernor(),
                 currentMinValue = driver.getCurrentMinCpuValue(),
                 currentMaxValue = driver.getCurrentMaxCpuValue()
             )
@@ -641,13 +614,6 @@ object PowerManager {
             Timber.tag("PowerManager").e(e, "Failed to get CPU info")
             null
         }
-    }
-
-    /**
-     * Get list of available CPU governors
-     */
-    fun getAvailableGovernors(): List<String> {
-        return driver.getAvailableGovernors()
     }
 
     /**
@@ -659,20 +625,6 @@ object PowerManager {
 
     fun setProfileName(name: String) {
         currentProfile.name = name
-    }
-
-    /**
-     * Set CPU governor
-     */
-    fun setGovernor(governor: String): Boolean {
-        val result = driver.setGovernor(governor)
-        if (result) {
-            val cpuGovernor = CpuGovernor.fromString(governor)
-            if (cpuGovernor != null) {
-                currentProfile.governor = cpuGovernor
-            }
-        }
-        return result
     }
 
     /**
@@ -709,13 +661,12 @@ object PowerManager {
     }
 
     /**
-     * Get current GPU information (frequency, power levels)
+     * Get current GPU information (power levels)
      */
     fun getGpuInfo(): GpuInfo? {
         return try {
             if (!driver.isGpuSupported()) return null
             GpuInfo(
-                currentGpuValue = driver.getCurrentGpuValue(),
                 minGpuPowerLevel = driver.getCurrentMinGpuPowerLevel(),
                 maxGpuPowerLevel = driver.getCurrentMaxGpuPowerLevel(),
                 numGpuPowerLevels = driver.getNumGpuPowerLevels()
@@ -724,13 +675,6 @@ object PowerManager {
             Timber.tag("PowerManager").e(e, "Failed to get GPU info")
             null
         }
-    }
-
-    /**
-     * Get list of available GPU frequencies in KHz
-     */
-    fun getAvailableGpuFrequencies(): List<Long> {
-        return driver.getAvailableGpuFrequencies()
     }
 
     /**
@@ -931,7 +875,6 @@ object PowerManager {
         if (currentProfile.enablePowerControl) {
             try {
                 val success = update {
-                    governor(currentProfile.governor.governorName)
                     minCpuValue(currentProfile.minCpuFreq)
                     maxCpuValue(currentProfile.maxCpuFreq)
                     if (isGpuSupported()) {

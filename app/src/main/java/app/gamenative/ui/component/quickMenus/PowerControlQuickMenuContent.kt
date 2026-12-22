@@ -17,7 +17,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +57,6 @@ fun PowerControlQuickMenuContent(
     onAutoTuningToggled: (Boolean) -> Unit = {},
     onTuningStrategySelected: (AutoTuningStrategy) -> Unit = {},
     onProfileSelected: (PowerProfile) -> Unit = {},
-    onGovernorSelected: (String) -> Unit = {},
     onMinCpuValueChanged: (Int) -> Unit = {},
     onMaxCpuValueChanged: (Int) -> Unit = {},
     onMinGpuPowerChanged: (Int) -> Unit = {},
@@ -93,7 +91,6 @@ fun PowerControlQuickMenuContent(
                         onAutoTuningToggled = onAutoTuningToggled,
                         onTuningStrategySelected = onTuningStrategySelected,
                         onProfileSelected = onProfileSelected,
-                        onGovernorSelected = onGovernorSelected,
                         onMinCpuValueChanged = onMinCpuValueChanged,
                         onMaxCpuValueChanged = onMaxCpuValueChanged,
                         onMinGpuPowerChanged = onMinGpuPowerChanged,
@@ -165,7 +162,6 @@ private fun FlowRowScope.SuccessView(
     onAutoTuningToggled: (Boolean) -> Unit,
     onTuningStrategySelected: (AutoTuningStrategy) -> Unit,
     onProfileSelected: (PowerProfile) -> Unit,
-    onGovernorSelected: (String) -> Unit,
     onMinCpuValueChanged: (Int) -> Unit,
     onMaxCpuValueChanged: (Int) -> Unit,
     onMinGpuPowerChanged: (Int) -> Unit,
@@ -175,7 +171,6 @@ private fun FlowRowScope.SuccessView(
 ) {
     val accentColor = PluviaTheme.colors.accentPurple
     var isProfileDropdownExpanded by remember { mutableStateOf(false) }
-    var isGovernorDropdownExpanded by remember { mutableStateOf(false) }
     var isTuningStrategyDropdownExpanded by remember { mutableStateOf(false) }
     var selectedMinFreqIndex by remember { mutableIntStateOf(state.cpuInfo?.selectedMinFreqIndex ?: 0) }
     var selectedMaxFreqIndex by remember { mutableIntStateOf(state.cpuInfo?.selectedMaxFreqIndex ?: 0) }
@@ -343,49 +338,12 @@ private fun FlowRowScope.SuccessView(
         }
 
         if (isDriverSupported) {
-            state.cpuInfo?.let { cpuInfo ->
-                SectionHeader(title = "CPU")
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.power_control_governor),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    SelectorRow(
-                        valueText = cpuInfo.currentGovernor.replaceFirstChar { it.uppercase() },
-                        accentColor = accentColor,
-                        expanded = isGovernorDropdownExpanded,
-                        onExpandedChange = { isGovernorDropdownExpanded = it },
-                    ) { menuFocusRequester ->
-                        cpuInfo.availableGovernors.forEachIndexed { index, governor ->
-                            SelectorMenuItem(
-                                accentColor = accentColor,
-                                focusRequester = if (index == 0) menuFocusRequester else null,
-                                onClick = {
-                                    isGovernorDropdownExpanded = false
-                                    onGovernorSelected(governor)
-                                },
-                                text = {
-                                    Text(
-                                        text = governor.replaceFirstChar { it.uppercase() },
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
             // Only show manual controls when auto-tuning is disabled
             if (!state.selectedProfile.enableAutoTuning) {
                 state.cpuInfo?.let { cpuInfo ->
                     if (cpuInfo.availableFrequencies.isNotEmpty()) {
+                        SectionHeader(title = "CPU")
+
                         val maxFreqIndex = cpuInfo.availableFrequencies.size - 1
 
                         QuickMenuAdjustmentRow(
@@ -440,40 +398,6 @@ private fun FlowRowScope.SuccessView(
 
                 state.gpuInfo?.let { gpuInfo ->
                     SectionHeader(title = "GPU")
-
-                    if (gpuInfo.availableFrequencies.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.power_control_gpu_freq),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Slider(
-                                    value = gpuInfo.currentFreqIndex.toFloat(),
-                                    onValueChange = { },
-                                    enabled = false,
-                                    valueRange = 0f..(gpuInfo.availableFrequencies.size - 1).toFloat(),
-                                    steps = gpuInfo.availableFrequencies.size - 2,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = formatFrequency(gpuInfo.availableFrequencies[gpuInfo.currentFreqIndex]),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(80.dp)
-                                )
-                            }
-                        }
-                    }
 
                     if (gpuInfo.maxAvailablePowerLevel > 0) {
                         QuickMenuAdjustmentRow(

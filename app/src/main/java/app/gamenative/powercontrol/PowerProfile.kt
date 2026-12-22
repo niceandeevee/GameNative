@@ -3,7 +3,6 @@ package app.gamenative.powercontrol
 import app.gamenative.PrefManager
 import androidx.annotation.StringRes
 import app.gamenative.R
-import app.gamenative.powercontrol.profiles.CpuGovernor
 import app.gamenative.powercontrol.profiles.PerformancePreset
 import kotlinx.serialization.Serializable
 
@@ -23,7 +22,6 @@ data class PowerProfile(
     // Unused since fan control was removed; kept so saved power profiles still load.
     var enableFanControl: Boolean = false,
     var name: String,
-    var governor: CpuGovernor,
     var minCpuFreq: Long,
     var maxCpuFreq: Long,
     var minGpuPowerLevel: Int = 0,
@@ -36,8 +34,7 @@ object PowerProfiles {
     /**
      * Generate the default power profiles from the driver's CPU levels and GPU power levels.
      *
-     * Level-based drivers (Samsung Performance SDK: CPU/GPU levels 0-4) expose no Linux governors,
-     * so the presets are level ranges; the governor is a placeholder these drivers ignore.
+     * Level-based drivers (Samsung Performance SDK: CPU/GPU levels 0-4) take level ranges.
      * Balanced keeps the full range (no raised floor), i.e. the phone's own scheduling.
      */
     fun getDefaultProfiles(
@@ -74,7 +71,6 @@ object PowerProfiles {
         return listOf(
             defaultProfile.copy(
                 name = PerformancePreset.POWER_SAVE.displayName,
-                governor = CpuGovernor.SCHEDUTIL,
                 minCpuFreq = minFreq,
                 maxCpuFreq = midFreq,
                 minGpuPowerLevel = 0,
@@ -82,7 +78,6 @@ object PowerProfiles {
             ),
             defaultProfile.copy(
                 name = PerformancePreset.BALANCED.displayName,
-                governor = CpuGovernor.SCHEDUTIL,
                 minCpuFreq = minFreq,
                 maxCpuFreq = maxFreq,
                 minGpuPowerLevel = 0,
@@ -90,7 +85,6 @@ object PowerProfiles {
             ),
             defaultProfile.copy(
                 name = PerformancePreset.PERFORMANCE.displayName,
-                governor = CpuGovernor.SCHEDUTIL,
                 minCpuFreq = highFreq,
                 maxCpuFreq = maxFreq,
                 minGpuPowerLevel = highGpuLevel,
