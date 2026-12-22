@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
@@ -101,9 +100,7 @@ import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleQuickMenuTab
 import app.gamenative.R
-import app.gamenative.data.GyroSettings
 import app.gamenative.powercontrol.PowerManager
-import app.gamenative.ui.component.dialog.GyroSettingsDialog
 import app.gamenative.ui.component.dialog.OnScreenControllerSettingsDialog
 import app.gamenative.ui.component.dialog.ControlProfileLibraryDialog
 import app.gamenative.ui.component.quickMenus.GamescopeQuickMenuTab
@@ -133,7 +130,6 @@ object QuickMenuAction {
     const val DISABLE_MOUSE = 8
     const val SHOOTER_MODE = 9
     const val RADIAL_MENU = 10
-    const val GYRO = 11
     const val CONTROL_PROFILES = 12
     const val CONTROL_PROFILE_APPLIED = 13
     const val PHYSICAL_CONTROLLER_SETTINGS = 14
@@ -148,42 +144,6 @@ private object QuickMenuTab {
     const val POWER = 7
     const val GAMESCOPE = 8
     const val NEURALSCALE = 9
-}
-
-private class GyroQuickMenuState(private val container: Container) {
-    var settings by mutableStateOf(GyroSettings.fromContainer(container))
-        private set
-
-    val isAvailable: Boolean
-        get() = PluviaApp.inputControlsView?.isGyroAvailable == true
-
-    val isTiltAvailable: Boolean
-        get() = PluviaApp.inputControlsView?.isGyroTiltAvailable == true
-
-    fun setEnabled(enabled: Boolean) {
-        if (enabled && !isAvailable) return
-        persistSettings(
-            settings.copy(mode = if (enabled) settings.lastTarget else GyroSettings.MODE_DISABLED),
-        )
-    }
-
-    fun persistSettings(value: GyroSettings) {
-        settings = value.normalized()
-        settings.saveTo(container)
-        applyToCurrentView()
-    }
-
-    fun reloadFromContainer() {
-        settings = GyroSettings.fromContainer(container)
-        applyToCurrentView()
-    }
-
-    fun hasGyroControlAssigned(activationMode: Int): Boolean =
-        PluviaApp.inputControlsView?.hasGyroControlAssigned(activationMode) == true
-
-    fun applyToCurrentView() {
-        PluviaApp.inputControlsView?.setGyroSettings(settings)
-    }
 }
 
 data class QuickMenuItem(
@@ -411,10 +371,6 @@ fun QuickMenu(
         accentColor = PluviaTheme.colors.accentDanger,
     )
 
-    // Kept here rather than plumbed through XServerScreen: that composable sits at the
-    // dex verifier's register limit and extra locals can produce invalid bytecode.
-    val gyroMenu = remember(container?.id) { container?.let(::GyroQuickMenuState) }
-
     val controllerItems = buildList {
         add(
             QuickMenuItem(
@@ -490,20 +446,8 @@ fun QuickMenu(
                 accentColor = PluviaTheme.colors.accentPurple,
             )
         )
-        if (container != null) {
-            add(
-                QuickMenuItem(
-                    id = QuickMenuAction.GYRO,
-                    icon = Icons.Default.ScreenRotation,
-                    labelResId = R.string.gyro_aiming,
-                    accentColor = PluviaTheme.colors.accentPurple,
-                    enabled = gyroMenu?.isAvailable == true,
-                ),
-            )
-        }
     }
 
-    var showGyroSettingsDialog by rememberSaveable(container?.id) { mutableStateOf(false) }
     var onScreenControllerSettingsProfile by remember(container?.id) {
         mutableStateOf<ControlsProfile?>(null)
     }
@@ -986,16 +930,12 @@ fun QuickMenu(
                                                 .focusGroup(),
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            val gyroEnabled = gyroMenu?.settings?.mode
-                                                ?.let { it != GyroSettings.MODE_DISABLED } == true
                                             val touchscreenEnabled = isTouchscreenModeActive
                                             val shooterEnabled = isShooterModeActive
                                             controllerItems.forEachIndexed { index, item ->
                                                 QuickMenuItemRow(
                                                     item = item,
-                                                    isActive = if (item.id == QuickMenuAction.GYRO) {
-                                                        gyroEnabled
-                                                    } else if (item.id == QuickMenuAction.TOUCHSCREEN_MODE) {
+                                                    isActive = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE) {
                                                         touchscreenEnabled
                                                     } else if (item.id == QuickMenuAction.SHOOTER_MODE) {
                                                         shooterEnabled
@@ -1003,9 +943,7 @@ fun QuickMenu(
                                                         item.id in activeToggleIds
                                                     },
                                                     onClick = {
-                                                        if (item.id == QuickMenuAction.GYRO && gyroMenu != null) {
-                                                            gyroMenu.setEnabled(!gyroEnabled)
-                                                        } else if (item.id == QuickMenuAction.CONTROL_PROFILES) {
+                                                        if (item.id == QuickMenuAction.CONTROL_PROFILES) {
                                                             controlProfileReturnFocusRequester = lastControllerFocusRequester
                                                             showControlProfiles = true
                                                         } else if (onItemSelected(item.id)) {
@@ -1022,8 +960,6 @@ fun QuickMenu(
                                                         Icons.Default.Settings
                                                     else if (item.id == QuickMenuAction.SHOOTER_MODE && shooterEnabled)
                                                         Icons.Default.Settings
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        Icons.Default.Settings
                                                     else null,
                                                     secondaryContentDescriptionResId = if (item.id == QuickMenuAction.INPUT_CONTROLS && item.id in activeToggleIds)
                                                         R.string.on_screen_controller_settings
@@ -1033,19 +969,15 @@ fun QuickMenu(
                                                         R.string.gesture_settings_title
                                                     else if (item.id == QuickMenuAction.SHOOTER_MODE && shooterEnabled)
                                                         R.string.shooter_mode_settings_title
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        R.string.gyro_settings_title
                                                     else null,
                                                     onSecondaryClick = if (item.id == QuickMenuAction.INPUT_CONTROLS && item.id in activeToggleIds)
                                                         ({ onScreenControllerSettingsProfile = PluviaApp.inputControlsView?.profile })
                                                     else if (item.id == QuickMenuAction.EDIT_PHYSICAL_CONTROLLER)
-                                                        ({ onItemSelected(QuickMenuAction.PHYSICAL_CONTROLLER_SETTINGS) })
+                                                        ({ onItemSelected(QuickMenuAction.PHYSICAL_CONTROLLER_SETTINGS); Unit })
                                                     else if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && touchscreenEnabled)
                                                         onTouchGestureSettingsClick
                                                     else if (item.id == QuickMenuAction.SHOOTER_MODE && shooterEnabled)
                                                         onShooterModeSettingsClick
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        ({ showGyroSettingsDialog = true })
                                                     else null,
                                                 )
                                             }
@@ -1061,24 +993,6 @@ fun QuickMenu(
             }
         }
     }
-    }
-
-    if (showGyroSettingsDialog && gyroMenu != null) {
-        GyroSettingsDialog(
-            gyroSettings = gyroMenu.settings,
-            tiltAvailable = gyroMenu.isTiltAvailable,
-            hasGyroControlAssigned = gyroMenu::hasGyroControlAssigned,
-            onDismiss = { showGyroSettingsDialog = false },
-            onSave = { settings ->
-                gyroMenu.persistSettings(settings)
-                showGyroSettingsDialog = false
-            },
-            onAssignControl = { settings ->
-                gyroMenu.persistSettings(settings)
-                showGyroSettingsDialog = false
-                if (onItemSelected(QuickMenuAction.EDIT_CONTROLS)) onDismiss()
-            },
-        )
     }
 
     onScreenControllerSettingsProfile?.let { profile ->
@@ -1103,7 +1017,6 @@ fun QuickMenu(
                 // background I/O. Refresh the live manager on the UI thread only
                 // after the transaction has committed.
                 PluviaApp.inputControlsManager?.reloadProfiles()
-                gyroMenu?.reloadFromContainer()
                 onItemSelected(QuickMenuAction.CONTROL_PROFILE_APPLIED)
             },
         )
@@ -1134,10 +1047,6 @@ fun QuickMenu(
 
     LaunchedEffect(isVisible, selectedTab) {
         onToolsVisibilityChanged(isVisible && selectedTab == QuickMenuTab.TOOLS)
-    }
-
-    LaunchedEffect(isVisible, gyroMenu) {
-        if (isVisible) gyroMenu?.reloadFromContainer()
     }
 
     LaunchedEffect(isVisible) {

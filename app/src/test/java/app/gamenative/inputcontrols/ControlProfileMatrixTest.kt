@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import app.gamenative.data.GyroSettings
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.data.TouchGestureConfig
 import com.winlator.container.Container
@@ -20,14 +19,14 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Exercises every non-empty selection, not just individual categories or all six. */
+/** Exercises every non-empty selection, not just individual categories or all of them. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(application = Application::class)
 class ControlProfileMatrixTest(private val mask: Int) {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "category mask {0}")
-        fun selections(): List<Array<Int>> = (1 until 64).map { arrayOf(it) }
+        fun selections(): List<Array<Int>> = (1 until (1 shl ControlProfileSection.entries.size)).map { arrayOf(it) }
     }
 
     @Test
@@ -79,7 +78,6 @@ class ControlProfileMatrixTest(private val mask: Int) {
                 ControlProfileService.appliedSectionSources(context, game, manager),
             )
             assertEquals(otherBefore, ControlProfileService.readProfileJson(context, otherWorking).toString())
-            assertEquals(gyro(ControlProfileSection.GYRO in selected), GyroSettings.fromContainer(game))
             assertEquals(ControlProfileSection.TOUCHSCREEN in selected, game.isTouchscreenMode)
             assertEquals(touch(ControlProfileSection.TOUCHSCREEN in selected), TouchGestureConfig.fromJson(game.gestureConfig))
             assertEquals(ControlProfileSection.SHOOTER in selected, game.isShooterMode)
@@ -115,18 +113,8 @@ class ControlProfileMatrixTest(private val mask: Int) {
         ControlProfileSection.ON_SCREEN to listOf("cursorSpeed", "elements"),
         ControlProfileSection.PHYSICAL_CONTROLLER to listOf("controllers"),
         ControlProfileSection.RADIAL_MENU to listOf("radialMenus"),
-        ControlProfileSection.GYRO to listOf("gyroSettings"),
         ControlProfileSection.TOUCHSCREEN to listOf("touchscreenSettings"),
         ControlProfileSection.SHOOTER to listOf("shooterSettings"),
-    )
-
-    private fun gyro(alternate: Boolean) = GyroSettings(
-        mode = GyroSettings.MODE_MOUSE,
-        lastTarget = GyroSettings.MODE_MOUSE,
-        sensitivity = if (alternate) 2.25f else 1.25f,
-        invertY = alternate,
-        activationMode = GyroSettings.ACTIVATION_TOGGLE,
-        conversionStyle = if (alternate) mask % 5 else GyroSettings.CONVERSION_LOCAL_YAW,
     )
 
     private fun touch(alternate: Boolean) = TouchGestureConfig(longPressEnabled = true, longPressDelay = if (alternate) 700 else 500)
@@ -154,7 +142,6 @@ class ControlProfileMatrixTest(private val mask: Int) {
             put("id", "default"); put("name", "Radial menu")
             put("slots", JSONArray().put(JSONObject().put("label", name).put("binding", if (alternate) "KEY_B" else "KEY_A")))
         }))
-        put("gyroSettings", gyro(alternate).toJsonObject())
         put("touchscreenSettings", JSONObject().put("enabled", alternate).put("gestures", JSONObject(touch(alternate).toJson())))
         put("shooterSettings", JSONObject().put("enabled", alternate).put("config", JSONObject(shooter(alternate).toJson())))
     }

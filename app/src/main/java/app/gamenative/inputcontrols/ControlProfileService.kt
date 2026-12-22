@@ -2,7 +2,6 @@ package app.gamenative.inputcontrols
 
 import android.content.Context
 import android.net.Uri
-import app.gamenative.data.GyroSettings
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.data.TouchGestureConfig
 import com.winlator.container.Container
@@ -27,7 +26,6 @@ enum class ControlProfileSection(val wireName: String) {
     ON_SCREEN("onScreen"),
     PHYSICAL_CONTROLLER("physicalController"),
     RADIAL_MENU("radialMenu"),
-    GYRO("gyro"),
     TOUCHSCREEN("touchscreen"),
     SHOOTER("shooter"),
     ;
@@ -53,7 +51,10 @@ object ControlProfileService {
 
     private const val KEY_SCHEMA_VERSION = "schemaVersion"
     private const val KEY_INCLUDED_SECTIONS = "includedSections"
-    private const val KEY_GYRO_SETTINGS = "gyroSettings"
+    // Gyro aiming was removed. Profiles saved with it still list this section and carry
+    // "gyroSettings"; both are ignored on import, and gyro bindings load as NONE.
+    private const val LEGACY_GYRO_SECTION = "gyro"
+    private const val LEGACY_GYRO_BINDING = "GYRO_MODIFIER"
     private const val KEY_TOUCHSCREEN_SETTINGS = "touchscreenSettings"
     private const val KEY_SHOOTER_SETTINGS = "shooterSettings"
     private const val KEY_LISTED = "listed"
@@ -112,7 +113,6 @@ object ControlProfileService {
             add(ControlProfileSection.ON_SCREEN)
             if (json.has("controllers") || hasStickTuning(json)) add(ControlProfileSection.PHYSICAL_CONTROLLER)
             if (json.has("radialMenus")) add(ControlProfileSection.RADIAL_MENU)
-            if (json.has(KEY_GYRO_SETTINGS)) add(ControlProfileSection.GYRO)
             if (json.has(KEY_TOUCHSCREEN_SETTINGS)) add(ControlProfileSection.TOUCHSCREEN)
             if (json.has(KEY_SHOOTER_SETTINGS)) add(ControlProfileSection.SHOOTER)
         }
@@ -559,9 +559,6 @@ object ControlProfileService {
         destination: JSONObject,
         sections: Set<ControlProfileSection>,
     ) {
-        if (ControlProfileSection.GYRO in sections) {
-            destination.put(KEY_GYRO_SETTINGS, GyroSettings.fromContainer(container).toJsonObject())
-        }
         if (ControlProfileSection.TOUCHSCREEN in sections) {
             destination.put(
                 KEY_TOUCHSCREEN_SETTINGS,
@@ -587,9 +584,6 @@ object ControlProfileService {
         source: JSONObject,
         sections: Set<ControlProfileSection>,
     ) {
-        if (ControlProfileSection.GYRO in sections) {
-            GyroSettings.fromJsonObject(source.optJSONObject(KEY_GYRO_SETTINGS)).saveTo(container, persist = false)
-        }
         if (ControlProfileSection.TOUCHSCREEN in sections) {
             source.optJSONObject(KEY_TOUCHSCREEN_SETTINGS)?.let { settings ->
                 container.setTouchscreenMode(settings.optBoolean("enabled", container.isTouchscreenMode))
@@ -623,9 +617,6 @@ object ControlProfileService {
         if (ControlProfileSection.RADIAL_MENU in sections) {
             destination.put("radialMenus", deepCopyArray(source.optJSONArray("radialMenus")))
         }
-        if (ControlProfileSection.GYRO in sections) {
-            destination.put(KEY_GYRO_SETTINGS, deepCopyObject(source.optJSONObject(KEY_GYRO_SETTINGS)))
-        }
         if (ControlProfileSection.TOUCHSCREEN in sections) {
             destination.put(KEY_TOUCHSCREEN_SETTINGS, deepCopyObject(source.optJSONObject(KEY_TOUCHSCREEN_SETTINGS)))
         }
@@ -638,7 +629,6 @@ object ControlProfileService {
         if (json.has("elements")) add(ControlProfileSection.ON_SCREEN)
         if (json.has("controllers") || hasStickTuning(json)) add(ControlProfileSection.PHYSICAL_CONTROLLER)
         if (json.has("radialMenus")) add(ControlProfileSection.RADIAL_MENU)
-        if (json.has(KEY_GYRO_SETTINGS)) add(ControlProfileSection.GYRO)
         if (json.has(KEY_TOUCHSCREEN_SETTINGS)) add(ControlProfileSection.TOUCHSCREEN)
         if (json.has(KEY_SHOOTER_SETTINGS)) add(ControlProfileSection.SHOOTER)
     }
@@ -698,6 +688,7 @@ object ControlProfileService {
             for (index in 0 until declaredSections.length()) {
                 val value = declaredSections.opt(index) as? String
                     ?: throw IllegalArgumentException("Profile contains an invalid section name")
+                if (value == LEGACY_GYRO_SECTION) continue
                 val section = ControlProfileSection.fromWireName(value)
                     ?: throw IllegalArgumentException("Profile contains an unsupported section: $value")
                 if (!seen.add(section)) throw IllegalArgumentException("Profile contains a duplicate section: $value")
@@ -711,7 +702,6 @@ object ControlProfileService {
         if (sections.isEmpty()) throw IllegalArgumentException("Profile contains no settings")
         requireArrayPayload(json, sections, ControlProfileSection.ON_SCREEN, "elements")
         requireArrayPayload(json, sections, ControlProfileSection.RADIAL_MENU, "radialMenus")
-        requireObjectPayload(json, sections, ControlProfileSection.GYRO, KEY_GYRO_SETTINGS)
         requireObjectPayload(json, sections, ControlProfileSection.TOUCHSCREEN, KEY_TOUCHSCREEN_SETTINGS)
         requireObjectPayload(json, sections, ControlProfileSection.SHOOTER, KEY_SHOOTER_SETTINGS)
 
@@ -722,9 +712,6 @@ object ControlProfileService {
             validateStickTuning(json)
         }
         if (ControlProfileSection.RADIAL_MENU in sections) validateRadialMenus(json)
-        if (ControlProfileSection.GYRO in sections) {
-            validatePrimitiveSettings(requireNotNull(json.optJSONObject(KEY_GYRO_SETTINGS)), "gyro")
-        }
         if (ControlProfileSection.TOUCHSCREEN in sections) {
             val settings = requireNotNull(json.optJSONObject(KEY_TOUCHSCREEN_SETTINGS))
             requiredBoolean(settings, "enabled")
@@ -870,7 +857,7 @@ object ControlProfileService {
 
     private fun validateBinding(value: Any?) {
         when (value) {
-            is String -> if (runCatching { Binding.valueOf(value) }.isFailure) {
+            is String -> if (value != LEGACY_GYRO_BINDING && runCatching { Binding.valueOf(value) }.isFailure) {
                 throw IllegalArgumentException("Profile contains an unsupported binding: $value")
             }
             is JSONArray -> {

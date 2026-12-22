@@ -105,22 +105,6 @@ class ControlProfileFittingTest {
         }
     }
 
-    @Test
-    fun gyroOnlyImportCannotEnableLayoutFitting() {
-        Fixture().use { fixture ->
-            val snapshot = fixture.own(ControlProfileService.saveCurrentAsProfile(
-                fixture.context, fixture.game, fixture.manager, "Gyro only", setOf(ControlProfileSection.GYRO),
-            ))
-            val preview = ControlProfileService.preview(fixture.json(snapshot).put(ControlsProfile.KEY_AUTO_FIT_LAYOUT, true))
-            val imported = fixture.own(ControlProfileService.installImported(fixture.manager, preview))
-            assertFalse(fixture.json(imported).has(ControlsProfile.KEY_AUTO_FIT_LAYOUT))
-            val working = fixture.own(ControlProfileService.applyProfile(
-                fixture.context, fixture.game, fixture.manager, imported, setOf(ControlProfileSection.GYRO),
-            ))
-            fixture.render(working, fitted = false)
-        }
-    }
-
     private class Fixture : AutoCloseable {
         val context: Context = ApplicationProvider.getApplicationContext()
         val manager = InputControlsManager(context)

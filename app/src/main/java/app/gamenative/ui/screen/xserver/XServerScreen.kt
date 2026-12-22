@@ -96,7 +96,6 @@ import app.gamenative.neuralscale.NeuralScaleNpu
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
 import app.gamenative.data.GameSource
-import app.gamenative.data.GyroSettings
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.gamefixes.GameInputCompatibility
 import app.gamenative.inputcontrols.ControlProfileService
@@ -592,13 +591,6 @@ private fun buildEssentialProcessAllowlist(realSteam: Boolean): Set<String> {
     return (essentialServices + CORE_WINE_PROCESSES + (if (realSteam) REAL_STEAM_PROCESSES else emptySet())).toSet()
 }
 
-@Composable
-private fun SyncGyroOverlaySuppression(suppressed: Boolean, viewKey: XServerRendererView?) {
-    LaunchedEffect(suppressed, viewKey) {
-        PluviaApp.inputControlsView?.setGyroOverlaySuppressed(suppressed)
-    }
-}
-
 // TODO logs in composables are 'unstable' which can cause recomposition (performance issues)
 
 internal enum class SessionDisplay { X11, GAMESCOPE }
@@ -767,15 +759,6 @@ fun XServerScreen(
     val shouldTrackDisplayedFrames = remember { AtomicBoolean(false) }
     var fpsLimiterEnabled by rememberSaveable(container.id) { mutableStateOf(initialFpsLimiterEnabled(container)) }
     var fpsLimiterTarget by rememberSaveable(container.id) { mutableIntStateOf(initialFpsLimiterTarget(container)) }
-
-    val gyroOverlaySuppressed = ui.showQuickMenu || ui.keepPausedForEditor || ui.showElementEditor ||
-        ui.physicalControllerDialogMode != PHYSICAL_CONTROLLER_DIALOG_NONE ||
-        ui.showTouchGestureDialog || ui.showShooterModeDialog ||
-        showPlayingBlockedDialog || ui.isEditMode
-    SyncGyroOverlaySuppression(
-        suppressed = gyroOverlaySuppressed,
-        viewKey = ui.xServerView,
-    )
 
     // LSFG tab in QuickMenu only visible when enabled in container settings
     val isLsfgAvailable = LsfgQuickMenuHelper.isAvailable(container)
@@ -1106,7 +1089,6 @@ fun XServerScreen(
 
     fun clearOverlayPauseState() {
         PluviaApp.isOverlayPaused = false
-        PluviaApp.inputControlsView?.setGyroGameplayActive(true)
     }
 
     fun pauseForOverlayIfAllowed() {
@@ -1120,7 +1102,6 @@ fun XServerScreen(
         runCatching { ui.xServerView?.getxServer()?.inputDeviceManager?.onGuestSuspended() }
         PluviaApp.xEnvironment?.onPause()
         PluviaApp.isOverlayPaused = true
-        PluviaApp.inputControlsView?.setGyroGameplayActive(false)
     }
 
     fun resumeIfAllowedAfterOverlay() {
@@ -1242,19 +1223,13 @@ fun XServerScreen(
         }
     }
 
-    val tryCapturePointer: () -> Boolean = {
+    // Gives the touchpad view focus again on controller motion (e.g. after the quick menu took it).
+    val focusTouchpadView: () -> Unit = {
         if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
             !container.isTouchscreenMode) {
             PluviaApp.touchpadView?.postDelayed({
-                val view = PluviaApp.touchpadView
-                if (view != null) {
-                    view.requestFocus()
-                    view.requestPointerCapture()
-                }
+                PluviaApp.touchpadView?.requestFocus()
             }, 100)
-            true
-        } else {
-            false
         }
     }
 
@@ -1265,13 +1240,6 @@ fun XServerScreen(
             val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
             Keyboard.isKeyboardDevice(device) && !device.isVirtual && isExternal
         }
-        ui.hasPhysicalMouse = deviceIds.any { id ->
-            val device = InputDevice.getDevice(id) ?: return@any false
-            val isMouse = device.supportsSource(InputDevice.SOURCE_MOUSE) || device.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
-                          device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
-            val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
-            isMouse && !device.isVirtual && isExternal
-        }
         val controllerManager = ControllerManager.getInstance()
         controllerManager.autoAssignConnectedDevices()
         ui.hasPhysicalController = controllerManager.getDetectedDevices().isNotEmpty()
@@ -1279,7 +1247,7 @@ fun XServerScreen(
         ui.xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
 
         if (!ui.usingScreenMirror &&
-            !ui.hasInternalTouchpad && !ui.hasPhysicalMouse && !ui.hasPhysicalKeyboard && !ui.hasPhysicalController &&
+            !ui.hasPhysicalKeyboard && !ui.hasPhysicalController &&
             !container.isTouchscreenMode) {
             val manager = PluviaApp.inputControlsManager
             val profiles = manager?.getProfiles(false) ?: listOf()
@@ -1300,16 +1268,6 @@ fun XServerScreen(
                         showInputControls(targetProfile, ui.xServerView!!.getxServer().winHandler, container)
                         ui.areControlsVisible = true
                     }
-
-                    PluviaApp.touchpadView?.postDelayed({
-                        val view = PluviaApp.touchpadView
-                        if (view != null) {
-                            // Delay technically not required for the function to work but this can
-                            // race against tryCapturePointer() and end up capturing after release
-                            // was already called
-                            view.releasePointerCapture()
-                        }
-                    }, 100)
                 }
                 ui.hasUpdatedScreenGamepad = false
             }
@@ -1326,18 +1284,6 @@ fun XServerScreen(
                 if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
                     !container.isTouchscreenMode &&
                     !ui.hasUpdatedScreenGamepad) {
-                    ui.hasUpdatedScreenGamepad = true
-
-                    hideInputControls()
-                    ui.areControlsVisible = false
-                }
-            }
-            val isMouse = device.supportsSource(InputDevice.SOURCE_MOUSE) ||
-                    device.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
-                    device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
-            if (isMouse) {
-                ui.hasPhysicalMouse = true
-                if (!ui.hasUpdatedScreenGamepad && tryCapturePointer()) {
                     ui.hasUpdatedScreenGamepad = true
 
                     hideInputControls()
@@ -1461,7 +1407,6 @@ fun XServerScreen(
                     PluviaApp.touchpadView?.setSensitivity(profile.cursorSpeed)
                     PluviaApp.touchpadView?.setTouchscreenMode(ui.isTouchscreenModeActive)
                     PluviaApp.touchpadView?.setGestureConfig(ui.currentGestureConfig)
-                    PluviaApp.inputControlsView?.setGyroSettings(GyroSettings.fromContainer(container))
                     PluviaApp.inputControlsView?.setContainerShooterMode(ui.isShooterModeActive)
                     PluviaApp.inputControlsView?.setShooterModeConfig(ui.currentShooterConfig)
                     PluviaApp.radialMenuCoordinator?.setProfile(profile)
@@ -1477,8 +1422,7 @@ fun XServerScreen(
                             wasTouchscreenMode = wasTouchscreenMode,
                             isTouchscreenMode = ui.isTouchscreenModeActive,
                             isShooterMode = ui.isShooterModeActive,
-                            hasOtherInputDevice = ui.hasPhysicalController || ui.hasPhysicalKeyboard ||
-                                ui.hasPhysicalMouse || ui.hasInternalTouchpad,
+                            hasOtherInputDevice = ui.hasPhysicalController || ui.hasPhysicalKeyboard,
                         )
                     ) {
                         showInputControls(profile, winHandler, container)
@@ -1577,8 +1521,7 @@ fun XServerScreen(
 
                     // Re-evaluate whether to show on-screen controls
                     // (same logic as scanForExternalDevices startup path)
-                    if (!ui.hasPhysicalController && !ui.hasPhysicalKeyboard &&
-                        !ui.hasPhysicalMouse && !ui.hasInternalTouchpad) {
+                    if (!ui.hasPhysicalController && !ui.hasPhysicalKeyboard) {
                         val manager = PluviaApp.inputControlsManager
                         val profiles = manager?.getProfiles(false) ?: listOf()
                         if (profiles.isNotEmpty() && !ui.areControlsVisible) {
@@ -1689,16 +1632,6 @@ fun XServerScreen(
         val controllerManager = ControllerManager.getInstance()
         controllerManager.scanForDevices()
         ui.hasPhysicalController = controllerManager.getDetectedDevices().isNotEmpty()
-        PluviaApp.touchpadView?.postDelayed({
-            val view = PluviaApp.touchpadView
-            if (view != null) {
-                // Delay technically not required for the function to work but this can
-                // race against tryCapturePointer() and end up capturing after release
-                // was already called
-                view.releasePointerCapture()
-            }
-        }, 100)
-
         ui.showQuickMenu = true
     }
 
@@ -1889,23 +1822,9 @@ fun XServerScreen(
                     if (!handled) handled = winHandler.onGenericMotionEvent(it.event)
                 }
             }
-            if (PluviaApp.touchpadView?.hasPointerCapture() != true && !PluviaApp.isOverlayPaused) {
-                if ((it.event != null) && (it.event.device != null)) {
-                    val device = it.event.device
-                    val isExternal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) device.isExternal else true
-                    if (device.supportsSource(InputDevice.SOURCE_TOUCHPAD) &&
-                        !isExternal) {
-                        // Samsung DeX Touchpad app
-                        ui.hasInternalTouchpad = true
-                        if (!ui.showElementEditor && !ui.keepPausedForEditor && !ui.showQuickMenu && !ui.isEditMode &&
-                            !ui.hasUpdatedScreenGamepad) {
-                            ui.hasUpdatedScreenGamepad = true
-                            hideInputControls()
-                            ui.areControlsVisible = false
-                        }
-                    }
-                    tryCapturePointer()
-                }
+            if (PluviaApp.touchpadView?.hasFocus() != true && !PluviaApp.isOverlayPaused &&
+                it.event?.device != null) {
+                focusTouchpadView()
             }
             val event = it.event
             val device = event?.device
@@ -1974,9 +1893,6 @@ fun XServerScreen(
         } else {
             fun syncRendererToCurrentLifecycleState() {
                 val lifecycleState = lifecycleOwner.lifecycle.currentState
-                if (lifecycleState == Lifecycle.State.DESTROYED) {
-                    PluviaApp.inputControlsView?.setGyroForeground(false)
-                }
                 if (!currentXServerViewAsView.isAttachedToWindow) return
 
                 when {
@@ -1985,12 +1901,10 @@ fun XServerScreen(
                     }
                     lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> {
                         Timber.d("Synchronizing XServerView renderer to current resumed lifecycle state")
-                        PluviaApp.inputControlsView?.setGyroForeground(true)
                         currentXServerView.onResume()
                     }
                     else -> {
                         Timber.d("Synchronizing XServerView renderer to current paused lifecycle state")
-                        PluviaApp.inputControlsView?.setGyroForeground(false)
                         currentXServerView.onPause()
                     }
                 }
@@ -2260,7 +2174,7 @@ fun XServerScreen(
                     }
                 }
                 getxServer().renderer = renderer
-                PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
+                PluviaApp.touchpadView = TouchpadView(context, getxServer())
                 PluviaApp.touchpadView?.setMoveCursorToTouchpoint(PrefManager.getBoolean("move_cursor_to_touchpoint", false))
                 SessionWindowHints.requestUnbufferedInput(PluviaApp.touchpadView)
 
@@ -2791,9 +2705,7 @@ fun XServerScreen(
                 // Configure InputControlsView
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
-                setGyroSettings(GyroSettings.fromContainer(container))
                 SessionWindowHints.requestUnbufferedInput(this)
-                setGyroOverlaySuppressed(gyroOverlaySuppressed)
 
                 // Load profile for this container
                 val manager = PluviaApp.inputControlsManager
@@ -2844,13 +2756,6 @@ fun XServerScreen(
                             { isDown, commit -> coordinator.onRadialMenuButtonStateChanged(isDown, commit) }
                         },
                         onRadialMenuVectorChanged = radialMenuCoordinator?.let { it::onRadialMenuVectorChanged },
-                        onGyroModifierChanged = { source, pressed ->
-                            setGyroModifierPressed(source, pressed)
-                        },
-                        gyroStickMixer = { binding, isDown, offset, sourceKeyCode ->
-                            updatePhysicalStickAndGetMixedValue(binding, isDown, offset, sourceKeyCode)
-                        },
-                        onMouseMovementChanged = { source, moving -> setPhysicalMouseMoving(source, moving) },
                     )
                     radialMenuCoordinator?.bindPhysicalControllerHandler(ui.physicalControllerHandler)
 
@@ -2916,7 +2821,7 @@ fun XServerScreen(
                         val shouldShowControls = when {
                             container.isTouchscreenMode -> false
                             ui.hasPhysicalController -> false
-                            ui.hasPhysicalKeyboard || ui.hasPhysicalMouse -> false
+                            ui.hasPhysicalKeyboard -> false
                             else -> true
                         }
 
@@ -2980,7 +2885,6 @@ fun XServerScreen(
             }
         },
         onRelease = { view ->
-            PluviaApp.inputControlsView?.setGyroForeground(false)
             ui.gameRoot = null
             removePerformanceHud()
             ui.performanceHudHost = null
@@ -3073,7 +2977,6 @@ fun XServerScreen(
                 onSave = {
                     // Save profile changes
                     PluviaApp.inputControlsView?.profile?.save()
-                    PluviaApp.inputControlsView?.onControlsProfileContentChanged(false)
                     // Clear snapshot since changes were accepted
                     ui.elementPositionsSnapshot = emptyMap()
                     // Exit edit mode
@@ -3340,8 +3243,8 @@ fun XServerScreen(
 
                                     profile.loadControllers()
 
-                                    // Keep gyro and binding inspection on the reloaded profile without
-                                    // unintentionally showing controls that were hidden for a controller.
+                                    // Use the reloaded profile without unintentionally showing controls
+                                    // that were hidden for a controller.
                                     PluviaApp.inputControlsView?.setProfilePreservingOverlayVisibility(profile)
                                     PluviaApp.radialMenuCoordinator?.setProfile(profile)
                                     ui.physicalControllerDialogMode = PHYSICAL_CONTROLLER_DIALOG_NONE

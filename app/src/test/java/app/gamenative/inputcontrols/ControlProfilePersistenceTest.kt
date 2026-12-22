@@ -3,7 +3,6 @@ package app.gamenative.inputcontrols
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import app.gamenative.data.GyroSettings
 import com.winlator.container.Container
 import com.winlator.core.FileUtils
 import com.winlator.inputcontrols.ControlsProfile
@@ -73,9 +72,7 @@ class ControlProfilePersistenceTest {
                 fixture.game.onSave = {}
                 val applied = fixture.apply()
                 assertEquals(working.id, applied.id)
-                assertEquals(GyroSettings.MODE_MOUSE, GyroSettings.fromContainer(fixture.game).mode)
                 val reloaded = Container(fixture.game.id).apply { loadData(JSONObject(fixture.game.configFile.readText())) }
-                assertEquals(GyroSettings.fromContainer(fixture.game), GyroSettings.fromContainer(reloaded))
                 assertTrue(reloaded.isTouchscreenMode)
                 assertTrue(reloaded.isShooterMode)
                 fixture.assertNoBackups()
@@ -239,7 +236,6 @@ class ControlProfilePersistenceTest {
         val game = TestContainer(root.name).apply {
             rootDir = root
             putExtra("profileId", source.id.toString())
-            putExtra("gyroSensitivity", "1.700") // Preserve raw values, not re-normalized defaults.
             putExtra("unrelated", JSONObject().put("nested", "keep"))
             setTouchscreenMode(false)
             gestureConfig = ""
@@ -251,8 +247,6 @@ class ControlProfilePersistenceTest {
             context, game, manager, "Incoming settings", ControlProfileSection.entries.toSet(),
         )).also { profile ->
             val json = ControlProfileService.readProfileJson(context, profile)
-            json.put("gyroSettings", GyroSettings(mode = GyroSettings.MODE_MOUSE, sensitivity = 2f,
-                conversionStyle = GyroSettings.CONVERSION_PLAYER_SPACE).toJsonObject())
             json.getJSONObject("touchscreenSettings").put("enabled", true)
             json.getJSONObject("shooterSettings").put("enabled", true)
             assertTrue(FileUtils.writeString(profileFile(profile), json.toString()))
