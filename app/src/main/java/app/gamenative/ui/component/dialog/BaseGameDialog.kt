@@ -80,7 +80,7 @@ fun BaseGameDialog(
                 LaunchedEffect(isWindowFocused) {
                     if (isWindowFocused) {
                         delay(100)
-                        runCatching { initialFocus.requestFocus() }
+                        val _ = runCatching { initialFocus.requestFocus() }
                     }
                 }
                 FlowRow(

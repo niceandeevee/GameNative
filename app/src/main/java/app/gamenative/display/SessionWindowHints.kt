@@ -61,7 +61,7 @@ object SessionWindowHints {
             savedTouchBoost = null
         }
         if (minimalPostProcessingOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { window.setPreferMinimalPostProcessing(false) }
+            val _ = runCatching { window.setPreferMinimalPostProcessing(false) }
             minimalPostProcessingOn = false
         }
     }
@@ -70,7 +70,7 @@ object SessionWindowHints {
     @JvmStatic
     fun requestLowFrameRate(view: View) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        runCatching { view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_LOW) }
+        val _ = runCatching { view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_LOW) }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) requestLowFrameRate(view.getChildAt(i))
         }

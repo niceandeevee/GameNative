@@ -25,7 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import app.gamenative.ui.component.ValueSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -295,7 +295,7 @@ private fun SlotCountSetting(
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(
+        ValueSlider(
             value = slotCount.toFloat(),
             onValueChange = { onSlotCountChange(it.roundToInt()) },
             valueRange = 1f..RadialMenu.MAX_SLOTS.toFloat(),

@@ -455,7 +455,7 @@ object NeuralscaleSettings {
                 continue
             }
             if (dst.isFile && !sameBytes(dst, src) && !File(to, name + BACKUP_SUFFIX).exists()) {
-                runCatching { dst.copyTo(File(to, name + BACKUP_SUFFIX), overwrite = false) }
+                val _ = runCatching { dst.copyTo(File(to, name + BACKUP_SUFFIX), overwrite = false) }
             }
             if (runCatching { src.copyTo(dst, overwrite = true) }.isSuccess) staged++
         }

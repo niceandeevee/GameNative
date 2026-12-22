@@ -92,7 +92,7 @@ class AutomaticPlacementPlannerTest {
         assertEquals(setOf("Option A", "Option B"), result.optionGroups.single().choices.map { it.sourceDirectory }.toSet())
         assertEquals(listOf("Common"), result.optionGroups.single().commonSourceDirectories)
         assertFalse(result.recommended!!.plan.isComplete)
-        assertTrue(result.recommended!!.plan.blockingIssues.any { "variant" in it.lowercase() })
+        assertTrue(result.recommended.plan.blockingIssues.any { "variant" in it.lowercase() })
 
         val group = result.optionGroups.single()
         val selected = AutomaticPlacementPlanner.plan(

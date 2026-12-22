@@ -64,7 +64,7 @@ class LocalModImportPipelineTest {
                     missingSource,
                     target,
                     TEST_FAILURE_MESSAGE,
-                ) { Unit }
+                ) {}
             }
         }
 
@@ -88,7 +88,7 @@ class LocalModImportPipelineTest {
                     missingSource,
                     target,
                     TEST_FAILURE_MESSAGE,
-                ) { Unit }
+                ) {}
             }
         }
 

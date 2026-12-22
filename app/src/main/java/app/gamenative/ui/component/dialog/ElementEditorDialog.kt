@@ -23,6 +23,7 @@ import app.gamenative.R
 import app.gamenative.ui.component.RingButton
 import app.gamenative.ui.component.RingIconButton
 import app.gamenative.ui.component.RingTextButton
+import app.gamenative.ui.component.ValueSlider
 import app.gamenative.ui.component.focusOnOpen
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.component.settings.SettingsListDropdown
@@ -682,7 +683,7 @@ fun ElementEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Slider(
+                            ValueSlider(
                                 value = currentVisibleSegments.toFloat(),
                                 onValueChange = {
                                     val newCount = it.roundToInt().coerceIn(1, maxSegments)
@@ -760,7 +761,7 @@ fun ElementEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Slider(
+                            ValueSlider(
                                 value = currentLookSensitivity,
                                 onValueChange = {
                                     currentLookSensitivity = it
@@ -791,7 +792,7 @@ fun ElementEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Slider(
+                            ValueSlider(
                                 value = currentJoystickSize,
                                 onValueChange = {
                                     currentJoystickSize = it
@@ -884,7 +885,7 @@ fun ElementEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Slider(
+                        ValueSlider(
                             value = currentButtonOpacity,
                             onValueChange = {
                                 currentButtonOpacity = it
@@ -1221,7 +1222,7 @@ private fun SizeAdjusterOverlay(
                 }
 
                 // Slider - more compact
-                Slider(
+                ValueSlider(
                     value = currentScale,
                     onValueChange = onScaleChange,
                     valueRange = 0.1f..5.0f,

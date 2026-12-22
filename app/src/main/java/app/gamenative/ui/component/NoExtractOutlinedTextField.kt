@@ -7,7 +7,12 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
@@ -16,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -36,9 +42,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -57,7 +63,6 @@ import kotlinx.coroutines.flow.collectLatest
  * unchanged. [showKeyboardOnFocus] opens it on any focus, for fields that are focused on purpose (a code entry
  * screen, a field reached only through its own tile's click); B and A still close and reopen it there.
  */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun NoExtractOutlinedTextField(
     value: String,
@@ -74,7 +79,6 @@ fun NoExtractOutlinedTextField(
     suffix: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     isError: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions? = null,
     singleLine: Boolean = false,
@@ -86,25 +90,177 @@ fun NoExtractOutlinedTextField(
     showKeyboardOnFocus: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
-    val inputModeManager = LocalInputModeManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val view = LocalView.current
+    val resolvedOptions = resolveKeyboardOptions(keyboardOptions, singleLine)
+    val resolvedActions = keyboardActions
+        ?: if (singleLine) KeyboardActions(onDone = { focusManager.clearFocus() })
+        else KeyboardActions.Default
 
-    val resolvedOptions = if (keyboardOptions.imeAction == ImeAction.Default && singleLine) {
+    NoExtractFieldHost(
+        modifier = modifier,
+        editable = enabled && !readOnly,
+        singleLine = singleLine,
+        readOnly = readOnly,
+        interactionSource = interactionSource,
+        shape = shape,
+        colors = colors,
+        showKeyboardOnFocus = showKeyboardOnFocus,
+    ) { fieldModifier, fieldColors ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            isError = isError,
+            keyboardOptions = resolvedOptions,
+            keyboardActions = resolvedActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            interactionSource = interactionSource,
+            shape = shape,
+            colors = fieldColors,
+        )
+    }
+}
+
+/**
+ * The single-line password version of [NoExtractOutlinedTextField], with the same keyboard and controller
+ * handling. The text is masked with bullets unless [revealed]. Copy and cut are never offered, revealed or not.
+ * [onKeyboardAction] runs for the keyboard's action key; without one, Done clears focus.
+ */
+@Composable
+fun NoExtractOutlinedSecureTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    revealed: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+    showKeyboardOnFocus: Boolean = false,
+) {
+    val focusManager = LocalFocusManager.current
+    val resolvedOptions = resolveKeyboardOptions(keyboardOptions, singleLine = true)
+    val resolvedAction = onKeyboardAction ?: KeyboardActionHandler { performDefaultAction ->
+        if (resolvedOptions.imeAction == ImeAction.Done) focusManager.clearFocus() else performDefaultAction()
+    }
+    val state = rememberTextFieldStateOf(value, onValueChange)
+
+    NoExtractFieldHost(
+        modifier = modifier,
+        editable = enabled,
+        singleLine = true,
+        readOnly = false,
+        interactionSource = interactionSource,
+        shape = shape,
+        colors = colors,
+        showKeyboardOnFocus = showKeyboardOnFocus,
+    ) { fieldModifier, fieldColors ->
+        OutlinedSecureTextField(
+            state = state,
+            modifier = fieldModifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            label = label?.let { content -> { content() } },
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+            keyboardOptions = resolvedOptions,
+            onKeyboardAction = resolvedAction,
+            shape = shape,
+            colors = fieldColors,
+            interactionSource = interactionSource,
+        )
+    }
+}
+
+/** A single-line field without an IME action gets Done. */
+private fun resolveKeyboardOptions(keyboardOptions: KeyboardOptions, singleLine: Boolean): KeyboardOptions =
+    if (keyboardOptions.imeAction == ImeAction.Default && singleLine) {
         keyboardOptions.copy(imeAction = ImeAction.Done)
     } else {
         keyboardOptions
     }
 
-    val resolvedActions = keyboardActions
-        ?: if (singleLine) KeyboardActions(onDone = { focusManager.clearFocus() })
-        else KeyboardActions.Default
+/**
+ * A [TextFieldState] that shows [value] and reports each edit through [onValueChange], as a value-based field does.
+ * A [value] that differs from the last text reported replaces the field's text (cursor at the end); the echo of an
+ * edit does not, so an edit typed before the echo arrives is kept. Like a value-based field it keeps nothing across
+ * a configuration change or process death: [value] is the only source of the text.
+ */
+@Composable
+private fun rememberTextFieldStateOf(value: String, onValueChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(value, TextRange(value.length)) }
+    val reported = remember { ReportedText(value) }
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (value != reported.text) {
+            reported.text = value
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != reported.text) {
+                reported.text = text
+                currentOnValueChange(text)
+            }
+        }
+    }
+    return state
+}
+
+/** The text last passed between a [TextFieldState] and its caller's value, either way. */
+private class ReportedText(var text: String)
+
+/**
+ * The keyboard and controller handling shared by the fields above. [field] draws the text field with the modifier
+ * and colors given to it, inside the input interceptor that sets IME_FLAG_NO_EXTRACT_UI.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun NoExtractFieldHost(
+    modifier: Modifier,
+    editable: Boolean,
+    singleLine: Boolean,
+    readOnly: Boolean,
+    interactionSource: MutableInteractionSource,
+    shape: Shape,
+    colors: TextFieldColors,
+    showKeyboardOnFocus: Boolean,
+    field: @Composable (modifier: Modifier, colors: TextFieldColors) -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val inputModeManager = LocalInputModeManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
 
     // whether this focus may hold an input method connection (and so the soft keyboard). false until A or a tap
     // when the field was reached by controller / keyboard navigation.
     val imeAllowed = remember { mutableStateOf(showKeyboardOnFocus) }
     val hasFocus = remember { mutableStateOf(false) }
-    val editable = enabled && !readOnly
     // a tap on the already focused field
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect {
@@ -194,31 +350,7 @@ fun NoExtractOutlinedTextField(
     }
 
     InterceptPlatformTextInput(interceptor = interceptor) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = gamepadModifier,
-            enabled = enabled,
-            readOnly = readOnly,
-            textStyle = textStyle,
-            label = label,
-            placeholder = placeholder,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            prefix = prefix,
-            suffix = suffix,
-            supportingText = supportingText,
-            isError = isError,
-            visualTransformation = visualTransformation,
-            keyboardOptions = resolvedOptions,
-            keyboardActions = resolvedActions,
-            singleLine = singleLine,
-            maxLines = maxLines,
-            minLines = minLines,
-            interactionSource = interactionSource,
-            shape = shape,
-            colors = fieldColors,
-        )
+        field(gamepadModifier, fieldColors)
     }
 }
 

@@ -9,7 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Slider
+import app.gamenative.ui.component.ValueSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
@@ -340,7 +340,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
             if (selectedBoost) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(text = stringResource(R.string.sharpness_level))
-                    Slider(
+                    ValueSlider(
                         value = state.sharpnessLevel.value.toFloat(),
                         onValueChange = { newValue ->
                             val clamped = newValue.roundToInt().coerceIn(0, 100)
@@ -353,7 +353,7 @@ fun GraphicsTabContent(state: ContainerConfigState, default: Boolean = false) {
                 }
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(text = stringResource(R.string.sharpness_denoise))
-                    Slider(
+                    ValueSlider(
                         value = state.sharpnessDenoise.value.toFloat(),
                         onValueChange = { newValue ->
                             val clamped = newValue.roundToInt().coerceIn(0, 100)
@@ -716,7 +716,7 @@ private fun NeuralscaleRows(state: ContainerConfigState) {
         }
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(text = stringResource(R.string.neuralscale_sharpness))
-            Slider(
+            ValueSlider(
                 value = config.neuralscaleSharpness.toFloat(),
                 onValueChange = { newValue ->
                     val clamped = newValue.roundToInt().coerceIn(0, 100)

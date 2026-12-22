@@ -1477,7 +1477,7 @@ class SteamAppScreen : BaseAppScreen() {
                 currentEnabledIds = WorkshopManager.parseEnabledIds(idsString)
                 // Load saved mod path override
                 withContext(Dispatchers.IO) {
-                    runCatching {
+                    val _ = runCatching {
                         val container = ContainerUtils.getContainer(context, containerId)
                         workshopModPath = container.getExtra("workshopModPath", "")
                     }
@@ -1521,7 +1521,7 @@ class SteamAppScreen : BaseAppScreen() {
                     onModPathChanged = { newPath ->
                         workshopModPath = newPath
                         CoroutineScope(Dispatchers.IO).launch {
-                            runCatching {
+                            val _ = runCatching {
                                 val container = ContainerUtils.getContainer(context, containerId)
                                 container.putExtra("workshopModPath", if (newPath.isEmpty()) null else newPath)
                                 container.saveData()

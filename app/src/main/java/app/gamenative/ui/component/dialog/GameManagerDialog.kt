@@ -19,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import app.gamenative.data.ManifestInfo
 import app.gamenative.service.SteamService
 import app.gamenative.utils.DepotManifestFiles
 import app.gamenative.service.SteamService.Companion.INVALID_APP_ID
+import app.gamenative.ui.component.BaselineListItem
 import app.gamenative.ui.component.LoadingScreen
 import app.gamenative.ui.component.topbar.BackButton
 import app.gamenative.ui.data.GameDisplayInfo
@@ -487,7 +487,7 @@ fun GameManagerDialog(
                                 val checked = selectedAppIds[dlcAppId] ?: false
                                 val enabled = enabledAppIds[dlcAppId] ?: false
 
-                                ListItem(
+                                BaselineListItem(
                                     headlineContent = {
                                         Column {
                                             Text(
@@ -526,7 +526,7 @@ fun GameManagerDialog(
                             }
 
                             includedDlcApps.forEach { (_, name) ->
-                                ListItem(
+                                BaselineListItem(
                                     headlineContent = {
                                         Column {
                                             Text(text = name)

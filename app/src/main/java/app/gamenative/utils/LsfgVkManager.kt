@@ -246,7 +246,7 @@ object LsfgVkManager {
                     val refreshRate = displayRefreshRate(context)
                     val periodNs = (1_000_000_000.0 / refreshRate).toLong()
                     vsyncWriteExecutor.execute {
-                        runCatching {
+                        val _ = runCatching {
                             file.parentFile?.mkdirs()
                             file.writeText("vsync_ns=$frameTimeNanos\nperiod_ns=$periodNs\n")
                         }

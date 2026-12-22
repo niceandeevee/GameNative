@@ -32,7 +32,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -57,6 +56,7 @@ import app.gamenative.R
 import app.gamenative.data.ModTargetRoot
 import app.gamenative.mods.ModTargetResolver
 import app.gamenative.mods.ResolvedModTargetRoot
+import app.gamenative.ui.component.BaselineListItem
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import app.gamenative.ui.component.RingButton
 import app.gamenative.ui.component.RingTextButton
@@ -459,7 +459,7 @@ internal fun ContainerFolderBrowser(
             val files = if (showFiles) listing.files else emptyList()
             val lastIndex = listing.folders.size + files.size - 1
             listing.folders.forEachIndexed { index, sub ->
-                ListItem(
+                BaselineListItem(
                     leadingContent = {
                         Icon(
                             Icons.Default.Folder,
@@ -490,7 +490,7 @@ internal fun ContainerFolderBrowser(
             }
             files.forEachIndexed { index, (file, size) ->
                 val checked = file in selectedFiles
-                ListItem(
+                BaselineListItem(
                     headlineContent = {
                         Text(text = file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },

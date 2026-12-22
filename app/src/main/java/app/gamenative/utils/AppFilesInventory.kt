@@ -439,7 +439,7 @@ object AppFilesInventory {
         if (profile != null) cm.removeContent(profile) else com.winlator.core.FileUtils.delete(dir)
         // links to it in the system image's opt folder would now point nowhere
         File(context.filesDir, "imagefs/opt").listFiles()?.forEach { l ->
-            if (isLink(l) && !l.exists()) runCatching { Files.delete(l.toPath()) }
+            if (isLink(l) && !l.exists()) { val _ = runCatching { Files.delete(l.toPath()) } }
         }
         val ok = !dir.exists()
         Timber.i("Removed unused Proton build %s: %s", name, ok)

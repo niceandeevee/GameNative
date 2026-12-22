@@ -4321,7 +4321,7 @@ object WorkshopManager {
         val managedIds = workshopSymlinkNames(modsDir, workshopContentDir)
         modsDir.listFiles()?.forEach { entry ->
             if (entry.name in managedIds) {
-                runCatching { Files.deleteIfExists(entry.toPath()) }
+                val _ = runCatching { Files.deleteIfExists(entry.toPath()) }
             }
         }
         syncRainWorldEnabledMods(gameRootDir, emptyList(), managedIds)

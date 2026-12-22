@@ -342,7 +342,7 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
     }
 
     // Function to download and install Wine/Proton from URL
-    val downloadAndInstallWineProton = { wineFileName: String ->
+    fun downloadAndInstallWineProton(wineFileName: String) {
         scope.launch {
             val overallStart = System.currentTimeMillis()
             isDownloading = true

@@ -504,8 +504,6 @@ object SteamAutoCloud {
 
             Timber.i("Found ${files.size} file(s) in $basePath")
 
-            mapOf(Paths.get("%${rootType.name}%").pathString to files)
-
             if (files.isNotEmpty()) {
                 val prefixKey = "%${rootType.name}%"
                 result.getOrPut(prefixKey) { mutableListOf() }.addAll(files)
@@ -602,10 +600,10 @@ object SteamAutoCloud {
                         }.awaitAll()
                     }
                 } finally {
-                    runCatching {
+                    val _ = runCatching {
                         downloadHttpClient.dispatcher.executorService.shutdown()
                     }
-                    runCatching {
+                    val _ = runCatching {
                         downloadHttpClient.connectionPool.evictAll()
                     }
                 }

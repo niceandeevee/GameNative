@@ -40,7 +40,7 @@ object NativeXAudioRepair {
 
     /** Starts this launch's setup log. */
     fun beginLog(context: Context, appId: String) {
-        runCatching {
+        val _ = runCatching {
             val file = logFile(context)
             file.parentFile?.mkdirs()
             file.writeText("Launch setup for $appId at ${java.util.Date()}\n")
@@ -49,7 +49,7 @@ object NativeXAudioRepair {
 
     fun log(context: Context, line: String) {
         Timber.tag("LaunchSetup").i(line)
-        runCatching { logFile(context).appendText(line + "\n") }
+        val _ = runCatching { logFile(context).appendText(line + "\n") }
     }
 
     /**

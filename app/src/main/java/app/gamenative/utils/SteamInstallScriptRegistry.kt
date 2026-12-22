@@ -185,7 +185,7 @@ object SteamInstallScriptRegistry {
             kotlinx.coroutines.withTimeoutOrNull(INLINE_SCRIPT_TIMEOUT_MS) { SteamService.fetchInlineInstallScript(appId) }
         } ?: return
         fun markDone() {
-            if (changeNumber > 0) runCatching { stamp.writeText(changeNumber.toString()) }
+            if (changeNumber > 0) { val _ = runCatching { stamp.writeText(changeNumber.toString()) } }
         }
         // Most apps have no inline script. Without the stamp they repeated the two PICS round trips on
         // every launch, on the launch thread, before Wine starts.
@@ -208,7 +208,7 @@ object SteamInstallScriptRegistry {
 
         MarkerUtils.addMarker(gameDir.absolutePath, Marker.STEAM_INSTALL_SCRIPT_INSTALLED)
         prefixDir.mkdirs()
-        runCatching { prefixStamp.createNewFile() }
+        val _ = runCatching { prefixStamp.createNewFile() }
     }
 
     internal fun applyRunProcessMarks(prefixDir: File, gameDir: File, appId: Int, scriptFile: File?): Boolean {
