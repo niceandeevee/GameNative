@@ -478,6 +478,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         if (hudRef != null && !nativeMode) hudRef.update();
         if (nativeHandle == 0 || pixmap == null) return;
         Drawable targetDrawable = window.getContent();
+        if (targetDrawable == null) return;
         long targetId = did(targetDrawable);
         int rx = window.getRootX() + xOff;
         int ry = window.getRootY() + yOff;
@@ -601,9 +602,12 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     @Override
     public void onDestroyWindow(Window window) {
-        final long id = did(window.getContent());
+        // A window can be unmapped or destroyed before it ever had content (seen at shutdown);
+        // then there is nothing to remove, only the scene to refresh.
+        Drawable content = window.getContent();
+        final long id = content != null ? did(content) : 0;
         xServerView.queueEvent(() -> {
-            synchronized (lock) { if (nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
+            synchronized (lock) { if (id != 0 && nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
             queueSceneUpdate();
         });
     }
@@ -616,9 +620,12 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     @Override
     public void onUnmapWindow(Window window) {
         if (isRootChild(window)) refreshDesktopTransform();
-        final long id = did(window.getContent());
+        // A window can be unmapped or destroyed before it ever had content (seen at shutdown);
+        // then there is nothing to remove, only the scene to refresh.
+        Drawable content = window.getContent();
+        final long id = content != null ? did(content) : 0;
         xServerView.queueEvent(() -> {
-            synchronized (lock) { if (nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
+            synchronized (lock) { if (id != 0 && nativeHandle != 0) nativeRemoveWindow(nativeHandle, id); }
             queueSceneUpdate();
         });
     }
