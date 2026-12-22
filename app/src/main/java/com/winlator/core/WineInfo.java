@@ -19,7 +19,8 @@ import app.gamenative.R;
 
 public class WineInfo implements Parcelable {
     public static final WineInfo MAIN_WINE_VERSION = new WineInfo("wine", "9.2", "x86_64");
-    private static final Pattern pattern = Pattern.compile("^(wine|proton|Proton)\\-([0-9\\.]+)(?:\\-([0-9\\.]+))?\\-(x86|x86_64|arm64ec)(?:\\-([0-9]+))?$");
+    static final Pattern pattern = Pattern.compile("^(wine|proton|Proton)\\-([0-9\\.]+)(?:\\-([0-9\\.]+))?\\-(x86|x86_64|arm64ec)(?:\\-[a-z][a-z0-9]*)?(?:\\-([0-9]+))?$");
+    // The optional lower-case tag after the arch names a variant build of the same Proton, e.g. proton-11.0-3-arm64ec-tuned-6.
     public final String version;
     public final String type;
     public String subversion;

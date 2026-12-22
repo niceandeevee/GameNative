@@ -242,7 +242,7 @@ public class ExternalController {
     }
 
     static float resolveRawAxis(boolean reported, float retained, float value) {
-        return JoyConSupport.axisValue(reported, retained, value);
+        return reported ? value : retained;
     }
 
     private void processJoystickInput(MotionEvent event, int historyPos) {
@@ -264,7 +264,7 @@ public class ExternalController {
         this.state.thumbLY = left.y;
         this.state.thumbRX = right.x;
         this.state.thumbRY = right.y;
-        if (historyPos == -1 && !JoyConSupport.isJoyCon(event.getDevice())) {
+        if (historyPos == -1) {
             float axisX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X, historyPos);
             float axisY = getCenteredAxis(event, MotionEvent.AXIS_HAT_Y, historyPos);
             GamepadState gamepadState = this.state;
@@ -377,7 +377,7 @@ public class ExternalController {
 
     public boolean updateStateFromMotionEvent(MotionEvent event) {
         if (isJoystickDevice(event)) {
-            if (triggerType == TRIGGER_IS_AXIS && !JoyConSupport.isJoyCon(event.getDevice()))
+            if (triggerType == TRIGGER_IS_AXIS)
                 processTriggerButton(event);
             else if (triggerType == TRIGGER_IS_BUTTON && isXboxController())
                 processXboxTriggerButton(event);
@@ -392,17 +392,17 @@ public class ExternalController {
     public boolean updateStateFromKeyEvent(KeyEvent event) {
         boolean z = false;
         boolean pressed = event.getAction() == KeyEvent.ACTION_DOWN;
-        int keyCode = JoyConSupport.remapKeyCode(event.getDevice(), event);
+        int keyCode = event.getKeyCode();
         int buttonIdx = getButtonIdxByKeyCode(keyCode);
         if (buttonIdx != -1) {
             if (buttonIdx == IDX_BUTTON_L2) {
-                if (triggerType == TRIGGER_IS_BUTTON || JoyConSupport.isJoyCon(event.getDevice())) {
+                if (triggerType == TRIGGER_IS_BUTTON) {
                     state.triggerL = pressed ? 1.0f : 0f;
                     state.setPressed(buttonIdx, pressed);
                 } else
                     return true;
             } else if (buttonIdx == IDX_BUTTON_R2) {
-                if (triggerType == TRIGGER_IS_BUTTON || JoyConSupport.isJoyCon(event.getDevice())) {
+                if (triggerType == TRIGGER_IS_BUTTON) {
                     state.triggerR = pressed ? 1.0f : 0f;
                     state.setPressed(buttonIdx, pressed);
                 } else
@@ -525,6 +525,7 @@ public class ExternalController {
 
     /** Shared with {@link ControllerManager#isGameController(InputDevice)}. */
     static boolean hasControllerAxis(InputDevice device, int axis) {
+        if (device == null) return false;
         return device.getMotionRange(axis, InputDevice.SOURCE_JOYSTICK) != null ||
                 device.getMotionRange(axis, InputDevice.SOURCE_GAMEPAD) != null;
     }
@@ -537,8 +538,9 @@ public class ExternalController {
         }
             return 0.0f;
         }
+        // Null when the device was removed before its queued events were delivered: no dead zone is known then.
         InputDevice device = event.getDevice();
-        InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
+        InputDevice.MotionRange range = device != null ? device.getMotionRange(axis, event.getSource()) : null;
         if (range != null) {
             float flat = range.getFlat();
             float value2 = historyPos < 0 ? event.getAxisValue(axis) : event.getHistoricalAxisValue(axis, historyPos);

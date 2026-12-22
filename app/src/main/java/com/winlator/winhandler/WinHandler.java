@@ -19,7 +19,6 @@ import com.winlator.inputcontrols.ControllerManager;
 import com.winlator.inputcontrols.ControlsProfile;
 import com.winlator.inputcontrols.ExternalController;
 import com.winlator.inputcontrols.GamepadState;
-import com.winlator.inputcontrols.JoyConSupport;
 import com.winlator.inputcontrols.TouchMouse;
 import com.winlator.math.XForm;
 import com.winlator.widget.InputControlsView;
@@ -349,13 +348,7 @@ public class WinHandler {
 
     private boolean isEventFromController(ExternalController controller, int eventDeviceId) {
         if (controller == null) return false;
-        if (controller.getDeviceId() == eventDeviceId) return true;
-        InputDevice eventDevice = InputDevice.getDevice(eventDeviceId);
-        InputDevice controllerDevice = InputDevice.getDevice(controller.getDeviceId());
-        return JoyConSupport.isJoyCon(eventDevice)
-                && JoyConSupport.isJoyCon(controllerDevice)
-                && JoyConSupport.PAIRED_IDENTIFIER.equals(
-                        ControllerManager.getDeviceIdentifier(eventDevice));
+        return controller.getDeviceId() == eventDeviceId;
     }
 
     private MappedByteBuffer getGamepadBuffer(int slot) {
