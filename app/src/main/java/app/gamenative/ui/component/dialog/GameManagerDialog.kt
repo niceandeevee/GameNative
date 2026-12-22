@@ -113,7 +113,7 @@ fun GameManagerDialog(
     }
 
     LaunchedEffect(visible) {
-        // Keep the scroll off the critical path: on D-pad devices (Android TV) the focus
+        // Keep the scroll off the critical path: with a controller D-pad the focus
         // system scrolls the dialog as it opens, cancelling this animation and killing the
         // depot load below, which left the dialog at 0 B with Install disabled.
         launch { scrollState.scrollTo(0) }

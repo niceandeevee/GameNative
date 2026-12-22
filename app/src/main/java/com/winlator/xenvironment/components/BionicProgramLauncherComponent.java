@@ -3,7 +3,6 @@ package com.winlator.xenvironment.components;
 import android.app.Service;
 import android.content.Context;
 import android.net.ConnectivityManager;
-import android.os.Build;
 import android.os.Process;
 import android.system.Os;
 import android.util.Log;
@@ -44,7 +43,6 @@ import com.winlator.xenvironment.ImageFs;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Locale;
 import java.io.RandomAccessFile;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -93,7 +91,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     }
 
     private boolean fastExternalLoadingActive() {
-        if (container == null || !container.isFasterExternalLoading() || isColorOs17()) return false;
+        if (container == null || !container.isFasterExternalLoading()) return false;
         String gameDir = null;
         for (String[] drive : Container.drivesIterator(container.getDrives())) {
             if (drive[0].equals("A")) {
@@ -106,25 +104,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             }
         }
         return gameDir != null && gameDir.startsWith("/storage/") && !gameDir.startsWith("/storage/emulated/");
-    }
-
-    static boolean isColorOs17() {
-        String rom = systemProperty("ro.build.version.oplusrom");
-        if (rom != null && rom.startsWith("V17")) return true;
-        if (Build.VERSION.SDK_INT < 37) return false;
-        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
-        return maker.equals("oneplus") || maker.equals("oppo") || maker.equals("realme");
-    }
-
-    private static String systemProperty(String name) {
-        try {
-            Class<?> cls = Class.forName("android.os.SystemProperties");
-            Object value = cls.getMethod("get", String.class).invoke(null, name);
-            return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
-        }
-        catch (Exception e) {
-            return null;
-        }
     }
 
     public BionicProgramLauncherComponent(ContentsManager contentsManager, ContentProfile wineProfile) {
