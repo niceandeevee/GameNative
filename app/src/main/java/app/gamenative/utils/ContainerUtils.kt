@@ -207,7 +207,6 @@ object ContainerUtils {
             neuralscaleSpoof = PrefManager.neuralscaleSpoof,
             neuralscalePower = PrefManager.neuralscalePower,
             neuralscaleUltraPerf = PrefManager.neuralscaleUltraPerf,
-            useSteamInput = PrefManager.useSteamInput,
             enableXInput = PrefManager.xinputEnabled,
 			enableDInput = PrefManager.dinputEnabled,
             disableMouseInput = PrefManager.disableMouseInput,
@@ -277,7 +276,6 @@ object ContainerUtils {
         PrefManager.fexcorePreset = containerData.fexcorePreset
 		// Persist renderer and controller defaults
 		PrefManager.renderer = containerData.renderer
-        PrefManager.useSteamInput = containerData.useSteamInput
         PrefManager.xinputEnabled = containerData.enableXInput
 		PrefManager.dinputEnabled = containerData.enableDInput
         PrefManager.forceDlc = containerData.forceDlc
@@ -334,7 +332,6 @@ object ContainerUtils {
         val apiOrdinal = container.getInputType()
         val enableX = apiOrdinal == PreferredInputApi.XINPUT.ordinal || apiOrdinal == PreferredInputApi.BOTH.ordinal
         val enableD = apiOrdinal == PreferredInputApi.DINPUT.ordinal || apiOrdinal == PreferredInputApi.BOTH.ordinal
-        val useSteamInput = container.getExtra("useSteamInput", "false").toBoolean()
         // Read disable-mouse flag from container
         val disableMouse = container.isDisableMouseInput()
         // Read touchscreen-mode flag from container
@@ -388,7 +385,6 @@ object ContainerUtils {
             sdlControllerAPI = container.isSdlControllerAPI,
             fasterExternalLoading = container.isFasterExternalLoading,
             disableLibredirect = container.isDisableLibredirect,
-            useSteamInput = useSteamInput,
             forceDlc = container.isForceDlc,
             localSavesOnly = container.isLocalSavesOnly,
             steamOfflineMode = container.isSteamOfflineMode(),
@@ -623,7 +619,6 @@ object ContainerUtils {
         container.isSdlControllerAPI = containerData.sdlControllerAPI
         container.isFasterExternalLoading = containerData.fasterExternalLoading
         container.isDisableLibredirect = containerData.disableLibredirect
-        container.putExtra("useSteamInput", containerData.useSteamInput)
         container.desktopTheme = containerData.desktopTheme
         container.graphicsDriverVersion = containerData.graphicsDriverVersion
         container.containerVariant = containerData.containerVariant

@@ -84,8 +84,6 @@ data class ContainerData(
     val sdlControllerAPI: Boolean = true,
     val fasterExternalLoading: Boolean = false,
     val disableLibredirect: Boolean = false,
-    /** Enable Steam Input **/
-    val useSteamInput: Boolean = false,
     /** Enable XInput API **/
     val enableXInput: Boolean = true,
     /** Enable DirectInput API **/
@@ -171,7 +169,6 @@ data class ContainerData(
                     "sdlControllerAPI" to state.sdlControllerAPI,
                     "fasterExternalLoading" to state.fasterExternalLoading,
                     "disableLibredirect" to state.disableLibredirect,
-                    "useSteamInput" to state.useSteamInput,
                     "enableXInput" to state.enableXInput,
                     "enableDInput" to state.enableDInput,
                     "disableMouseInput" to state.disableMouseInput,
@@ -254,7 +251,6 @@ data class ContainerData(
                     sdlControllerAPI = savedMap["sdlControllerAPI"] as Boolean,
                     fasterExternalLoading = (savedMap["fasterExternalLoading"] as? Boolean) ?: false,
                     disableLibredirect = (savedMap["disableLibredirect"] as? Boolean) ?: false,
-                    useSteamInput = (savedMap["useSteamInput"] as? Boolean) ?: false,
                     enableXInput = savedMap["enableXInput"] as Boolean,
                     enableDInput = savedMap["enableDInput"] as Boolean,
                     disableMouseInput = savedMap["disableMouseInput"] as Boolean,

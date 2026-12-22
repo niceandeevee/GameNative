@@ -64,7 +64,6 @@ internal class XServerScreenState(container: Container, context: Context) {
     var quickMenuWineProcesses by mutableStateOf<List<ProcessInfo>>(emptyList())
     var quickMenuWineProcessesLoading by mutableStateOf(false)
     var hasPhysicalController by mutableStateOf(false)
-    var controllerSlotStatusVersion by mutableIntStateOf(0)
     var keepPausedForEditor by mutableStateOf(false)
     var hasPhysicalKeyboard by mutableStateOf(false)
     var usingScreenMirror by mutableStateOf(false)

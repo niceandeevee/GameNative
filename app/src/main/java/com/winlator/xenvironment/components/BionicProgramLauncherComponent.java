@@ -207,26 +207,15 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
     private int execGuestProgram() {
 
-        final int MAX_PLAYERS = 4;
+        // Only Player 1 is supported, so evshim gets one virtual gamepad and one shared-memory file.
+        final int MAX_PLAYERS = 1;
 
-        // Get the number of enabled players directly from ControllerManager.
-        for (int i = 0; i < MAX_PLAYERS; i++) {
-            String memPath;
-            if (i == 0) {
-                // Player 1 uses the original, non-numbered path that is known to work.
-                memPath = "/data/data/app.gamenative/files/imagefs/tmp/gamepad.mem";
-            } else {
-                // Players 2, 3, 4 use a 1-based index.
-                memPath = "/data/data/app.gamenative/files/imagefs/tmp/gamepad" + i + ".mem";
-            }
-
-            File memFile = new File(memPath);
-            memFile.getParentFile().mkdirs();
-            try (RandomAccessFile raf = new RandomAccessFile(memFile, "rw")) {
-                raf.setLength(64);
-            } catch (IOException e) {
-                Log.e("EVSHIM_HOST", "Failed to create mem file for player index "+i, e);
-            }
+        File memFile = new File("/data/data/app.gamenative/files/imagefs/tmp/gamepad.mem");
+        memFile.getParentFile().mkdirs();
+        try (RandomAccessFile raf = new RandomAccessFile(memFile, "rw")) {
+            raf.setLength(64);
+        } catch (IOException e) {
+            Log.e("EVSHIM_HOST", "Failed to create mem file for player 1", e);
         }
         Context context = environment.getContext();
         ImageFs imageFs = ImageFs.find(context);
@@ -250,7 +239,6 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         EnvVars envVars = new EnvVars();
 
-        // Use the ControllerManager's dynamic count for the environment variable
         envVars.put("EVSHIM_MAX_PLAYERS", String.valueOf(MAX_PLAYERS));
         if (true) {
             envVars.put("EVSHIM_SHM_ID", 1);

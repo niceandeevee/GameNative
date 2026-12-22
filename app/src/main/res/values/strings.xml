@@ -816,11 +816,8 @@
 
     <!-- Container Configuration: Input -->
     <string name="use_sdl_api">Use SDL API</string>
-    <string name="use_steam_input">Use Steam Input</string>
     <string name="enable_xinput_api">Enable XInput API</string>
     <string name="enable_directinput_api">Enable DirectInput API</string>
-    <string name="show_controller_debug_menu">Show Controller Debug Menu</string>
-    <string name="show_controller_debug_menu_subtitle">Show the live P1-P4 controller slot panel in the in-game quick menu</string>
     <string name="disable_mouse_input">Disable Mouse Input</string>
     <string name="touchscreen_mode">Touchscreen Mode</string>
     <string name="shooter_mode_toggle">Shooter Mode</string>

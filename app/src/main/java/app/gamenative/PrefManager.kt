@@ -691,12 +691,6 @@ object PrefManager {
             setPref(LAUNCH_REAL_STEAM, value)
         }
 
-    private val SHOW_CONTROLLER_DEBUG_MENU = booleanPreferencesKey("show_controller_debug_menu")
-    var showControllerDebugMenu: Boolean
-        get() = getPref(SHOW_CONTROLLER_DEBUG_MENU, false)
-        set(value) {
-            setPref(SHOW_CONTROLLER_DEBUG_MENU, value)
-        }
     private val FORCE_DLC = booleanPreferencesKey("force_dlc")
     var forceDlc: Boolean
         get() = getPref(FORCE_DLC, false)
@@ -866,13 +860,6 @@ object PrefManager {
         }
 
     // Controller Input Defaults
-    private val USE_STEAM_INPUT = booleanPreferencesKey("use_steam_input")
-    var useSteamInput: Boolean
-        get() = getPref(USE_STEAM_INPUT, false)
-        set(value) {
-            setPref(USE_STEAM_INPUT, value)
-        }
-
     private val XINPUT_ENABLED = booleanPreferencesKey("xinput_enabled")
     var xinputEnabled: Boolean
         get() = getPref(XINPUT_ENABLED, true)

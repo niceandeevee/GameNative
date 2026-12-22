@@ -55,9 +55,8 @@ public class WinHandler {
 
     private static final String TAG = "WinHandler";
     private final ControllerManager controllerManager;
-    public static final int MAX_PLAYERS = 4;
-    private final MappedByteBuffer[] extraGamepadBuffers = new MappedByteBuffer[MAX_PLAYERS - 1];
-    private final ExternalController[] extraControllers = new ExternalController[MAX_PLAYERS - 1];
+    // Only Player 1 (slot 0) is supported; the per-slot rumble state below has this one entry.
+    private static final int MAX_PLAYERS = 1;
     private MappedByteBuffer gamepadBuffer;
     private static final short SERVER_PORT = 7947;
     private static final short CLIENT_PORT = 7946;
@@ -105,11 +104,8 @@ public class WinHandler {
     private Thread rumbleKeepaliveThread;
     private volatile int vibrationIntensity = 100;
     private long lastStandalonePhoneRumbleMs = 0;
-    private boolean isShowingAssignDialog = false;
     private Context activity;
-    private final java.util.Set<Integer> ignoredDeviceIds = new java.util.HashSet<>();
     private RandomAccessFile gamepadRaf;
-    private RandomAccessFile[] extraGamepadRafs = new RandomAccessFile[MAX_PLAYERS - 1];
 
     private static volatile WinHandler activeInstance;
 
@@ -292,11 +288,8 @@ public class WinHandler {
     private void refreshControllerMappings(boolean clearDisconnectedSlots) {
         Log.d(TAG, "Refreshing controller assignments from settings...");
         currentController = null;
-        for (int i = 0; i < extraControllers.length; i++) {
-            extraControllers[i] = null;
-        }
         controllerManager.scanForDevices();
-        InputDevice p1Device = controllerManager.getAssignedDeviceForSlot(0);
+        InputDevice p1Device = controllerManager.getPlayer1Device();
         if (p1Device != null) {
             currentController = ExternalController.getController(p1Device.getId());
             if (currentController != null) {
@@ -307,21 +300,6 @@ public class WinHandler {
             Log.i(TAG, "Player 1 has no assigned connected controller");
         }
         setGamepadSlotConnected(0, currentController != null || isVirtualGamepadSlot(0));
-        // Initialize Extra Players (2, 3, 4)
-        for (int i = 0; i < extraControllers.length; i++) {
-            // Player 2 is slot 1, which corresponds to extraControllers[0]
-            InputDevice extraDevice = controllerManager.getAssignedDeviceForSlot(i + 1);
-            if (extraDevice != null) {
-                extraControllers[i] = ExternalController.getController(extraDevice.getId());
-                if (extraControllers[i] != null) {
-                    extraControllers[i].setContext(activity);
-                }
-                Log.i(TAG, "Initialized Player " + (i + 2) + " with: " + describeDevice(extraDevice));
-            } else {
-                Log.i(TAG, "Player " + (i + 2) + " has no assigned connected controller");
-            }
-            setGamepadSlotConnected(i + 1, extraControllers[i] != null || isVirtualGamepadSlot(i + 1));
-        }
 
         if (clearDisconnectedSlots) {
             clearDisconnectedGamepadSlots();
@@ -331,7 +309,7 @@ public class WinHandler {
 
     public void reassertPrimaryController() {
         controllerManager.scanForDevices();
-        InputDevice p1Device = controllerManager.getAssignedDeviceForSlot(0);
+        InputDevice p1Device = controllerManager.getPlayer1Device();
         if (p1Device == null) return;
         ExternalController c = ExternalController.getController(p1Device.getId());
         if (c != null) {
@@ -341,10 +319,7 @@ public class WinHandler {
     }
 
     private ExternalController getControllerFromSlot(int slot){
-        if (slot == 0) return currentController;
-        if (slot < 0 || slot >= MAX_PLAYERS) return null;
-
-        return extraControllers[slot -1];
+        return slot == 0 ? currentController : null;
     }
 
     private boolean isEventFromController(ExternalController controller, int eventDeviceId) {
@@ -353,10 +328,7 @@ public class WinHandler {
     }
 
     private MappedByteBuffer getGamepadBuffer(int slot) {
-        if (slot == 0) return gamepadBuffer;
-        if (slot < 0 || slot >= MAX_PLAYERS) return null;
-
-        return extraGamepadBuffers[slot -1];
+        return slot == 0 ? gamepadBuffer : null;
     }
 
     private void clearDisconnectedGamepadSlots() {
@@ -368,11 +340,7 @@ public class WinHandler {
     }
 
     private boolean isVirtualGamepadSlot(int slot) {
-        // A Steam Controller reserves its slot in ControllerManager but never appears as an InputDevice, so
-        // every "is a pad assigned here?" test reads its slot as empty. Plugging in a physical pad triggers a
-        // hotplug refresh, and without this the refresh would mark the SC's slot disconnected and wipe its
-        // state — sticks and buttons dead while its trackpad/keyboard output (which bypasses the slot) lives on.
-        return (slot == 0 && isVirtualGamepadActive()) || controllerManager.isSlotReserved(slot);
+        return slot == 0 && isVirtualGamepadActive();
     }
 
     private boolean isVirtualGamepadActive() {
@@ -783,12 +751,6 @@ public class WinHandler {
                 gamepadRaf.close();
                 gamepadRaf = null;
             }
-            for (int i = 0; i < extraGamepadRafs.length; i++) {
-                if (extraGamepadRafs[i] != null) {
-                    extraGamepadRafs[i].close();
-                    extraGamepadRafs[i] = null;
-                }
-            }
         } catch (IOException ignored) {
         }
         synchronized (this.actions) {
@@ -838,9 +800,8 @@ public class WinHandler {
                 final boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
                 int processId = this.receiveData.getInt();
                 externalController = this.currentController;
-                // ExternalController.getController(0) means "the first game controller Android reports", so a
-                // pad plugged in next to a Steam Controller would be adopted as Player 1 on top of it.
-                if (!useVirtualGamepad && !controllerManager.isSlotReserved(0)
+                // ExternalController.getController(0) means "the first game controller Android reports".
+                if (!useVirtualGamepad
                         && (externalController == null || !externalController.isConnected())) {
                     this.currentController = ExternalController.getController(0);
                 }
@@ -1007,14 +968,6 @@ public class WinHandler {
                 Log.i(TAG, "Successfully created and mapped gamepad file for Player 1");
             }
 
-            for (int i = 0; i < extraGamepadBuffers.length; i++) {
-                File extra_mem_path = new File(gamepadShmDir, "gamepad" + (i + 1) + ".mem");
-                if (extraGamepadBuffers[i] != null) continue;
-                extraGamepadRafs[i] = new RandomAccessFile(extra_mem_path, "rw");
-                extraGamepadRafs[i].setLength(64);
-                extraGamepadBuffers[i] = extraGamepadRafs[i].getChannel().map(FileChannel.MapMode.READ_WRITE, 0, 64);
-                extraGamepadBuffers[i].order(ByteOrder.LITTLE_ENDIAN);
-            }
         } catch (IOException e) {
             Log.e("EVSHIM_HOST", "FATAL: Failed to create memory-mapped file(s).", e);
             try {
@@ -1411,7 +1364,7 @@ public class WinHandler {
 
     public boolean onGenericMotionEvent(MotionEvent event) {
         boolean handled = false;
-        int slot = controllerManager.getSlotForDevice(event.getDeviceId());
+        int slot = controllerManager.isPlayer1Device(event.getDeviceId()) ? 0 : -1;
         if (slot >= 0) {
             ExternalController controller = getControllerFromSlot(slot);
             if (!isEventFromController(controller, event.getDeviceId())) {
@@ -1431,9 +1384,8 @@ public class WinHandler {
             }
         }
 
-        // Below here events fall through to Player 1's buffer. A pad that has no slot yet (the assignment
-        // settles ~300 ms after it connects) would land on the Steam Controller's slot, so drop it instead.
-        if (controllerManager.isSlotReserved(0)) return false;
+        // Below here events fall through to Player 1's buffer, e.g. for a pad whose assignment has not
+        // settled yet (~300 ms after it connects).
 
         ExternalController externalController = this.currentController;
         // Adopt newly connected controller if deviceId mismatches
@@ -1470,7 +1422,7 @@ public class WinHandler {
         boolean handled = false;
         ExternalController externalController = this.currentController;
         buffer = gamepadBuffer;
-        int slot = controllerManager.getSlotForDevice(event.getDeviceId());
+        int slot = controllerManager.isPlayer1Device(event.getDeviceId()) ? 0 : -1;
 
         // If this is a gamepad event but our controller is null or mismatched, adopt it
         InputDevice device = event.getDevice();
@@ -1497,9 +1449,7 @@ public class WinHandler {
             }
         }
 
-        // Same fall-through as onGenericMotionEvent: don't let an unassigned pad write Player 1's buffer
-        // while the Steam Controller holds that slot.
-        if (controllerManager.isSlotReserved(0)) return false;
+        // Same fall-through to Player 1 as onGenericMotionEvent.
 
         if ((externalController == null || externalController.getDeviceId() != event.getDeviceId())
                 && device != null && ExternalController.isGameController(device)
