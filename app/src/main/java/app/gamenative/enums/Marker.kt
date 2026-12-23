@@ -11,7 +11,6 @@ enum class Marker(val fileName: String ) {
     KNOWN_INSTALL_SCRIPT_RUN(".known_install_script_run"),
     DOTNET_FRAMEWORK_40_RUN(".dotnet_framework_40_run"),
     DOTNET_FRAMEWORK_RUN(".dotnet_framework_run"),
-    STEAM_CEG_WRAPPED(".steam_ceg_wrapped"),
     PHYSX_INSTALLED(".physx_installed"),
     OPENAL_INSTALLED(".openal_installed"),
     XNA_INSTALLED(".xna_installed"),

@@ -11,8 +11,8 @@ import com.winlator.container.Container
  *   client in headless mode, the configuration known to run it.
  * - 32-bit D3D9 under WoW64, so address space is tight: use DXVK rather than WineD3D's GL -> zink
  *   chain, tested on 2.4.1-gplasync (the version isn't pinned, so another can be tried; DXVK 2.x unmaps the managed textures it isn't using, which 1.x
- *   keeps mapped in the game's 4 GB; an intro-movie crash once blamed on it was a damaged
- *   en_frontend.ff that Verify Files repaired). Report 1 GB of VRAM (d3d9.maxAvailableMemory, which
+ *   keeps mapped in the game's 4 GB; an intro-movie crash once blamed on it went away
+ *   with Verify Files, which puts Steam's executable back, see SteamCeg). Report 1 GB of VRAM (d3d9.maxAvailableMemory, which
  *   DXVK 1.x only reads from dxvk.conf) so the engine sizes its pools for a 32-bit process, and make
  *   the process large-address-aware (4 GB instead of 2 GB).
  * - X11 display server: under the gamescope session (the Adreno default) the game's Vulkan bypasses the

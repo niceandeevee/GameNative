@@ -61,9 +61,11 @@ import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.DepotManifestFiles
 import app.gamenative.utils.FileUtils
+import app.gamenative.utils.GameFileLog
 import app.gamenative.utils.LicenseSerializer
 import app.gamenative.utils.LsfgVkManager
 import app.gamenative.utils.MarkerUtils
+import app.gamenative.utils.SteamCeg
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.asyncIsolated
 import app.gamenative.utils.CURRENT_UFS_PARSE_VERSION
@@ -99,7 +101,6 @@ import `in`.dragonbra.javasteam.steam.authentication.AuthenticationException
 import `in`.dragonbra.javasteam.steam.authentication.IAuthenticator
 import `in`.dragonbra.javasteam.steam.authentication.IChallengeUrlChanged
 import `in`.dragonbra.javasteam.steam.authentication.QrAuthSession
-import `in`.dragonbra.javasteam.steam.discovery.FileServerListProvider
 import `in`.dragonbra.javasteam.steam.discovery.ServerQuality
 import `in`.dragonbra.javasteam.steam.handlers.steamapps.GamePlayedInfo
 import `in`.dragonbra.javasteam.steam.handlers.steamapps.License
@@ -310,6 +311,7 @@ class SteamService : Service(), IChallengeUrlChanged {
     }
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + scopeExceptionHandler)
     private var reconnectJob: Job? = null
+    private var connectJob: Job? = null
     private var offlineAchievementSyncJob: Job? = null
     private val pendingSyncAppIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val pendingSyncFileLock = Any()
@@ -358,6 +360,7 @@ class SteamService : Service(), IChallengeUrlChanged {
          */
         var responseTimeout = 120.seconds
 
+        private const val BACKGROUND_STOP_DELAY_MS = 60_000L
         private val PROTOCOL_TYPES = EnumSet.of(ProtocolTypes.WEB_SOCKET)
 
         internal var instance: SteamService? = null
@@ -548,8 +551,8 @@ class SteamService : Service(), IChallengeUrlChanged {
             instance?._isHandlingConflict?.set(false)
         }
 
-        private val serverListPath: String
-            get() = Paths.get(DownloadService.baseCacheDirPath, "server_list.bin").pathString
+        internal val serverListFile: File
+            get() = File(DownloadService.baseCacheDirPath, "server_list.bin")
 
         val internalAppInstallPath: String
             get() = Paths.get(DownloadService.baseDataDirPath, "Steam", "steamapps", "common").pathString
@@ -1696,7 +1699,7 @@ class SteamService : Service(), IChallengeUrlChanged {
             val appDirPath = getAppDirPath(appId)
             MarkerUtils.removeMarker(appDirPath, Marker.STEAM_DLL_REPLACED)
             MarkerUtils.removeMarker(appDirPath, Marker.STEAM_COLDCLIENT_USED)
-            MarkerUtils.removeMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)
+            SteamCeg.forget(appDirPath, appId)
             downloadInfo?.clearPersistedBytesDownloaded(appDirPath)
         }
 
@@ -2460,8 +2463,10 @@ class SteamService : Service(), IChallengeUrlChanged {
                     MarkerUtils.addMarker(appDirPath, Marker.DOWNLOAD_COMPLETE_MARKER)
                     MarkerUtils.removeMarker(appDirPath, Marker.STEAM_DLL_REPLACED)
                     MarkerUtils.removeMarker(appDirPath, Marker.STEAM_COLDCLIENT_USED)
-                    MarkerUtils.removeMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)
+                    SteamCeg.forget(appDirPath, downloadInfo.gameId)
                 }
+                // Names every file a verify or an update wrote, which the app log loses at the next app start.
+                instance?.let { GameFileLog.record(it, "${GameSource.STEAM.name}_${downloadInfo.gameId}", File(appDirPath), null, "download or verify") }
 
                 // clean up DB record BEFORE notifying UI to avoid stale "Resume" button
                 instance?.downloadingAppInfoDao?.deleteApp(downloadInfo.gameId)
@@ -3250,6 +3255,28 @@ class SteamService : Service(), IChallengeUrlChanged {
         // Should service auto-stop when idle (backgrounded)?
         var autoStopWhenIdle: Boolean = false
 
+        private var backgroundStopJob: Job? = null
+
+        /**
+         * Signs out of Steam once the app has been in the background for [BACKGROUND_STOP_DELAY_MS] with nothing
+         * to do. Stopping right away made every short trip out of the app (the file picker, Home) a new login.
+         */
+        fun stopAfterBackground() {
+            backgroundStopJob?.cancel()
+            backgroundStopJob = instance?.scope?.launch {
+                delay(BACKGROUND_STOP_DELAY_MS)
+                if (autoStopWhenIdle && isConnected && !hasActiveOperations() && !isLoginInProgress && !keepAlive && !isImporting) {
+                    Timber.i("Stopping SteamService - no active operations")
+                    stop()
+                }
+            }
+        }
+
+        fun cancelBackgroundStop() {
+            backgroundStopJob?.cancel()
+            backgroundStopJob = null
+        }
+
         suspend fun isUpdatePending(
             appId: Int,
             branch: String = "public",
@@ -3830,12 +3857,10 @@ class SteamService : Service(), IChallengeUrlChanged {
         }
 
         if (!isRunning) {
-            Timber.i("Using server list path: $serverListPath")
-
             val configuration = SteamConfiguration.create {
                 it.withProtocolTypes(PROTOCOL_TYPES)
                 it.withCellID(PrefManager.cellId)
-                it.withServerListProvider(FileServerListProvider(File(serverListPath)))
+                it.withServerListProvider(SteamServerListProvider(serverListFile))
                 it.withConnectionTimeout(60000L)
                 it.withHttpClient(
                     OkHttpClient.Builder()
@@ -3963,7 +3988,9 @@ class SteamService : Service(), IChallengeUrlChanged {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun connectToSteam() {
-        CoroutineScope(Dispatchers.Default).launch {
+        // The check below belongs to this attempt only: left running, it cut off a later one mid-connect.
+        connectJob?.cancel()
+        connectJob = scope.launch(Dispatchers.Default) {
             // this call errors out if run on the main thread
             steamClient!!.connect()
 
@@ -4016,6 +4043,7 @@ class SteamService : Service(), IChallengeUrlChanged {
         isLoggingOut = false
         isWaitingForQRAuth = false
 
+        connectJob?.cancel()
         steamClient = null
         _steamUser = null
         _steamApps = null

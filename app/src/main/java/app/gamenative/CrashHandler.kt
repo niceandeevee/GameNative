@@ -29,9 +29,10 @@ class CrashHandler(
             get() = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault()).format(Date())
 
         /**
-         * Logcat command
+         * Logcat of this app's user: the game's own processes too (their crashes are only reported there),
+         * and earlier runs of the app. Android gives an app nothing beyond that.
          */
-        private fun logcatCommand(count: Int): String = "logcat -d -t $count --pid=${android.os.Process.myPid()}"
+        private fun logcatCommand(count: Int): String = "logcat -d -t $count"
 
         fun initialize(context: Context) {
             // a second init (each Robolectric app boot) must not wrap the previous CrashHandler, or the chain grows per boot.

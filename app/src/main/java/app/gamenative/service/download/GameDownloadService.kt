@@ -8,6 +8,7 @@ import app.gamenative.data.SteamApp
 import app.gamenative.service.SteamService
 import app.gamenative.utils.DepotManifestFiles
 import app.gamenative.utils.DownloadSpeedConfig
+import app.gamenative.utils.SteamCeg
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.generateSteamApp
 import `in`.dragonbra.javasteam.enums.EResult
@@ -104,6 +105,8 @@ object GameDownloadService {
         maxWorkers: Int,
         processWorkers: Int,
         parentScope: CoroutineScope,
+        /** Restore just these files (paths relative to [installDir]) and leave everything else alone. */
+        onlyPaths: List<String> = emptyList(),
     ): SteamRunOutcome {
         val steamClient = SteamService.instance?.steamClient
             ?: throw DownloadFailedException("Steam client not available")
@@ -207,6 +210,7 @@ object GameDownloadService {
             // store records as installed (see SteamDownloadMode).
             .put("fresh", mode != SteamDownloadMode.INSTALL)
             .put("untrusted_paths", JSONArray(patchedPaths))
+            .put("only_paths", JSONArray(onlyPaths))
             .put("max_workers", maxWorkers)
             .put("process_workers", processWorkers)
             .put("pipeline_logs", SHOW_PIPELINE_LOGS)
@@ -238,7 +242,7 @@ object GameDownloadService {
         // `patchedPaths`, and the engine never trusts those, so this run rewrote all of them — which
         // is the only condition under which deleting the backups is safe (a run with nothing to do
         // leaves the patched files on disk, so their backups are still the only way back).
-        if (resolvedDepots.isNotEmpty()) {
+        if (resolvedDepots.isNotEmpty() && onlyPaths.isEmpty()) {
             SteamUtils.clearStaleDrmBackups(installDir)
         }
 
@@ -255,6 +259,33 @@ object GameDownloadService {
                 .filterIsInstance<DepotResolution.Unavailable>()
                 .map { it.depotId },
         )
+    }
+
+    /**
+     * Puts the installed build's version of [executables] back in [installDir], and touches nothing else there.
+     * Returns whether the download ran; the caller checks the files.
+     */
+    suspend fun restoreShippedFiles(appId: Int, installDir: String, executables: List<SteamCeg.Executable>): Boolean = coroutineScope {
+        val depotIds = executables.mapTo(HashSet()) { it.depotId }
+        val depots = SteamService.getDownloadableDepots(appId).filterKeys { it in depotIds }
+        val info = DownloadInfo(jobCount = depots.size, gameId = appId, downloadingAppIds = CopyOnWriteArrayList(listOf(appId)))
+        val speedConfig = DownloadSpeedConfig()
+        val outcome = downloadSteamApp(
+            appId = appId,
+            selectedDepots = depots,
+            branch = SteamService.getInstalledApp(appId)?.branch ?: "public",
+            branchPassword = null,
+            installDir = installDir,
+            mode = SteamDownloadMode.VERIFY,
+            installedGids = DepotManifestFiles.installedManifests(installDir),
+            depotIdToIndex = depots.keys.mapIndexed { index, depotId -> depotId to index }.toMap(),
+            downloadInfo = info,
+            maxWorkers = speedConfig.maxDownloads,
+            processWorkers = speedConfig.maxDecompress,
+            parentScope = this,
+            onlyPaths = executables.map { it.path },
+        )
+        outcome.unavailableDepotIds.isEmpty() && outcome.depotsRun == depots.size
     }
 
     /**

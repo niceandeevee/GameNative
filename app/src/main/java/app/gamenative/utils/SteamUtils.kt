@@ -620,15 +620,6 @@ object SteamUtils {
                 .map { it.fileName.replace('/', '\\') }
         }
 
-    fun hasCustomExecutables(steamAppId: Int): Boolean {
-        val installedBranch = SteamService.getInstalledApp(steamAppId)?.branch ?: "public"
-        return customExecutables(
-            SteamService.getDownloadableDepots(steamAppId),
-            installedBranch,
-            SteamService.getAppDirPath(steamAppId),
-        ).isNotEmpty()
-    }
-
     private fun createAppManifest(context: Context, steamAppId: Int, language: String) {
         val steamappsDir = File(ImageFs.find(context).wineprefix, "drive_c/Program Files (x86)/Steam/steamapps")
         writeAppLibraryEntry(steamappsDir, steamAppId, language, isBaseApp = false)
@@ -1167,6 +1158,9 @@ object SteamUtils {
         val exe = File(appDirPath, executablePath.replace('\\', '/'))
         val original = File(exe.path + ".original.exe")
         if (!original.isFile || (exe.isFile && exe.length() == original.length())) return
+        // Neither the packed nor the Steamless copy: Steam rewrote it for this account (see SteamCeg).
+        val unpacked = File(exe.path + ".unpacked.exe")
+        if (exe.isFile && unpacked.isFile && exe.length() != unpacked.length()) return
         try {
             Files.copy(original.toPath(), exe.toPath(), StandardCopyOption.REPLACE_EXISTING)
             Timber.i("Restored original ${exe.name} (was still the Steamless-unpacked copy)")

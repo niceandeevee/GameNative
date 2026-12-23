@@ -276,6 +276,8 @@ fun PluviaMain(
     var hasBack by rememberSaveable { mutableStateOf(navController.previousBackStackEntry?.destination?.route != null) }
 
     var isConnecting by rememberSaveable { mutableStateOf(false) }
+    // Home may open before the Steam login finishes; it then goes online in place.
+    var steamLoggedIn by remember { mutableStateOf(SteamService.isLoggedIn) }
     var shownPendingLaunchSnackbar by rememberSaveable { mutableStateOf(false) }
     // incremented each time a launch is deferred, so the timeout restarts per request
     var pendingLaunchGeneration by rememberSaveable { mutableIntStateOf(0) }
@@ -501,6 +503,7 @@ fun PluviaMain(
                 }
 
                 MainViewModel.MainUiEvent.OnLoggedOut -> {
+                    steamLoggedIn = false
                     // Clear persisted route so next login starts fresh from Home
                     viewModel.clearPersistedRoute()
                     // Pop stack and go back to login
@@ -514,24 +517,15 @@ fun PluviaMain(
                 is MainViewModel.MainUiEvent.OnLogonEnded -> {
                     when (event.result) {
                         LoginResult.Success -> {
+                            steamLoggedIn = true
                             val pending = MainActivity.peekPendingLaunchRequest()
                             if (pending != null && !needsDeferLaunch(context, pending.appId)) {
                                 processPendingLaunch(PENDING_AFTER_SIGN_IN)
                             } else if (pending == null && PluviaApp.xEnvironment == null) {
                                 val currentRoute = navController.currentDestination?.route
-                                val targetRoute = viewModel.getPersistedRoute() ?: PluviaScreen.Home.route
                                 if (currentRoute == PluviaScreen.LoginUser.route) {
+                                    val targetRoute = viewModel.getPersistedRoute() ?: PluviaScreen.Home.route
                                     navController.navigateFromLoginIfNeeded(targetRoute, "LogonEnded")
-                                } else if (currentRoute == PluviaScreen.Home.route + "?offline={offline}") {
-                                    val isCurrentlyOffline = navController.currentBackStackEntry
-                                        ?.arguments?.getBoolean("offline") ?: false
-                                    if (isCurrentlyOffline) {
-                                        navController.navigate(PluviaScreen.Home.route + "?offline=false") {
-                                            popUpTo(PluviaScreen.Home.route + "?offline={offline}") {
-                                                inclusive = true
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1136,14 +1130,14 @@ fun PluviaMain(
                         },
                     ),
                 ) { backStackEntry ->
-                    val isOffline = backStackEntry.arguments?.getBoolean("offline") ?: false
+                    val isOffline = !steamLoggedIn && (backStackEntry.arguments?.getBoolean("offline") ?: false)
                     // The route's flag is fixed when Home opens; Steam may finish logging in while another screen is
                     // on top (e.g. Settings), so a launch checks the live login instead of trusting a stale "offline".
                     val launchOffline = { isOffline && !SteamService.isLoggedIn }
 
                     // Show update/crash/support dialogs when Home is first displayed
                     // Skip when offline with Steam credentials (avoid flash when Steam reconnects)
-                    LaunchedEffect(Unit) {
+                    LaunchedEffect(isOffline) {
                         val shouldShowDialogs = !isOffline || !SteamUtils.hasStoredCredentials()
 
                         if (shouldShowDialogs && !state.annoyingDialogShown && PluviaApp.xEnvironment == null && !SteamService.keepAlive && !MainActivity.wasLaunchedViaExternalIntent) {

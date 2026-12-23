@@ -106,6 +106,7 @@ import app.gamenative.powercontrol.ContainerAffinity
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.AchievementWatcher
 import app.gamenative.service.SteamService
+import app.gamenative.service.download.GameDownloadService
 import app.gamenative.workshop.WorkshopManager
 import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
@@ -121,6 +122,7 @@ import app.gamenative.utils.AssetUtils
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.ExtractionFingerprint
 import app.gamenative.utils.FexCodeCaches
+import app.gamenative.utils.GameFileLog
 import app.gamenative.utils.protonFixes.CommonControlsV6
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.DotNetCoreDetector
@@ -140,10 +142,9 @@ import app.gamenative.utils.RedistComponents
 import app.gamenative.utils.RedistInstallerExtractor
 import app.gamenative.utils.WinComponentInstall
 import app.gamenative.utils.BrightnessManager
-import app.gamenative.enums.Marker
-import app.gamenative.utils.MarkerUtils
 import app.gamenative.utils.OpenALRedist
 import app.gamenative.utils.PhysXLayout
+import app.gamenative.utils.SteamCeg
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineMono
@@ -3523,16 +3524,37 @@ private fun shiftXEnvironmentToContext(
 
 private fun runSteamHostCegPass(
     appId: String,
+    container: Container,
     imageFs: ImageFs,
     launcher: GuestProgramLauncherComponent,
     onGameLaunchError: ((String) -> Unit)?,
 ) {
     val steamAppId = runCatching { ContainerUtils.extractGameIdFromContainerId(appId) }.getOrNull() ?: return
     val appDirPath = SteamService.getAppDirPath(steamAppId)
-    if (MarkerUtils.hasMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)) return
-    if (!SteamUtils.hasCustomExecutables(steamAppId)) return
-
+    val appDir = File(appDirPath)
+    val environment = SteamCeg.environment(container)
+    if (SteamCeg.isCurrent(appDir, steamAppId, environment)) return
     if (launcher.envVars.has("STEAMHOST_OFFLINE")) return
+    val executables = SteamCeg.executables(appDirPath, SteamService.getDownloadableDepots(steamAppId).keys)
+    if (executables.isEmpty()) return
+
+    PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Preparing game executable..."))
+    Timber.i("Steam has to rewrite ${executables.map { it.path }} for $environment")
+    val shipped = SteamCeg.restoreShipped(appDir, executables) { missing ->
+        try {
+            SteamService.isLoggedIn && runBlocking {
+                withTimeoutOrNull(CEG_RESTORE_TIMEOUT_MS) { GameDownloadService.restoreShippedFiles(steamAppId, appDirPath, missing) } ?: false
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Could not download the shipped executables")
+            false
+        }
+    }
+    if (!shipped) {
+        // Tried again at the next launch; the files already here are the only ones there are for now.
+        Timber.w("Keeping the executables of $steamAppId from an earlier rewrite")
+        return
+    }
 
     val resultFile = File(imageFs.wineprefix, "drive_c/Program Files (x86)/Steam/steamhost_ceg_result")
     resultFile.delete()
@@ -3545,7 +3567,6 @@ private fun runSteamHostCegPass(
     val abortReason = AtomicReference<String?>(null)
     val batch = File(imageFs.wineprefix, "drive_c/steamhost_ceg.bat")
     batch.writeText("@\"C:\\Program Files (x86)\\Steam\\steam.exe\"\r\n")
-    PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Preparing game executable..."))
     launcher.envVars.put("STEAMHOST_CEG_ONLY", "1")
     val passStartedAt = System.currentTimeMillis()
     val pollProgress = AtomicBoolean(true)
@@ -3605,15 +3626,22 @@ private fun runSteamHostCegPass(
     val result = runCatching { resultFile.readText().trim() }.getOrDefault("")
     Timber.i("steamhost CEG pass result: '$result'")
     if (result == "ok") {
-        MarkerUtils.addMarker(appDirPath, Marker.STEAM_CEG_WRAPPED)
+        SteamCeg.saveRecord(appDir, steamAppId, environment, executables)
     } else {
         val reason = abortReason.get() ?: result.ifEmpty { "steamhost gave no result" }
+        if (SteamCeg.restorePrevious(appDir, executables)) {
+            Timber.w("Steam could not prepare the game executable ($reason), using the previous one")
+            return
+        }
         onGameLaunchError?.invoke("Steam could not prepare the game executable ($reason)")
     }
 }
 
 /** How long the CEG pass may go without any steamhost status or download progress before it is abandoned. */
 private const val CEG_STALL_TIMEOUT_MS = 5 * 60_000L
+
+/** How long putting the shipped executables back (a few megabytes) may take before the launch goes on without. */
+private const val CEG_RESTORE_TIMEOUT_MS = 2 * 60_000L
 
 private fun cegSplashText(progressFile: File, status: String, startedAt: Long): String {
     val elapsed = (System.currentTimeMillis() - startedAt) / 1000
@@ -3769,6 +3797,9 @@ private fun setupXEnvironment(
     var preInstallCommands: List<PreInstallSteps.PreInstallCommand> = emptyList()
     var gameExecutable = ""
 
+    // Before the fixes below write into the game folder.
+    GameFileLog.record(context, appId, PreInstallSteps.getGameDir(container), container, "launch")
+    GameFileLog.startWatching(context, appId)
     try {
         GameFixesRegistry.applyFor(context, appId, container)
     } catch (e: Exception) {
@@ -3920,7 +3951,7 @@ private fun setupXEnvironment(
         )
         // Hybrid runs the game's files as shipped; the pass rewrites the executable.
         if (container.isLaunchRealSteam && gameSource == GameSource.STEAM && !bootToContainer && !LinuxFexHybrid.isEnabled(container)) {
-            runSteamHostCegPass(appId, imageFs, guestProgramLauncherComponent, onGameLaunchError)
+            runSteamHostCegPass(appId, container, imageFs, guestProgramLauncherComponent, onGameLaunchError)
         }
         if (preInstallCommands.isNotEmpty()) {
             PreInstallSteps.beforeStep(container, preInstallCommands.first().marker)
@@ -4469,11 +4500,13 @@ private fun exit(
     releasePanelRefreshListener()
 
     GameNativeDrm.nativeStop()
+    GameFileLog.stopWatching()
     PluviaApp.shutdownEnvironment()
 
     // FEX writes its code maps as it goes and flushes on a normal guest exit. Compile them into code
     // caches on the device once the environment is down; nothing is uploaded.
     (frameRating?.context ?: PluviaApp.xServerView?.context)?.applicationContext?.let { appContext ->
+        GameFileLog.record(appContext, appId, PreInstallSteps.getGameDir(container), container, "exit")
         val sessionLauncher = FexCodeCaches.endSession(container)
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { FexCodeCaches.afterSession(appContext, container, sessionLauncher) }

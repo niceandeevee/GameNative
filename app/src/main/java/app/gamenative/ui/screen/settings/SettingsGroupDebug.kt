@@ -43,6 +43,7 @@ import kotlinx.serialization.json.Json
 import app.gamenative.ui.component.dialog.WineDebugChannelsDialog
 import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.FexCodeCaches
+import app.gamenative.utils.GameFileLog
 import app.gamenative.utils.NativeXAudioRepair
 import app.gamenative.utils.SteamContainerLogs
 
@@ -124,7 +125,7 @@ fun SettingsGroupDebug() {
     ) { resultUri ->
         try {
             resultUri?.let {
-                val logs = CrashHandler.getAppLogs(20000)
+                val logs = CrashHandler.getAppLogs(40000)
                 // The logcat only covers this process. When the previous one died (ANR, native crash),
                 // append the stack dump Android kept for it, which shows where the app was stuck.
                 val exitTrace = AppExitRecorder.newestHardExit(context, System.currentTimeMillis() - EXIT_TRACE_WINDOW_MS)
@@ -144,6 +145,10 @@ fun SettingsGroupDebug() {
                     NativeXAudioRepair.logFile(context).takeIf { it.isFile }?.let { setup ->
                         outputStream.write("\n\n===== Last launch setup =====\n".toByteArray())
                         outputStream.write(setup.readBytes())
+                    }
+                    GameFileLog.logFile(context).takeIf { it.isFile }?.let { file ->
+                        outputStream.write("\n\n===== Game file changes and game processes =====\n".toByteArray())
+                        outputStream.write(file.readBytes())
                     }
                     FexCodeCaches.failureReport(context).takeIf { it.isFile }?.let { report ->
                         outputStream.write("\n\n===== Last FEX code cache failures =====\n".toByteArray())

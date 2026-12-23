@@ -15,6 +15,7 @@ import app.gamenative.mods.NexusAuthManager
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.service.ActiveGameRegistry
 import app.gamenative.service.DownloadService
+import app.gamenative.service.SteamServerListProvider
 import app.gamenative.service.SteamService
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
 import app.gamenative.utils.ObsoleteFilesCleanup
@@ -95,6 +96,11 @@ class PluviaApp : Application() {
                 onProgressUpdate = null,
                 onComplete = null
             )
+        }
+
+        // Ready by the time the Steam service connects, a few hundred milliseconds from now.
+        if (Build.FINGERPRINT != "robolectric") {
+            appScope.launch { SteamServerListProvider.prefetchFirstServer(SteamService.serverListFile) }
         }
 
         // Remove downloads and installs of features this build no longer has (once per update)

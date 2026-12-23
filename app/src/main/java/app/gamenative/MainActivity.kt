@@ -520,6 +520,7 @@ class MainActivity : ComponentActivity() {
 
         // disable auto-stop when returning to foreground
         SteamService.autoStopWhenIdle = false
+        SteamService.cancelBackgroundStop()
 
         // Resume game according to the active suspend policy.
         if (hasReadyGameLifecycleState("resume")) {
@@ -637,17 +638,7 @@ class MainActivity : ComponentActivity() {
             SteamService.keepAlive,
             SteamService.isImporting,
         )
-        // stop SteamService only if no downloads or sync are in progress
-        if (!isChangingConfigurations &&
-            SteamService.isConnected &&
-            !SteamService.hasActiveOperations() &&
-            !SteamService.isLoginInProgress &&
-            !SteamService.keepAlive &&
-            !SteamService.isImporting
-        ) {
-            Timber.i("Stopping SteamService - no active operations")
-            SteamService.stop()
-        }
+        if (!isChangingConfigurations) SteamService.stopAfterBackground()
 
 
     }

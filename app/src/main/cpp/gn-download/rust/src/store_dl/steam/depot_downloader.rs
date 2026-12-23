@@ -387,6 +387,7 @@ pub fn download_resolved_depots(
         ca_bundle_path,
         fresh,
         &[],
+        &[],
         max_workers,
         max_process_workers,
         None,
@@ -416,6 +417,7 @@ pub fn download_resolved_depots_with_cancel(
         ca_bundle_path,
         fresh,
         &[],
+        &[],
         max_workers,
         max_process_workers,
         cancel,
@@ -435,6 +437,9 @@ pub fn download_resolved_depots_with_cancel_progress(
     ca_bundle_path: &str,
     fresh: bool,
     untrusted_paths: &[String],
+    // Restore just these files (install-relative, any separator or case) and leave the rest of the tree
+    // and the depot store as they are. Empty = the whole depot.
+    only_paths: &[String],
     max_workers: u32,
     max_process_workers: u32,
     cancel: Option<&AtomicBool>,
@@ -637,19 +642,34 @@ cannot be enumerated for ownership",
         }
     }
 
+    let only_paths: HashSet<String> = only_paths
+        .iter()
+        .map(|path| crate::store_dl::steam::depot_writer::folded_entry_key(path))
+        .collect();
+
     // ── Phase 2: all metadata resolved — download the depots in order.
-    for (depot, manifest) in resolved {
+    for (depot, mut manifest) in resolved {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
             return DepotDownloadResult::fail("cancelled");
         }
         let depot_id = depot.depot_id;
+        // A restore writes a few files of the build that is already installed, so the depot is neither
+        // marked as in flight nor promoted, and nothing is swept.
+        let restoring = !only_paths.is_empty();
+        if restoring {
+            keep_only_files(&mut manifest, &only_paths);
+            if manifest.files.is_empty() {
+                depots_done += 1;
+                continue;
+            }
+        }
         // The build this depot is at: the gid in `completed/`'s filename is the record, and only a
         // promotion ever rewrites it — so unlike the old pointer file it cannot be blanked by the run
         // that is about to read it. This is what the delta and the sweep diff against.
         let previous_manifest_id = cfg.installed_manifest(depot_id);
         // Read the interrupted flag BEFORE marking this run, or we would read our own marker.
         let interrupted = cfg.interrupted(depot_id);
-        if !cfg.begin_depot(depot.depot_id, depot.manifest_id) {
+        if !restoring && !cfg.begin_depot(depot.depot_id, depot.manifest_id) {
             return DepotDownloadResult::fail(format!(
                 "download: depot store begin failed for depot {}",
                 depot.depot_id
@@ -660,11 +680,12 @@ cannot be enumerated for ownership",
         // installed one (a verify), or a previous run for this depot was interrupted — in which case
         // the tree may hold part of a build that is neither the completed nor the requested one, and
         // a file that run half-rewrote could look unchanged to the delta. Walk those in full.
-        let previous = if previous_manifest_id == 0
+        let previous = if restoring
+            || previous_manifest_id == 0
             || previous_manifest_id == depot.manifest_id
             || interrupted
         {
-            if interrupted {
+            if interrupted && !restoring {
                 if let Some(log) = log {
                     log(&format!(
                         "depot-delta depot={depot_id} skipped: a previous run for this depot was \
@@ -842,7 +863,7 @@ chunks_trusted={}",
         // This depot's writes succeeded, so the target manifest becomes the installed record —
         // `completed/<depot>_<gid>.manifest`, which is also what the next run diffs against and what
         // VERIFY reads. Anything the manifest promised is on disk now; before this point it is not.
-        if !cfg.finish_depot(depot.depot_id, depot.manifest_id) {
+        if !restoring && !cfg.finish_depot(depot.depot_id, depot.manifest_id) {
             return DepotDownloadResult::fail(format!(
                 "download: depot store finish failed for depot {}",
                 depot.depot_id
@@ -1086,6 +1107,15 @@ fn has_file_ancestor(key: &str, files: &HashMap<String, u32>) -> bool {
         from = cut + 1;
     }
     false
+}
+
+/// Drops every manifest entry that is not one of `keep` (folded keys).
+fn keep_only_files(manifest: &mut ContentManifest, keep: &HashSet<String>) {
+    manifest.files.retain(|file| {
+        keep.contains(&crate::store_dl::steam::depot_writer::folded_entry_key(
+            &file.filename,
+        ))
+    });
 }
 
 /// The files this run must NOT touch: the previous build's manifest proves their bytes already match,
@@ -1403,6 +1433,7 @@ mod tests {
             "",
             true, // walked: the manifest diff and the per-chunk re-hash decide the work
             &[],
+            &[],
             4,
             4,
             None,
@@ -1446,6 +1477,56 @@ mod tests {
         assert_eq!(skipped.depots_completed, 0);
         assert_eq!(skipped.depots_skipped, 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A restore touches the named files only: no other file, and nothing in the depot store.
+    #[test]
+    fn restore_writes_only_the_named_files() {
+        for (only, expected) in [("EMPTY.bin", true), ("other.exe", false)] {
+            let dir = temp_dir("restore_only_named_files");
+            let config_dir = config_dir_path(&dir);
+            let store = DepotConfigStore::load(&config_dir);
+            fs::create_dir_all(store.completed_dir()).unwrap();
+            fs::write(
+                store.completed_manifest_path(100, 555),
+                raw_layout_manifest(100, 555, "empty.bin", 5),
+            )
+            .unwrap();
+
+            let result = download_resolved_depots_with_cancel_progress(
+                dir.to_str().unwrap(),
+                &[ResolvedDepotSpec {
+                    depot_id: 100,
+                    manifest_id: 555,
+                    depot_key: vec![1u8; 32],
+                    manifest_request_code: 0,
+                }],
+                &[CContentServerDirectoryServerInfo {
+                    host: "cdn.example".into(),
+                    https_support: "mandatory".into(),
+                    ..Default::default()
+                }],
+                "",
+                true,
+                &[],
+                &[only.to_string()],
+                4,
+                4,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+
+            assert!(result.success, "{}", result.error);
+            assert_eq!(dir.join("empty.bin").exists(), expected, "{only}");
+            let cfg = DepotConfigStore::load(&config_dir);
+            assert_eq!(cfg.installed_manifest(100), 555);
+            assert!(!cfg.interrupted(100));
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     /// The update delta is a manifest diff: a file whose path, size and content hash are the same in

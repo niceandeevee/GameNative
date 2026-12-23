@@ -91,3 +91,16 @@ Short state so a lost conversation context costs one file read, not a transcript
   the original's when porting: `git apply` placed the receive fast path in the send functions once, without an error.
 - Proton under qemu-user in an Android 36 system image: starts and loads its DLLs, then wineserver stops on
   `__seq == __obj->seq` in create_desktop. Seen with tuned 6 too, which works on the phone; the cause was not found.
+
+## Steam-rewritten executables, game-file log, login (2026-12-23)
+
+- Black Ops SP and MP both crashed at the menu after the new APK (Proton tuned 7) until Verify Files. The MP verify
+  replaced only `BlackOpsMP.exe` (and a user mod file, put back at launch), so the rewritten (CEG) executable is the
+  suspect; what in it broke is not proven. MachineGuid is the same in the Proton prefix packs.
+- `SteamCeg`: one record per game (`.steam_ceg/<appId>.json`: Proton, FEX, exe size and time), replacing the
+  folder-wide `.steam_ceg_wrapped`. On a mismatch the shipped exe is restored (kept copy, else a download of just those
+  files: plan field `only_paths`) and Steam rewrites it. Offline or on failure the previous exe is used.
+- `GameFileLog`: changed files and versions between launch, exit and download; game processes' end and memory. In the
+  exported log, which now covers the game's own processes too.
+- Login: JavaSteam looked up all ~41 saved servers one by one (0.2-5.5 s); `SteamServerListProvider` doesn't. Home goes
+  online in place instead of being rebuilt. Leaving the app signs out after 1 minute.

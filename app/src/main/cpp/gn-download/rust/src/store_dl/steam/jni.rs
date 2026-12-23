@@ -15,6 +15,8 @@
 //!   "install_dir": "/…/GameNative/SteamLibrary/steamapps/common/<App>",
 //!   "ca_bundle_path": "",
 //!   "fresh": false,
+//!   "untrusted_paths": ["Game.exe"],
+//!   "only_paths": [],
 //!   "max_workers": 8,
 //!   "process_workers": 4,
 //!   "servers": [{"host": "cache1-xxx.steamcontent.com", "vhost": "", "https_support": "mandatory", "steam_china_only": false}],
@@ -420,16 +422,20 @@ pub extern "system" fn Java_app_gamenative_service_download_NativeSteamDownload_
         .unwrap_or(false);
     // Files the app patched (DRM) — the delta must never trust them, whatever the manifests say.
     // Absent = none, which is the case for every non-Steam caller.
-    let untrusted_paths: Vec<String> = plan
-        .get("untrusted_paths")
-        .and_then(|v| v.as_array())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+    let get_paths = |key: &str| -> Vec<String> {
+        plan.get(key)
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let untrusted_paths = get_paths("untrusted_paths");
+    // Restore just these files of the installed build. Absent = the whole depot.
+    let only_paths = get_paths("only_paths");
     // Opt-in engine diagnostics → logcat (GN_STEAM_DL). Absent = silent.
     let pipeline_logs = plan
         .get("pipeline_logs")
@@ -509,6 +515,7 @@ pub extern "system" fn Java_app_gamenative_service_download_NativeSteamDownload_
             &ca_bundle_path,
             fresh,
             &untrusted_paths,
+            &only_paths,
             max_workers,
             process_workers,
             Some(cancel.as_ref()),
