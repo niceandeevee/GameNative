@@ -198,10 +198,10 @@ index c7d5ad806f..e020a61f4a 100644
      SERVER_START_REQ( recv_socket )
      {
          req->force_async = force_async;
-@@ -1392,9 +1515,12 @@ static NTSTATUS sock_send( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, voi
-         wait_handle = wine_server_ptr_handle( reply->wait );
+@@ -1055,9 +1178,12 @@ static NTSTATUS sock_recv( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, voi
          options     = reply->options;
          nonblocking = reply->nonblocking;
+         async->ctrlrecv_options = reply->ctrlrecv_options;
 +        poll_fastpath = reply->poll_fastpath;
      }
      SERVER_END_REQ;
@@ -333,10 +333,10 @@ index 2aef2a1357..9227e961e0 100644
      sock->pending_events &= ~(req->oob ? AFD_POLL_OOB : AFD_POLL_READ);
      sock->reported_events &= ~(req->oob ? AFD_POLL_OOB : AFD_POLL_READ);
  
-@@ -4287,6 +4312,7 @@ DECL_HANDLER(send_socket)
-         reply->wait = async_handoff( async, NULL, 0 );
+@@ -4162,6 +4187,7 @@ DECL_HANDLER(recv_socket)
          reply->options = get_fd_options( fd );
          reply->nonblocking = sock->nonblocking;
+         reply->ctrlrecv_options = sock->ctrlrecv_options;
 +        reply->poll_fastpath = poll_fastpath;
          release_object( async );
      }
