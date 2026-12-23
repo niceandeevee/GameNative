@@ -377,6 +377,7 @@ int main(int argc, char** argv) {
         vkQueueWaitIdle(q);
     }
     vkDeviceWaitIdle(dev); XSync(dpy, False);
+    usleep(300000); // the swapchain's own thread may not have shown the last frame yet
     XImage* xi = XGetImage(dpy, win, 0, 0, W, H, AllPlanes, ZPixmap);
     auto px = [&](int x, int y) { unsigned long p = XGetPixel(xi, x, y); return (int) ((p >> 16) & 255); };
     int l = px(W / 4, H / 2), r = px(3 * W / 4, H / 2);

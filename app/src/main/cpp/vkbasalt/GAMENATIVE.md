@@ -80,4 +80,17 @@ Changes from upstream:
 - Parser: non-square matrix type names (`float2x3`, `int4x2`, ...) are accepted (Glamarye Fast Effects uses them).
 - A shader file that can't be opened is reported with the OS reason (`cannot open: <strerror>`).
 
+- Less GPU work for the same picture, for any effect:
+  - `pass_analysis` reads each technique's SPIR-V with the configured values filled in. A pass that writes
+    the picture back unchanged or discards every pixel is left out; one whose result never changes (no
+    inputs, uniforms or blending, or only textures from files) is drawn in the first frame only. The log
+    names them ("left out", "runs once").
+  - Between two effects the image stays in SHADER_READ_ONLY with no barrier of its own (`Effect::setPlace`);
+    only the ends of the chain are handed over in PRESENT_SRC.
+  - The stencil image exists only for techniques that use a stencil, and the render pass dependencies name
+    only what a pass has (stencil, mips). SMAA's last pass and the simple effects no longer clear first.
+- GPU timer (`gpuTimer = off` turns it off): one present in 16 uses a second set of command buffers with
+  timestamps, and every 40 of those the log gets "gpu timer: ms per frame" by effect and for the slowest
+  passes. Results are never waited for.
+
 Rebuild the shipped binary with `build-android.sh`.

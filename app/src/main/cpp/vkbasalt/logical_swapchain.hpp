@@ -27,6 +27,10 @@ namespace vkBasalt
         std::vector<VkImage>                 fakeImages;
         std::vector<VkCommandBuffer>         commandBuffersEffect;
         std::vector<VkCommandBuffer>         commandBuffersNoEffect;
+        std::vector<VkCommandBuffer>         commandBuffersTimed; // the effects with GPU timestamps (empty: timer off)
+        std::unique_ptr<GpuTimer>            timer;
+        std::vector<VkCommandBuffer>         commandBufferOnce;    // the first frame, with the passes that run once
+        bool                                 firstRunDone = false;
         std::vector<VkSemaphore>             semaphores;
         std::vector<std::shared_ptr<Effect>> effects;
         std::shared_ptr<Effect>              defaultTransfer;

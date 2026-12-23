@@ -107,19 +107,30 @@ namespace vkBasalt
                          stagingBufferMemory);
         }
 
-        stencilFormat = getStencilFormat(pLogicalDevice);
-        Logger::debug("Stencil Format: " + std::to_string(stencilFormat));
-        textureMemory.push_back(VK_NULL_HANDLE);
-        stencilImage = createImages(pLogicalDevice,
-                                    1,
-                                    {imageExtent.width, imageExtent.height, 1},
-                                    stencilFormat,
-                                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                    textureMemory.back())[0];
+        dropPointlessPasses();
 
-        stencilImageView = createImageViews(
-            pLogicalDevice, stencilFormat, {stencilImage}, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)[0];
+        // Only passes that use the stencil get one: attached to every full-size pass it was loaded, stored and
+        // waited for each time.
+        auto& passes = module.techniques[techniqueIndex].passes;
+        if (std::any_of(passes.begin(), passes.end(), [](const auto& pass) { return pass.stencil_enable; }))
+        {
+            stencilFormat = getStencilFormat(pLogicalDevice);
+            Logger::debug("Stencil Format: " + std::to_string(stencilFormat));
+            textureMemory.push_back(VK_NULL_HANDLE);
+            stencilImage = createImages(pLogicalDevice,
+                                        1,
+                                        {imageExtent.width, imageExtent.height, 1},
+                                        stencilFormat,
+                                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                        textureMemory.back())[0];
+
+            stencilImageView = createImageViews(pLogicalDevice,
+                                                stencilFormat,
+                                                {stencilImage},
+                                                VK_IMAGE_VIEW_TYPE_2D,
+                                                VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)[0];
+        }
 
         std::vector<std::vector<VkImageView>> imageViewVector;
 
@@ -509,7 +520,7 @@ namespace vkBasalt
 
             uint32_t depthAttachmentCount = 0;
 
-            if (scissor.extent.width == imageExtent.width && scissor.extent.height == imageExtent.height)
+            if (pass.stencil_enable && scissor.extent.width == imageExtent.width && scissor.extent.height == imageExtent.height)
             {
                 depthAttachmentCount = 1;
 
@@ -554,14 +565,23 @@ namespace vkBasalt
             VkSubpassDependency subpassDependency;
             subpassDependency.srcSubpass      = VK_SUBPASS_EXTERNAL;
             subpassDependency.dstSubpass      = 0;
-            // earlier passes wrote (or sampled) these targets; LOAD reads them and the stencil is tested
-            subpassDependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
-                                             | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-            subpassDependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
-                                             | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-            subpassDependency.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-            subpassDependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
-                                              | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            // earlier passes wrote (or sampled) these targets; LOAD reads them and the stencil is tested.
+            // Only what the pass has is waited for: each further kind of access is another cache to flush.
+            const bool stencil = depthAttachmentCount != 0;
+            const bool mips    = std::any_of(
+                currentRenderTargets.begin(), currentRenderTargets.end(), [&](const auto& name) { return textureMipLevels[name] > 1; });
+            const VkPipelineStageFlags colorStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            const VkPipelineStageFlags testStages =
+                stencil ? VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT : 0;
+            const VkAccessFlags stencilWrite  = stencil ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
+            const VkAccessFlags stencilAccess = stencil ? stencilWrite | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0;
+            const VkAccessFlags colorAccess   = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+            subpassDependency.srcStageMask =
+                colorStage | testStages | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | (mips ? VK_PIPELINE_STAGE_TRANSFER_BIT : 0);
+            subpassDependency.dstStageMask  = colorStage | testStages;
+            subpassDependency.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | stencilWrite | (mips ? VK_ACCESS_TRANSFER_WRITE_BIT : 0);
+            subpassDependency.dstAccessMask = colorAccess | stencilAccess;
             subpassDependency.dependencyFlags = 0;
 
             VkRenderPassCreateInfo renderPassCreateInfo;
@@ -576,13 +596,10 @@ namespace vkBasalt
             VkSubpassDependency subpassDependencies[2] = {subpassDependency, subpassDependency};
             subpassDependencies[1].srcSubpass    = 0;
             subpassDependencies[1].dstSubpass    = VK_SUBPASS_EXTERNAL;
-            subpassDependencies[1].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-            subpassDependencies[1].dstStageMask  = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
-                                                  | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-            subpassDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-            subpassDependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
-                                                  | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
-                                                  | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            subpassDependencies[1].srcStageMask  = colorStage | testStages;
+            subpassDependencies[1].dstStageMask  = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | testStages | (mips ? VK_PIPELINE_STAGE_TRANSFER_BIT : 0);
+            subpassDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | stencilWrite;
+            subpassDependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | stencilAccess | (mips ? VK_ACCESS_TRANSFER_READ_BIT : 0);
             renderPassCreateInfo.dependencyCount = 2;
             renderPassCreateInfo.pDependencies   = subpassDependencies;
 
@@ -609,11 +626,10 @@ namespace vkBasalt
             {
                 std::vector<VkImageView> backBufferImageViews = pass.srgb_write_enable ? backBufferImageViewsSRGB : backBufferImageViewsUNORM;
                 std::vector<VkImageView> outputImageViews     = pass.srgb_write_enable ? outputImageViewsSRGB : outputImageViewsUNORM;
-                framebuffers.push_back(createFramebuffers(
-                    pLogicalDevice,
-                    renderPass,
-                    imageExtent,
-                    {outputToBackBuffer ? backBufferImageViews : outputImageViews, std::vector<VkImageView>(inputImages.size(), stencilImageView)}));
+                std::vector<std::vector<VkImageView>> views = {outputToBackBuffer ? backBufferImageViews : outputImageViews};
+                if (stencil)
+                    views.push_back(std::vector<VkImageView>(inputImages.size(), stencilImageView));
+                framebuffers.push_back(createFramebuffers(pLogicalDevice, renderPass, imageExtent, views));
                 outputToBackBuffer = !outputToBackBuffer;
                 switchSamplers.push_back(true);
             }
@@ -915,116 +931,168 @@ namespace vkBasalt
             }
         }
     }
+    // Leaves out passes whose result is certain without running them: one that writes the picture back as it
+    // was (qUINT Lightroom's histogram display while it is off) or discards every pixel. A pass that writes the
+    // same thing every frame (Lightroom's colour table) is run once instead.
+    void ReshadeEffect::dropPointlessPasses()
+    {
+        std::unordered_map<uint32_t, uint32_t> specValues;
+        for (uint32_t specId = 0; specId < module.spec_constants.size(); specId++)
+        {
+            const auto& option = module.spec_constants[specId];
+            if (option.name.empty() || pConfig->getOption<std::string>(option.name).empty())
+                continue;
+            uint32_t bits = 0;
+            if (option.type.base == reshadefx::type::t_bool)
+                bits = pConfig->getOption<bool>(option.name);
+            else if (option.type.base == reshadefx::type::t_float)
+            {
+                const float value = pConfig->getOption<float>(option.name);
+                std::memcpy(&bits, &value, sizeof(bits));
+            }
+            else
+                bits = uint32_t(pConfig->getOption<int32_t>(option.name));
+            specValues[specId] = bits;
+        }
+
+        std::unordered_map<std::string, bool> fromFile; // by texture
+        std::unordered_set<uint32_t>          pictureBindings;
+        std::unordered_map<uint32_t, bool>    fixedBinding; // samples a texture that is loaded from a file
+        for (const auto& texture : module.textures)
+            fromFile[texture.unique_name] = std::any_of(
+                texture.annotations.begin(), texture.annotations.end(), [](const auto& a) { return a.name == "source"; });
+        for (const auto& sampler : module.samplers)
+        {
+            fixedBinding[sampler.binding] = fromFile[sampler.texture_name];
+            for (const auto& texture : module.textures)
+                if (texture.unique_name == sampler.texture_name && texture.semantic == "COLOR" && !sampler.srgb)
+                    pictureBindings.insert(sampler.binding);
+        }
+
+        const PassAnalysis analysis(module.spirv, specValues, pictureBindings);
+        auto&              passes = module.techniques[techniqueIndex].passes;
+
+        std::unordered_map<std::string, int> writers;
+        int                                  pictureWrites = 0;
+        for (const auto& pass : passes)
+        {
+            pictureWrites += pass.render_target_names[0].empty();
+            for (const auto& target : pass.render_target_names)
+                if (!target.empty())
+                    writers[target]++;
+        }
+
+        for (auto pass = passes.begin(); pass != passes.end();)
+        {
+            const bool     toPicture = pass->render_target_names[0].empty();
+            const bool     plain     = !pass->blend_enable && !pass->stencil_enable && pass->color_write_mask == 0xF;
+            const PassKind kind      = analysis.kind(pass->vs_entry_point, pass->ps_entry_point);
+            // the effect must still write the picture once
+            if ((kind == PassKind::CopiesPicture && toPicture && plain && !pass->srgb_write_enable && pictureWrites > 1)
+                || (kind == PassKind::WritesNothing && !toPicture && !pass->clear_render_targets && !pass->stencil_enable))
+            {
+                Logger::info(effectName + ": pass " + pass->ps_entry_point
+                             + (toPicture ? " left out: it copies the picture unchanged" : " left out: it draws nothing"));
+                pictureWrites -= toPicture;
+                pass = passes.erase(pass);
+                continue;
+            }
+
+            bool once = !toPicture && plain && kind != PassKind::WritesNothing;
+            for (const auto& target : pass->render_target_names)
+                once &= target.empty() || writers[target] == 1;
+            if (once && kind != PassKind::WritesConstant)
+            {
+                const PassAnalysis::Reads vertex = analysis.reads(pass->vs_entry_point), fragment = analysis.reads(pass->ps_entry_point);
+                once = !vertex.uniforms && !fragment.uniforms && !fragment.discards;
+                for (const auto* reads : {&vertex.samplers, &fragment.samplers})
+                    for (uint32_t binding : *reads)
+                        once &= fixedBinding[binding];
+            }
+            if (once)
+                Logger::info(effectName + ": pass " + pass->ps_entry_point + " runs once: its result never changes");
+            runsOnce.push_back(once);
+            ++pass;
+        }
+    }
+
+    bool ReshadeEffect::hasFirstRun() const
+    {
+        return std::find(runsOnce.begin(), runsOnce.end(), true) != runsOnce.end();
+    }
+
+    std::vector<std::string> ReshadeEffect::passNames() const
+    {
+        std::vector<std::string> names;
+        for (size_t i = 0; i < runsOnce.size(); i++)
+        {
+            if (runsOnce[i])
+                continue;
+            const std::string& entry = module.techniques[techniqueIndex].passes[i].ps_entry_point; // F__Namespace__PS_Name
+            const size_t       name  = entry.rfind("__");
+            names.push_back(name == std::string::npos ? entry : entry.substr(name + 2));
+        }
+        return names;
+    }
+
     void ReshadeEffect::applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer)
     {
         Logger::debug("applying ReshadeEffect to command buffer" + convertToString(commandBuffer));
-        // Used to make the Image accessable by the shader
-        VkImageMemoryBarrier memoryBarrier;
-        memoryBarrier.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        memoryBarrier.pNext               = nullptr;
-        memoryBarrier.srcAccessMask       = VK_ACCESS_MEMORY_WRITE_BIT;
-        memoryBarrier.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
-        memoryBarrier.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        memoryBarrier.newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        memoryBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        memoryBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        memoryBarrier.image               = inputImages[imageIndex];
 
-        memoryBarrier.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
-        memoryBarrier.subresourceRange.baseMipLevel   = 0;
-        memoryBarrier.subresourceRange.levelCount     = 1;
-        memoryBarrier.subresourceRange.baseArrayLayer = 0;
-        memoryBarrier.subresourceRange.layerCount     = 1;
-
-        // Reverses the first Barrier
-        VkImageMemoryBarrier secondBarrier;
-        secondBarrier.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        secondBarrier.pNext               = nullptr;
-        secondBarrier.srcAccessMask       = VK_ACCESS_SHADER_READ_BIT;
-        secondBarrier.dstAccessMask       = 0;
-        secondBarrier.oldLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        secondBarrier.newLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        secondBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        secondBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        secondBarrier.image               = inputImages[imageIndex];
-
-        secondBarrier.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
-        secondBarrier.subresourceRange.baseMipLevel   = 0;
-        secondBarrier.subresourceRange.levelCount     = 1;
-        secondBarrier.subresourceRange.baseArrayLayer = 0;
-        secondBarrier.subresourceRange.layerCount     = 1;
-
-        pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
-        memoryBarrier.image     = outputImages[imageIndex];
-        memoryBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        memoryBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        pLogicalDevice->vkd.CmdPipelineBarrier(
-            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &memoryBarrier);
+        const VkAccessFlags               written = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        std::vector<VkImageMemoryBarrier> barriers;
+        VkPipelineStageFlags              readers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        if (firstInChain)
+            barriers.push_back(colorBarrier(inputImages[imageIndex],
+                                            VK_ACCESS_MEMORY_WRITE_BIT,
+                                            VK_ACCESS_SHADER_READ_BIT,
+                                            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+        // what these held a few frames ago is not kept
+        barriers.push_back(colorBarrier(outputImages[imageIndex],
+                                        written,
+                                        VK_ACCESS_SHADER_READ_BIT,
+                                        VK_IMAGE_LAYOUT_UNDEFINED,
+                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
         if (outputWrites > 1)
+            barriers.push_back(colorBarrier(backBufferImages[imageIndex],
+                                            written,
+                                            VK_ACCESS_SHADER_READ_BIT,
+                                            VK_IMAGE_LAYOUT_UNDEFINED,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+        if (stencilImage != VK_NULL_HANDLE)
         {
-            memoryBarrier.image = backBufferImages[imageIndex];
-            pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                                   0,
-                                                   0,
-                                                   nullptr,
-                                                   0,
-                                                   nullptr,
-                                                   1,
-                                                   &memoryBarrier);
+            VkImageMemoryBarrier barrier = colorBarrier(stencilImage,
+                                                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                                        VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                                        VK_IMAGE_LAYOUT_UNDEFINED,
+                                                        VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT;
+            barriers.push_back(barrier);
+            readers |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
         }
-
-        // stencil image
-        memoryBarrier.image                       = stencilImage;
-        memoryBarrier.srcAccessMask               = 0;
-        memoryBarrier.dstAccessMask               = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        memoryBarrier.oldLayout                   = VK_IMAGE_LAYOUT_UNDEFINED;
-        memoryBarrier.newLayout                   = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        memoryBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT;
-
-        pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                               VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-                                               0,
-                                               0,
-                                               nullptr,
-                                               0,
-                                               nullptr,
-                                               1,
-                                               &memoryBarrier);
-
-        Logger::debug("after the first pipeline barrier");
+        pLogicalDevice->vkd.CmdPipelineBarrier(
+            commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, readers, 0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
 
         pLogicalDevice->vkd.CmdBindDescriptorSets(
             commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 1, 1, &(inputDescriptorSets[imageIndex]), 0, nullptr);
-        Logger::debug("after binding image sampler");
-
         if (bufferSize)
-        {
             pLogicalDevice->vkd.CmdBindDescriptorSets(
                 commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &bufferDescriptorSet, 0, nullptr);
-            Logger::debug("after binding uniform buffer");
-        }
 
         bool backBufferNext = outputWrites % 2 == 0;
         for (size_t i = 0; i < graphicsPipelines.size(); i++)
         {
+            if (runsOnce[i] && !firstRun)
+                continue;
             renderPassBeginInfos[i].framebuffer = framebuffers[i][imageIndex];
-
-            Logger::debug("before beginn renderpass");
             pLogicalDevice->vkd.CmdBeginRenderPass(commandBuffer, &renderPassBeginInfos[i], VK_SUBPASS_CONTENTS_INLINE);
-            Logger::debug("after beginn renderpass");
-
             pLogicalDevice->vkd.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipelines[i]);
-            Logger::debug("after bind pipeliene");
-
             pLogicalDevice->vkd.CmdDraw(commandBuffer, module.techniques[techniqueIndex].passes[i].num_vertices, 1, 0, 0);
-            Logger::debug("after draw");
-
             pLogicalDevice->vkd.CmdEndRenderPass(commandBuffer);
-            Logger::debug("after end renderpass");
+            for (auto& renderTarget : renderTargets[i])
+                generateMipMaps(
+                    pLogicalDevice, commandBuffer, textureImages[renderTarget][0], textureExtents[renderTarget], textureMipLevels[renderTarget]);
 
             if (switchSamplers[i] && outputWrites > 1)
             {
@@ -1040,35 +1108,20 @@ namespace vkBasalt
                 }
                 backBufferNext = !backBufferNext;
             }
-
-            for (auto& renderTarget : renderTargets[i])
-            {
-                generateMipMaps(
-                    pLogicalDevice, commandBuffer, textureImages[renderTarget][0], textureExtents[renderTarget], textureMipLevels[renderTarget]);
-            }
+            passDone(commandBuffer);
         }
-        pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                               0,
-                                               0,
-                                               nullptr,
-                                               0,
-                                               nullptr,
-                                               1,
-                                               &secondBarrier);
-        secondBarrier.image = outputImages[imageIndex];
-        pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
-                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                                               0,
-                                               0,
-                                               nullptr,
-                                               0,
-                                               nullptr,
-                                               1,
-                                               &secondBarrier);
-        Logger::debug("after the second pipeline barrier");
+
+        // The passes leave everything readable by fragment shaders; only the ends of the chain are handed over.
+        barriers.clear();
+        for (const auto& [atEnd, image] : {std::pair(firstInChain, inputImages[imageIndex]), std::pair(lastInChain, outputImages[imageIndex])})
+            if (atEnd)
+                barriers.push_back(colorBarrier(
+                    image, VK_ACCESS_SHADER_READ_BIT, 0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR));
+        if (!barriers.empty())
+            pLogicalDevice->vkd.CmdPipelineBarrier(commandBuffer,
+                                                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                                   0, 0, nullptr, 0, nullptr, barriers.size(), barriers.data());
     }
 
     ReshadeEffect::~ReshadeEffect()

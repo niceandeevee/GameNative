@@ -13,7 +13,7 @@
 
 namespace vkBasalt
 {
-    VkRenderPass createRenderPass(LogicalDevice* pLogicalDevice, VkFormat format);
+    VkRenderPass createRenderPass(LogicalDevice* pLogicalDevice, VkFormat format, VkAttachmentLoadOp loadOp);
 }
 
 #endif // RENDERPASS_HPP_INCLUDED

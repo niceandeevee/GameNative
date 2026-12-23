@@ -403,6 +403,13 @@ object VkBasaltEffects {
         }
     """.trimIndent() + "\n"
 
+    // The layer's log: next to the user's shaders when that folder is writable, so a failed shader can be looked up.
+    fun logFile(filesDir: File): File {
+        val user = runCatching { userDir() }.getOrNull()
+        return if (user != null && user.isDirectory && user.canWrite()) File(user, "vkBasalt.log")
+        else File(filesDir, "vkbasalt/vkBasalt.log")
+    }
+
     /**
      * Swap the shipped vkBasalt for GameNative's in a bionic launch that asked for effects
      * ([ENV_MARKER]): write the layer manifest, add it to `VK_LAYER_PATH` and `VK_INSTANCE_LAYERS`,
@@ -432,13 +439,7 @@ object VkBasaltEffects {
         val layers = envVars.get("VK_INSTANCE_LAYERS").split(':').filter { it.isNotEmpty() && it != LAYER_NAME }
         envVars.put("VK_INSTANCE_LAYERS", (layers + LAYER_NAME).joinToString(":"))
         envVars.remove("ENABLE_VKBASALT")
-        // Next to the user's shaders when that folder is writable, so a failed shader can be looked up.
-        val user = runCatching { userDir() }.getOrNull()
-        envVars.put(
-            "VKBASALT_LOG_FILE",
-            if (user != null && user.isDirectory && user.canWrite()) File(user, "vkBasalt.log").path
-            else File(filesDir, "vkbasalt/vkBasalt.log").path,
-        )
+        envVars.put("VKBASALT_LOG_FILE", logFile(filesDir).path)
         Timber.i("vkBasalt: GameNative layer %s", lib.absolutePath)
     }
 }

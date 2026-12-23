@@ -32,7 +32,9 @@ namespace vkBasalt
                              VkImageView                                    depthImageView,
                              VkFormat                                       depthFormat,
                              VkImageLayout                                  depthLayout,
-                             std::vector<VkCommandBuffer>                   commandBuffers)
+                             std::vector<VkCommandBuffer>                   commandBuffers,
+                             GpuTimer*                                      timer,
+                             int                                            firstRunImage)
     {
         VkCommandBufferBeginInfo beginInfo = {};
 
@@ -40,11 +42,6 @@ namespace vkBasalt
         beginInfo.pNext            = nullptr;
         beginInfo.flags            = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT;
         beginInfo.pInheritanceInfo = nullptr;
-
-        for (auto& effect : effects)
-        {
-            effect->useDepthImage(depthImageView);
-        }
 
         for (uint32_t i = 0; i < commandBuffers.size(); i++)
         {
@@ -90,10 +87,16 @@ namespace vkBasalt
                                                        &memoryBarrier);
             }
 
+            if (timer)
+                timer->begin(commandBuffers[i], i);
             for (uint32_t j = 0; j < effects.size(); j++)
             {
                 Logger::debug("before applying effect " + convertToString(effects[j]));
-                effects[j]->applyEffect(i, commandBuffers[i]);
+                effects[j]->setPlace(j == 0, j + 1 == effects.size());
+                effects[j]->setTimer(timer);
+                effects[j]->setFirstRun(firstRunImage >= 0);
+                effects[j]->applyEffect(firstRunImage >= 0 ? uint32_t(firstRunImage) : i, commandBuffers[i]);
+                effects[j]->setTimer(nullptr);
             }
 
             memoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

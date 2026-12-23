@@ -67,6 +67,11 @@
     FORVKFUNC(CreateImage) \
     FORVKFUNC(CreateImageView) \
     FORVKFUNC(CreatePipelineLayout) \
+    FORVKFUNC(CreateQueryPool) \
+    FORVKFUNC(DestroyQueryPool) \
+    FORVKFUNC(GetQueryPoolResults) \
+    FORVKFUNC(CmdResetQueryPool) \
+    FORVKFUNC(CmdWriteTimestamp) \
     FORVKFUNC(CreateRenderPass) \
     FORVKFUNC(CreateRenderPass2) \
     FORVKFUNC(CreateRenderPass2KHR) \

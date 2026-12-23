@@ -427,6 +427,28 @@ namespace vkBasalt
         return result;
     }
 
+    // caller holds globalLock, and none of these command buffers is on the GPU
+    static void recordEffects(LogicalSwapchain* pLogicalSwapchain)
+    {
+        LogicalDevice* pLogicalDevice = pLogicalSwapchain->pLogicalDevice;
+        for (auto& effect : pLogicalSwapchain->effects)
+            effect->useDepthImage(pLogicalDevice->depthView);
+        for (GpuTimer* timer : {(GpuTimer*) nullptr, pLogicalSwapchain->timer.get()})
+        {
+            const auto& buffers = timer ? pLogicalSwapchain->commandBuffersTimed : pLogicalSwapchain->commandBuffersEffect;
+            writeCommandBuffers(pLogicalDevice,
+                                pLogicalSwapchain->effects,
+                                pLogicalDevice->depthReadImage,
+                                pLogicalDevice->depthView,
+                                pLogicalDevice->depthFormat,
+                                pLogicalDevice->depthLayout,
+                                buffers,
+                                timer);
+            if (pLogicalSwapchain->commandBuffersTimed.empty())
+                break;
+        }
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_GetSwapchainImagesKHR(VkDevice       device,
                                                                   VkSwapchainKHR swapchain,
                                                                   uint32_t*      pCount,
@@ -567,13 +589,22 @@ namespace vkBasalt
         Logger::debug("allocated ComandBuffers " + std::to_string(pLogicalSwapchain->commandBuffersEffect.size()) + " for swapchain "
                       + convertToString(swapchain));
 
-        writeCommandBuffers(pLogicalDevice,
-                            pLogicalSwapchain->effects,
-                            pLogicalDevice->depthReadImage,
-                            pLogicalDevice->depthView,
-                            pLogicalDevice->depthFormat,
-                            pLogicalDevice->depthLayout,
-                            pLogicalSwapchain->commandBuffersEffect);
+        if (pConfig->getOption<std::string>("gpuTimer", "on") != "off")
+        {
+            std::vector<std::string>    names = effectStrings;
+            std::vector<GpuTimer::Pass> passes;
+            for (uint32_t i = 0; i < pLogicalSwapchain->effects.size(); i++)
+            {
+                if (i >= names.size())
+                    names.push_back("copy");
+                for (const std::string& pass : pLogicalSwapchain->effects[i]->passNames())
+                    passes.push_back({i, pass.empty() ? names[i] : names[i] + ":" + pass});
+            }
+            pLogicalSwapchain->timer.reset(new GpuTimer(pLogicalDevice, pLogicalSwapchain->imageCount, names, passes));
+            if (pLogicalSwapchain->timer->usable())
+                pLogicalSwapchain->commandBuffersTimed = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
+        }
+        recordEffects(pLogicalSwapchain);
         Logger::debug("wrote CommandBuffers");
 
         pLogicalSwapchain->semaphores = createSemaphores(pLogicalDevice, pLogicalSwapchain->imageCount);
@@ -675,6 +706,30 @@ namespace vkBasalt
                == VK_SUCCESS;
     }
 
+    // caller holds globalLock. The first frame's effects, with the passes whose result never changes; null
+    // when no effect has any.
+    static VkCommandBuffer recordFirstRun(LogicalSwapchain* pLogicalSwapchain, uint32_t image)
+    {
+        const auto& effects = pLogicalSwapchain->effects;
+        if (std::none_of(effects.begin(), effects.end(), [](const auto& effect) { return effect->hasFirstRun(); }))
+            return VK_NULL_HANDLE;
+        LogicalDevice* pLogicalDevice = pLogicalSwapchain->pLogicalDevice;
+        auto&          buffers        = pLogicalSwapchain->commandBufferOnce;
+        if (!buffers.empty()) // its submit failed
+            pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device, pLogicalDevice->commandPool, 1, buffers.data());
+        buffers = allocateCommandBuffer(pLogicalDevice, 1);
+        writeCommandBuffers(pLogicalDevice,
+                            effects,
+                            pLogicalDevice->depthReadImage,
+                            pLogicalDevice->depthView,
+                            pLogicalDevice->depthFormat,
+                            pLogicalDevice->depthLayout,
+                            buffers,
+                            nullptr,
+                            int(image));
+        return buffers[0];
+    }
+
     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
     {
         std::unique_lock<std::mutex> l(globalLock);
@@ -739,8 +794,17 @@ namespace vkBasalt
             std::vector<VkCommandBuffer> commandBuffers;
             if (i == 0)
                 commandBuffers = inits;
-            commandBuffers.push_back(presentEffect ? pLogicalSwapchain->commandBuffersEffect[index]
-                                                   : pLogicalSwapchain->commandBuffersNoEffect[index]);
+            VkCommandBuffer commandBuffer = pLogicalSwapchain->commandBuffersNoEffect[index];
+            if (presentEffect)
+            {
+                // recorded here, after the depth choice above, which rewrites the descriptor sets it uses
+                commandBuffer = pLogicalSwapchain->firstRunDone ? VK_NULL_HANDLE : recordFirstRun(pLogicalSwapchain, index);
+                if (commandBuffer == VK_NULL_HANDLE)
+                    commandBuffer = !pLogicalSwapchain->commandBuffersTimed.empty() && pLogicalSwapchain->timer->next(index)
+                                        ? pLogicalSwapchain->commandBuffersTimed[index]
+                                        : pLogicalSwapchain->commandBuffersEffect[index];
+            }
+            commandBuffers.push_back(commandBuffer);
             submitInfo.commandBufferCount   = (uint32_t) commandBuffers.size();
             submitInfo.pCommandBuffers      = commandBuffers.data();
             submitInfo.signalSemaphoreCount = 1;
@@ -758,6 +822,7 @@ namespace vkBasalt
                     pLogicalDevice->pendingInits.insert(pLogicalDevice->pendingInits.begin(), inits.begin(), inits.end());
                 return vr;
             }
+            pLogicalSwapchain->firstRunDone |= presentEffect;
             if (slot >= 0)
             {
                 pLogicalDevice->presentFenceUsed[slot] = true;
@@ -1251,18 +1316,15 @@ namespace vkBasalt
                 LogicalSwapchain* pLogicalSwapchain = it.second.get();
                 if (pLogicalSwapchain->pLogicalDevice != pLogicalDevice || pLogicalSwapchain->commandBuffersEffect.empty())
                     continue;
-                pLogicalDevice->vkd.FreeCommandBuffers(pLogicalDevice->device,
-                                                       pLogicalDevice->commandPool,
-                                                       pLogicalSwapchain->commandBuffersEffect.size(),
-                                                       pLogicalSwapchain->commandBuffersEffect.data());
-                pLogicalSwapchain->commandBuffersEffect = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
-                writeCommandBuffers(pLogicalDevice,
-                                    pLogicalSwapchain->effects,
-                                    pLogicalDevice->depthReadImage,
-                                    pLogicalDevice->depthView,
-                                    pLogicalDevice->depthFormat,
-                                    pLogicalDevice->depthLayout,
-                                    pLogicalSwapchain->commandBuffersEffect);
+                for (auto* buffers : {&pLogicalSwapchain->commandBuffersEffect, &pLogicalSwapchain->commandBuffersTimed})
+                {
+                    if (buffers->empty())
+                        continue;
+                    pLogicalDevice->vkd.FreeCommandBuffers(
+                        pLogicalDevice->device, pLogicalDevice->commandPool, buffers->size(), buffers->data());
+                    *buffers = allocateCommandBuffer(pLogicalDevice, pLogicalSwapchain->imageCount);
+                }
+                recordEffects(pLogicalSwapchain);
             }
         }
 

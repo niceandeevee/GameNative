@@ -31,6 +31,7 @@ import app.gamenative.ui.component.settings.SettingsMenuLink
 import app.gamenative.ui.component.settings.SettingsSwitch
 import app.gamenative.Constants
 import app.gamenative.PrefManager
+import app.gamenative.display.VkBasaltEffects
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.winlator.PrefManager as WinlatorPrefManager
@@ -147,6 +148,11 @@ fun SettingsGroupDebug() {
                     FexCodeCaches.failureReport(context).takeIf { it.isFile }?.let { report ->
                         outputStream.write("\n\n===== Last FEX code cache failures =====\n".toByteArray())
                         outputStream.write(report.readBytes())
+                    }
+                    // The effects layer: what it found and how long the GPU spends in each effect.
+                    VkBasaltEffects.logFile(context.filesDir).takeIf { it.isFile && it.length() > 0 }?.let { file ->
+                        outputStream.write("\n\n===== Last effects (vkBasalt) log =====\n".toByteArray())
+                        outputStream.write(readTail(file).toByteArray())
                     }
                     // Steam's own logs from inside the container (connection, bootstrap, ...): what a
                     // game stuck on "connecting" is waiting for. Before the Wine log, which can be large.

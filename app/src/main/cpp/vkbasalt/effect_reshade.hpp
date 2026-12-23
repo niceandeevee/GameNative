@@ -15,6 +15,7 @@
 #include "reshade_uniforms.hpp"
 
 #include "logical_device.hpp"
+#include "pass_analysis.hpp"
 
 #include "reshade/effect_parser.hpp"
 #include "reshade/effect_codegen.hpp"
@@ -33,6 +34,8 @@ namespace vkBasalt
                       Config*              pConfig,
                       std::string          effectName);
         void virtual applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
+        bool virtual hasFirstRun() const override;
+        std::vector<std::string> virtual passNames() const override;
         void virtual updateEffect() override;
         void virtual useDepthImage(VkImageView depthImageView) override;
         virtual ~ReshadeEffect();
@@ -84,9 +87,10 @@ namespace vkBasalt
 
         VkFormat    inputOutputFormatUNORM;
         VkFormat    inputOutputFormatSRGB;
-        VkFormat    stencilFormat;
-        VkImage     stencilImage;
-        VkImageView stencilImageView;
+        // made only when a pass uses the stencil
+        VkFormat    stencilFormat    = VK_FORMAT_UNDEFINED;
+        VkImage     stencilImage     = VK_NULL_HANDLE;
+        VkImageView stencilImageView = VK_NULL_HANDLE;
         // how often the shader writes to the reshade back buffer
         // we need to flip the "backbuffer" after each write if there is a next one
         int                      outputWrites = 0;
@@ -100,7 +104,10 @@ namespace vkBasalt
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
+        std::vector<bool> runsOnce; // by pass of the technique
+
         void          createReshadeModule();
+        void          dropPointlessPasses();
         VkFormat      convertReshadeFormat(reshadefx::texture_format texFormat);
         VkCompareOp   convertReshadeCompareOp(reshadefx::pass_stencil_func compareOp);
         VkStencilOp   convertReshadeStencilOp(reshadefx::pass_stencil_op stencilOp);
