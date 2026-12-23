@@ -72,6 +72,8 @@ Short state so a lost conversation context costs one file read, not a transcript
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
   `proton-11.0-3-arm64ec-tuned-7`, DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
+  It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
+  a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
 - Performance turns TSO off for every game. STEAM_246900 and STEAM_42740 force it back on through the environment
   (known hang and crash). A new random crash or hang: try the Intermediate preset for that game first.
 - Core lists: no list = every core but the slowest cluster, now for 64-bit gamescope games too. A list the user sets,
@@ -81,3 +83,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Proton tuned 7 (`tools/proton`): Valve experimental_11.0 of 2026-12-18 + GameNative 20261222 + our tuning.
 - DXVK (`tools/dxvk`): the 32-bit DLLs drew the same image as the old ones in Wine on llvmpipe, with about 10-25% less
   CPU per draw/buffer update on x86; not measured on the phone.
+- `tools/proton/patches/android/*` replace GameNative patches that no longer apply. Compare each hunk's function with
+  the original's when porting: `git apply` placed the receive fast path in the send functions once, without an error.
+- Proton under qemu-user in an Android 36 system image: starts and loads its DLLs, then wineserver stops on
+  `__seq == __obj->seq` in create_desktop. Seen with tuned 6 too, which works on the phone; the cause was not found.
