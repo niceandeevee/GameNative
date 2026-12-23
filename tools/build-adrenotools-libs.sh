@@ -3,6 +3,7 @@
 # and installs them into the modern and legacy jniLibs:
 #   libextras.so, libhook_impl.so   from app/src/main/cpp/extras/CMakeLists.txt
 #   libvulkan_renderer.so           from app/src/main/cpp/CMakeLists.txt
+# and, from the same build, libgn_present.so (presentlayer/), the renderer's counterpart in the game process.
 #
 # With --wrappers <version> it also builds the container copies (libadrenotools.so and
 # libhook_impl.so from extras/container/CMakeLists.txt) and repacks the five legacy assets
@@ -11,7 +12,7 @@
 # app/src/main/assets/graphics_driver_download.json, because game processes load these copies
 # from the container, not the ones in the APK.
 # Gradle does not build these; the committed files in jniLibs are what ships. Run this script
-# after a change to extras/, winlator/Vulkan*, lsfg/, the adrenotools submodule pin or
+# after a change to extras/, winlator/Vulkan*, presentlayer/, lsfg/, the adrenotools submodule pin or
 # extras/adrenotools-patches/, and commit the result.
 #
 # adrenotools is built from a copy of the submodule with extras/adrenotools-patches/*.patch
@@ -64,7 +65,7 @@ configure_and_build() {
 }
 
 configure_and_build "$CPP/extras" "$BUILD/extras" extras hook_impl
-configure_and_build "$CPP" "$BUILD/main" vulkan_renderer
+configure_and_build "$CPP" "$BUILD/main" vulkan_renderer gn_present
 
 for flavor in modern legacy; do
     dest="$REPO/app/src/$flavor/jniLibs/arm64-v8a"
@@ -72,9 +73,10 @@ for flavor in modern legacy; do
     cp "$BUILD/extras/libextras.so" "$dest/libextras.so"
     cp "$BUILD/extras/adrenotools-build/src/hook/libhook_impl.so" "$dest/libhook_impl.so"
     cp "$BUILD/main/libvulkan_renderer.so" "$dest/libvulkan_renderer.so"
+    cp "$BUILD/main/libgn_present.so" "$dest/libgn_present.so"
 done
 
-echo "Installed libextras.so, libhook_impl.so and libvulkan_renderer.so into the modern and legacy jniLibs"
+echo "Installed libextras.so, libhook_impl.so, libvulkan_renderer.so and libgn_present.so into the modern and legacy jniLibs"
 
 if [ -n "$WRAPPERS_VERSION" ]; then
     configure_and_build "$CPP/extras/container" "$BUILD/container" adrenotools_shared hook_impl
