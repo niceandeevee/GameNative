@@ -1,0 +1,20 @@
+[binaries]
+c = '@TC@/arm64ec-w64-mingw32-clang'
+cpp = '@TC@/arm64ec-w64-mingw32-clang++'
+ar = '@TC@/llvm-ar'
+strip = '@TC@/llvm-strip'
+windres = '@TC@/arm64ec-w64-mingw32-windres'
+widl = '@TC@/arm64ec-w64-mingw32-widl'
+
+[built-in options]
+c_args = ['-march=armv8.6-a+fp16', '-mtune=cortex-x4']
+cpp_args = ['-march=armv8.6-a+fp16', '-mtune=cortex-x4']
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'windows'
+cpu_family = 'aarch64'
+cpu = 'arm64ec'
+endian = 'little'

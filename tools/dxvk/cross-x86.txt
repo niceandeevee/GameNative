@@ -1,0 +1,20 @@
+[binaries]
+c = '@TC@/i686-w64-mingw32-clang'
+cpp = '@TC@/i686-w64-mingw32-clang++'
+ar = '@TC@/llvm-ar'
+strip = '@TC@/llvm-strip'
+windres = '@TC@/i686-w64-mingw32-windres'
+widl = '@TC@/i686-w64-mingw32-widl'
+
+[built-in options]
+c_args = ['-march=nehalem', '-mtune=generic', '-mfpmath=sse']
+cpp_args = ['-march=nehalem', '-mtune=generic', '-mfpmath=sse']
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86'
+cpu = 'x86'
+endian = 'little'

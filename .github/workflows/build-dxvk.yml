@@ -1,0 +1,40 @@
+name: Build DXVK (tuned)
+
+# tools/dxvk/build.sh, published as the release dxvk-2.7.1-gplasync-tuned.
+on:
+  push:
+    branches: [ claude/keen-albattani-qjn0l9 ]
+    paths:
+      - 'tools/dxvk/**'
+      - '.github/workflows/build-dxvk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  LLVM_MINGW: llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+  PKG: dxvk-2.7.1-gplasync-arm64ec-tuned.tzst
+  TAG: dxvk-2.7.1-gplasync-tuned
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq meson ninja-build glslang-tools zstd
+          curl -sSfL "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$LLVM_MINGW.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+      - name: Build
+        run: bash tools/dxvk/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin" "$PKG"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --zstd -tvf "$PKG"; sha256sum "$PKG" | tee "$PKG.sha256"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
+            --title "DXVK 2.7.1-gplasync tuned" --notes "Native ARM64EC (64-bit) and LTO/SSE4.2 (32-bit) DXVK, built from tools/dxvk by build-dxvk.yml."
+          gh release upload "$TAG" "$PKG" "$PKG.sha256" --clobber
