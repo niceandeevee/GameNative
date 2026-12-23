@@ -1,0 +1,26 @@
+From 2c6cb7e9cbb736a754afa2224ae31fd01b53eab2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:15:15 +0000
+Subject: [PATCH 10/10] server: Build wineserver with UNIX_LTO_FLAGS
+
+---
+ server/Makefile.in | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/server/Makefile.in b/server/Makefile.in
+index 7d6bc6798a..babe4a6e3c 100644
+--- a/server/Makefile.in
++++ b/server/Makefile.in
+@@ -51,7 +51,7 @@ SOURCES = \
+ 	wineserver.man.in \
+ 	winstation.c
+ 
+-UNIX_CFLAGS = $(INOTIFY_CFLAGS)
+-UNIX_LIBS   = $(LDEXECFLAGS) $(RT_LIBS) $(INOTIFY_LIBS) $(PROCSTAT_LIBS) -lntsync_android
++UNIX_CFLAGS = $(INOTIFY_CFLAGS) $(UNIX_LTO_FLAGS)
++UNIX_LIBS   = $(LDEXECFLAGS) $(RT_LIBS) $(INOTIFY_LIBS) $(PROCSTAT_LIBS) -lntsync_android $(UNIX_LTO_FLAGS)
+ 
+ unicode_EXTRADEFS = -DBINDIR="\"${bindir}\"" -DDATADIR="\"${datadir}\""
+-- 
+2.43.0
+

@@ -1,0 +1,57 @@
+From a18d089f50a458208a771114fc77850a1f74c6a2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:15:36 +0000
+Subject: [PATCH] build: Snapdragon tuning and Unix-side LTO for the arm64ec
+ build
+
+---
+ build-scripts/build-step-arm64ec.sh | 10 +++++++++-
+ configure.ac                        |  8 ++++++++
+ 2 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/build-scripts/build-step-arm64ec.sh b/build-scripts/build-step-arm64ec.sh
+index 8aaaf27adf..6d77420887 100755
+--- a/build-scripts/build-step-arm64ec.sh
++++ b/build-scripts/build-step-arm64ec.sh
+@@ -45,10 +45,18 @@ export CPPFLAGS="--sysroot=$TOOLCHAIN/../sysroot -idirafter $deps/include"
+ 
+ # -g0 + post-install llvm-strip keep the packaged tree small; ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES
+ # + max-page-size=16384 give 16KB page support on a single SDK 28 target.
+-export C_OPTS="-g0 -O2 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES -Wno-declaration-after-statement -Wno-implicit-function-declaration -Wno-int-conversion"
++# Snapdragon tuning (GameNative tuned build): ARMv8.6-A (LSE atomics, RCpc, FP16) scheduled for
++# Cortex-X4. Needs an ARMv8.6-A CPU (Snapdragon 8 Gen 1 and later); older SoCs may SIGILL.
++export TUNE_FLAGS="${TUNE_FLAGS--march=armv8.6-a+fp16 -mtune=cortex-x4}"
++export C_OPTS="-g0 -O2 $TUNE_FLAGS -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES -Wno-declaration-after-statement -Wno-implicit-function-declaration -Wno-int-conversion"
+ export CFLAGS=$C_OPTS
+ export CXXFLAGS=$C_OPTS
+ export CROSSCFLAGS="-g0 -O2"
++# per-arch PE flags: the native ARM64EC/ARM64 DLLs get the tuning, the i386 DLLs (run by FEX) keep CROSSCFLAGS
++export arm64ec_CFLAGS="${arm64ec_CFLAGS-$CROSSCFLAGS $TUNE_FLAGS}"
++export aarch64_CFLAGS="${aarch64_CFLAGS-$CROSSCFLAGS $TUNE_FLAGS}"
++# full LTO for the Unix-side .so files and wineserver only (configure.ac UNIX_LTO_FLAGS)
++export UNIX_LTO_FLAGS="${UNIX_LTO_FLAGS--flto=full}"
+ export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib -Wl,-z,max-page-size=16384"
+ 
+ export FREETYPE_CFLAGS="-I$deps/include/freetype2"
+diff --git a/configure.ac b/configure.ac
+index 7e6a0e2fed..4594eaf7a8 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -2136,6 +2136,14 @@ then
+    WINE_WARNING([building 64-bit Wine without support for CFI directives; exception handling will not work properly.])
+ fi
+ 
++dnl Extra flags (e.g. -flto=full) for the Unix libraries and wineserver only
++AC_ARG_VAR([UNIX_LTO_FLAGS],[extra compile and link flags for the Unix libraries and wineserver only])
++if test -n "$UNIX_LTO_FLAGS"
++then
++   UNIXDLLFLAGS="$UNIXDLLFLAGS $UNIX_LTO_FLAGS"
++   UNIXLDFLAGS="$UNIXLDFLAGS $UNIX_LTO_FLAGS"
++fi
++
+ dnl **** Platform-specific checks ****
+ 
+ AC_SUBST(WINELOADER_PROGRAMS,"wine")
+-- 
+2.43.0
+

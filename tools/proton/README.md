@@ -1,0 +1,66 @@
+# Tuned Proton (arm64ec)
+
+`.github/workflows/build-proton-tuned.yml` builds GameNative/proton-wine at tag `proton-11.0-3-20261222`, moved
+onto a newer Valve commit (`experimental_11.0`, 99e19772ac, 2026-12-18; the tag itself sits on `proton_11.0`
+957ac7cfa4), for arm64ec only. It follows the steps of that repository's `build-proton.yml` and adds the patches in
+this directory. It publishes `proton-11.0-3-arm64ec-7-tuned.wcp` as the release `proton-11.0-3-arm64ec-7-tuned`.
+In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-7`
+(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 7).
+
+## Newer Valve base
+
+`rebase.sh` checks out the Valve commit, adds the files GameNative has on top of its own base, and replaces the
+four `android/patches` files that don't apply there with the ports in `patches/android`:
+- `dlls_ntdll_unix_env_c_android_language`, `server_hybrid_x64_clients`: context only.
+- `dlls_ntdll_unix_socket_c_recv_fastpath`: Valve's reply has a new field, so `poll_fastpath` follows it.
+- `dlls_ntdll_signal_arm64ec_c_fast_continue`: Valve keeps the upper YMM halves in V16-V31. A context without
+  xstate must leave them alone, as the syscall does, so the shortcut passes the live registers on.
+`dlls_ntdll_cpsr_reserved_bits` is dropped: that Valve tree has it.
+
+## Patch order
+
+1. `patches/pre/` are applied to the clean tag before `autogen.sh`:
+   - `-march=armv8.6-a+fp16 -mtune=cortex-x4` for the Unix side (`C_OPTS`) and
+     for the ARM64EC and ARM64 PE DLLs (`arm64ec_CFLAGS`, `aarch64_CFLAGS`). The
+     i386 DLLs keep `CROSSCFLAGS`.
+   - `-flto=full` for the Unix `.so` files and wineserver only, through a new
+     `UNIX_LTO_FLAGS` configure variable that is appended to
+     `UNIXDLLFLAGS`/`UNIXLDFLAGS`. The loader and preloader are not LTO-built.
+   - Override with the `TUNE_FLAGS`, `arm64ec_CFLAGS`, `aarch64_CFLAGS` or
+     `UNIX_LTO_FLAGS` environment variables. Set one to empty to turn it off.
+2. `build-step-arm64ec.sh --configure` runs `configure` and applies the
+   upstream `android/patches`.
+3. `patches/post/` are applied on top of that, in order:
+   - (Valve's acquire/release, exception directory, time zone and mmdevapi changes are part of the new base.)
+   - Memfd for anonymous sections and for the session, queue and input shared
+     memory. The raw `memfd_create` system call is tried with `MFD_EXEC` and
+     then without it. Sections that may be mapped executable keep the temp
+     file. `WINE_MAPPING_MEMFD=0` disables this.
+   - The userspace ntsync region is a memfd that wineserver creates and sends to
+     each client in `init_first_thread`, using the sentinel
+     `NTSYNC_ANDROID_REGION_FD_BY_SERVER`. It stays a file when
+     `WINE_HYBRID_X64_LOADER` is set, because the x86-64 Linux Wine finds it by
+     path, or when `WINE_NTSYNC_MEMFD=0`.
+   - `NtDelayExecution` from upstream Wine 48d67d33. The `sleep0_reset` calls
+     are kept.
+   - Alertable `NtDelayExecution` (`SleepEx(n, TRUE)`) waits on the thread's in-process alert object instead of a
+     server-side timer.
+   - `ReadAcquire`/`WriteRelease` on ARM64EC use real acquire/release atomics.
+   - `RtlQueryPerformanceCounter` reads `CNTVCT_EL0` on ARM64 and ARM64EC. It
+     scales by `CNTFRQ_EL0` and calibrates once against
+     `NtQueryPerformanceCounter`. `WINE_FAST_QPC=0` disables this.
+   - Vector `memcpy`/`memmove` in ntdll and msvcrt/ucrtbase on ARM64 and ARM64EC.
+   - wineserver gets `UNIX_LTO_FLAGS`.
+4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
+   - Adds `ntsync_init_fd()`.
+   - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and
+     `panic = "abort"`. Every export is `extern "C"` with no `catch_unwind`, so
+     a panic already aborts at the FFI boundary.
+   - Adds `+lse,+rcpc` target features. There is no `target-cpu=cortex-x4`,
+     because that would enable SVE2, which the Snapdragon 8 Gen 3 does not
+     expose.
+
+## Regenerating patches
+
+Run `rebase.sh`, the pre patches, `tools/make_requests` and `tools/make_specfiles`, and every enabled entry of
+`android/patches`, then the post patches; `git diff` of a step in that tree is its patch.

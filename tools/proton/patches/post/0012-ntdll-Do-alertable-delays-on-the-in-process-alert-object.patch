@@ -1,0 +1,47 @@
+From: GameNative <noreply@gamenative.app>
+Subject: [PATCH] ntdll: Do alertable delays on the in-process alert object instead of the server.
+
+---
+
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index ef6d69f06b..cc29a80feb 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -3154,6 +3154,29 @@ NTSTATUS WINAPI NtYieldExecution(void)
+ }
+ 
+ 
++/* Alertable delay as a wait on the thread's alert object, without a server timer: the server signals
++ * that (manual-reset) event while a user APC is queued. STATUS_NOT_IMPLEMENTED: use the server. */
++static NTSTATUS inproc_alertable_delay( const LARGE_INTEGER *timeout )
++{
++    static const LARGE_INTEGER zero_timeout;
++    NTSTATUS ret;
++    int alert_fd;
++
++    if (inproc_device_fd < 0 || (alert_fd = get_inproc_alert_fd()) <= 0) return STATUS_NOT_IMPLEMENTED;
++
++    /* the server wait always yields; a zero timeout doesn't sleep below */
++    if (timeout && !timeout->QuadPart) NtYieldExecution();
++
++    ret = linux_wait_objs( inproc_device_fd, 1, &alert_fd, WaitAny, 0, timeout );
++    if (ret == STATUS_TIMEOUT) return STATUS_SUCCESS;
++    if (ret) return STATUS_NOT_IMPLEMENTED;
++
++    /* deliver the APC; if it is already gone, let the caller sleep on the server */
++    ret = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero_timeout );
++    return ret == STATUS_TIMEOUT ? STATUS_NOT_IMPLEMENTED : ret;
++}
++
++
+ /******************************************************************
+  *		NtDelayExecution (NTDLL.@)
+  */
+@@ -3171,6 +3194,7 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+             if (ret != STATUS_NOT_IMPLEMENTED)
+                 return ret;
+         }
++        if ((status = inproc_alertable_delay( timeout )) != STATUS_NOT_IMPLEMENTED) return status;
+         /* Since server_wait will result in an unconditional implicit yield,
+            we never return STATUS_NO_YIELD_PERFORMED */
+         if ((status = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, timeout )) == STATUS_TIMEOUT)

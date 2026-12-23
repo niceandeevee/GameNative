@@ -1,0 +1,243 @@
+name: Build tuned Proton (arm64ec)
+
+# Builds GameNative/proton-wine at PROTON_TAG for arm64ec, the way that repo's
+# build-proton.yml does, plus tools/proton/patches (pre: before autogen/configure,
+# post: after the android patches that --configure applies) and the
+# tools/proton/ntsync-android patch, then publishes the .wcp as a release.
+
+on:
+  push:
+    branches: [ claude/proton-tuned, claude/keen-albattani-qjn0l9 ]
+    paths:
+      - 'tools/proton/**'
+      - '.github/workflows/build-proton-tuned.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PROTON_REPO: GameNative/proton-wine
+  PROTON_TAG: proton-11.0-3-20261222
+  # The tag is built on VALVE_BASE (proton_11.0); tools/proton/rebase.sh moves it onto VALVE_COMMIT
+  # (experimental_11.0, 2026-12-18).
+  VALVE_BASE: 957ac7cfa4f533fe995b3cccdddf9646b25f16f0
+  VALVE_COMMIT: 99e19772ac5575219e0ec8fd2ba473742a7642b7
+  NTSYNC_REF: v0.2.0
+  VERSION_NAME: 11.0-3-arm64ec-tuned
+  VERSION_CODE: 7
+  RELEASE_TAG: proton-11.0-3-arm64ec-7-tuned
+  WCP: proton-11.0-3-arm64ec-7-tuned.wcp
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" /usr/local/lib/android
+          df -h
+
+      - name: Checkout GameNative (tools/proton)
+        uses: actions/checkout@v7
+        with:
+          path: gamenative
+
+      - name: Checkout proton-wine
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.PROTON_REPO }}
+          ref: ${{ env.PROTON_TAG }}
+          path: proton-wine
+
+      - name: Move onto the newer Valve base
+        working-directory: proton-wine
+        run: |
+          git fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$VALVE_BASE"
+          git fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$VALVE_COMMIT"
+          bash ../gamenative/tools/proton/rebase.sh "$VALVE_BASE" "$VALVE_COMMIT"
+
+      - name: Apply pre-configure patches
+        working-directory: proton-wine
+        run: |
+          for p in ../gamenative/tools/proton/patches/pre/*.patch; do
+            echo "Applying $p"; git apply "$p"
+          done
+
+      - name: Set up build environment
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y build-essential git wget curl unzip flex bison gettext autoconf automake \
+            libtool pkg-config ccache zstd mingw-w64 gcc-multilib g++-multilib libfreetype6-dev \
+            libfreetype6-dev:i386 libpng-dev libpng-dev:i386 zlib1g-dev zlib1g-dev:i386
+
+      - name: Download and extract termuxfs
+        run: |
+          mkdir -p $HOME/termuxfs/aarch64
+          cd $HOME/termuxfs/aarch64
+          wget -q https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-aarch64.tar
+          tar -xf termuxfs-aarch64.tar
+
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v6
+        with:
+          path: ~/Android/Sdk/ndk/27.3.13750724
+          key: android-ndk-r27d
+
+      - name: Set up Android NDK
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $HOME/Android/Sdk/ndk
+          cd $HOME/Android/Sdk/ndk
+          wget -q https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q android-ndk-r27d-linux.zip
+          mv android-ndk-r27d 27.3.13750724
+
+      - name: Cache LLVM MinGW toolchain
+        id: cache-llvm-mingw
+        uses: actions/cache@v6
+        with:
+          path: ~/toolchains/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64
+          key: bylaws-llvm-mingw-20250920
+
+      - name: Set up LLVM MinGW toolchain
+        if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $HOME/toolchains
+          cd $HOME/toolchains
+          wget -q https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xf llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+
+      - name: Check out ntsync-android
+        uses: actions/checkout@v7
+        with:
+          repository: GameNative/ntsync-android
+          ref: ${{ env.NTSYNC_REF }}
+          path: ntsync-android
+
+      - name: Apply the ntsync-android patch
+        working-directory: ntsync-android
+        run: |
+          for p in ../gamenative/tools/proton/ntsync-android/*.patch; do
+            echo "Applying $p"; git apply "$p"
+          done
+
+      - name: Set up Rust for ntsync-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.ccache
+          key: ccache-p11-tuned-aarch64-${{ github.sha }}
+          restore-keys: |
+            ccache-p11-tuned-aarch64-
+
+      - name: Run autogen.sh
+        working-directory: proton-wine
+        run: bash autogen.sh
+
+      - name: Build wine-tools (step 0)
+        working-directory: proton-wine
+        run: bash build-scripts/build-step0.sh
+
+      - name: Build sysvshm library
+        working-directory: proton-wine
+        run: bash build-scripts/build-step-arm64ec.sh --build-sysvshm
+
+      - name: Cache FFmpeg
+        uses: actions/cache@v6
+        with:
+          path: ~/ffmpeg-7.1.1-aarch64
+          key: ffmpeg-7.1.1-aarch64-1
+
+      - name: Build FFmpeg (link-only)
+        working-directory: proton-wine
+        run: bash build-scripts/build-step-arm64ec.sh --build-ffmpeg
+
+      - name: Build ntsync-android library
+        working-directory: proton-wine
+        env:
+          NTSYNC_ANDROID_DIR: ${{ github.workspace }}/ntsync-android
+        run: bash build-scripts/build-step-arm64ec.sh --build-ntsync-android
+
+      - name: Configure (applies the android patches)
+        working-directory: proton-wine
+        run: |
+          bash build-scripts/build-step-arm64ec.sh --configure
+          grep -E '^(CFLAGS|arm64ec_CFLAGS|aarch64_CFLAGS|i386_CFLAGS|UNIXDLLFLAGS|UNIXLDFLAGS|UNIX_LTO_FLAGS) =' Makefile
+
+      - name: Apply post-configure patches
+        working-directory: proton-wine
+        run: |
+          for p in ../gamenative/tools/proton/patches/post/*.patch; do
+            echo "Applying $p"; git apply "$p"
+          done
+
+      - name: Build
+        working-directory: proton-wine
+        run: bash build-scripts/build-step-arm64ec.sh --build
+
+      - name: ccache stats
+        if: always()
+        run: ccache -s || true
+
+      - name: Install
+        working-directory: proton-wine
+        run: bash build-scripts/build-step-arm64ec.sh --install
+
+      - name: Check the build
+        run: |
+          OUT=$HOME/compiled-files-aarch64
+          ls -la $OUT/bin $OUT/lib/wine/aarch64-unix | head -40
+          file $OUT/lib/wine/aarch64-unix/ntdll.so $OUT/bin/wineserver
+
+      - name: Package .wcp
+        run: |
+          OUT=$HOME/compiled-files-aarch64
+          cd $OUT
+          wget -q https://github.com/GameNative/bionic-prefix-files/raw/main/prefixPack-arm64ec-11.txz -O prefixPack.txz
+          echo "${{ env.PROTON_TAG }} on Valve ${{ env.VALVE_COMMIT }} + GameNative tools/proton ($GITHUB_SHA)" > share/wine/build-commit
+          cat > profile.json << EOF
+          {
+            "type": "Proton",
+            "versionName": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "description": "Proton 11.0-3 arm64ec (bionic) on Valve experimental_11.0, tuned: ARMv8.6-A/Cortex-X4 build, Unix-side LTO, memfd shared memory, fast QPC/memcpy/Sleep. Needs an ARMv8.6-A CPU (Snapdragon 8 Gen 1 or newer) and a fresh arm64ec container.",
+            "files": [],
+            "wine": {
+              "binPath": "bin",
+              "libPath": "lib",
+              "prefixPack": "prefixPack.txz"
+            }
+          }
+          EOF
+          tar -I 'zstd -T0 -19' -cf "$GITHUB_WORKSPACE/$WCP" bin lib share prefixPack.txz profile.json
+          cd $GITHUB_WORKSPACE
+          sha256sum "$WCP" | tee "$WCP.sha256"
+          ls -la "$WCP"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.WCP }}
+          path: |
+            ${{ env.WCP }}
+            ${{ env.WCP }}.sha256
+          retention-days: 30
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Proton 11.0-3 arm64ec-7 tuned" \
+              --notes "GameNative/proton-wine $PROTON_TAG moved onto Valve $VALVE_COMMIT, with tools/proton/patches and the ntsync-android patch, built by build-proton-tuned.yml. Import the .wcp in GameNative's Contents Manager."
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$WCP" "$WCP.sha256" --clobber

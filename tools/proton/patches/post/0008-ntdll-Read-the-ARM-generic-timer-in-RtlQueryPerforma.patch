@@ -1,0 +1,101 @@
+From 57bf8f0ed3c449e51806dbfc06f6646744bd71a4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 14:12:30 +0000
+Subject: [PATCH 08/10] ntdll: Read the ARM generic timer in
+ RtlQueryPerformanceCounter on ARM64 and ARM64EC
+
+---
+ dlls/ntdll/time.c | 75 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/dlls/ntdll/time.c b/dlls/ntdll/time.c
+index 105a6cf5bc..c556ed4bda 100644
+--- a/dlls/ntdll/time.c
++++ b/dlls/ntdll/time.c
+@@ -380,8 +380,83 @@ LONGLONG WINAPI RtlGetSystemTimePrecise( void )
+ /******************************************************************************
+  *  RtlQueryPerformanceCounter   [NTDLL.@]
+  */
++#if defined(__aarch64__) || defined(__arm64ec__)
++/* QueryPerformanceCounter without a system call: read the ARM generic timer
++ * (CNTVCT_EL0, the counter CLOCK_MONOTONIC_RAW is built on) and convert it to
++ * the 100 ns units NtQueryPerformanceCounter reports, with an offset measured
++ * once against NtQueryPerformanceCounter so both stay on the same timeline.
++ * WINE_FAST_QPC=0 disables it. */
++static LONG fast_qpc_state;  /* 0: not initialized, 1: ready, -1: disabled, 2: initializing */
++static ULONGLONG fast_qpc_freq;
++static LONGLONG fast_qpc_offset;
++
++static inline ULONGLONG read_cntvct(void)
++{
++    ULONGLONG ret;
++    __asm__ __volatile__( "isb\n\tmrs %0, cntvct_el0" : "=r" (ret) :: "memory" );
++    return ret;
++}
++
++static inline ULONGLONG cntvct_to_ticks( ULONGLONG count, ULONGLONG freq )
++{
++    return (count / freq) * TICKSPERSEC + (count % freq) * TICKSPERSEC / freq;
++}
++
++static void init_fast_qpc(void)
++{
++    WCHAR value[8];
++    SIZE_T len;
++    ULONGLONG freq, before, after, best = ~(ULONGLONG)0;
++    LONGLONG offset = 0;
++    LARGE_INTEGER now;
++    unsigned int i;
++
++    if (InterlockedCompareExchange( &fast_qpc_state, 2, 0 )) return;
++
++    if (!RtlQueryEnvironmentVariable( NULL, L"WINE_FAST_QPC", 13, value, ARRAY_SIZE(value), &len ) &&
++        len == 1 && value[0] == '0')
++    {
++        __atomic_store_n( &fast_qpc_state, -1, __ATOMIC_RELEASE );
++        return;
++    }
++    __asm__ __volatile__( "mrs %0, cntfrq_el0" : "=r" (freq) );
++    if (!freq)
++    {
++        __atomic_store_n( &fast_qpc_state, -1, __ATOMIC_RELEASE );
++        return;
++    }
++    /* keep the sample with the shortest system call around it */
++    for (i = 0; i < 8; i++)
++    {
++        before = read_cntvct();
++        NtQueryPerformanceCounter( &now, NULL );
++        after = read_cntvct();
++        if (after - before >= best) continue;
++        best = after - before;
++        offset = now.QuadPart - (LONGLONG)cntvct_to_ticks( before + (after - before) / 2, freq );
++    }
++    fast_qpc_freq = freq;
++    fast_qpc_offset = offset;
++    __atomic_store_n( &fast_qpc_state, 1, __ATOMIC_RELEASE );
++}
++#endif
++
+ BOOL WINAPI DECLSPEC_HOTPATCH RtlQueryPerformanceCounter( LARGE_INTEGER *counter )
+ {
++#if defined(__aarch64__) || defined(__arm64ec__)
++    LONG state = __atomic_load_n( &fast_qpc_state, __ATOMIC_ACQUIRE );
++
++    if (!state)
++    {
++        init_fast_qpc();
++        state = __atomic_load_n( &fast_qpc_state, __ATOMIC_ACQUIRE );
++    }
++    if (state == 1)
++    {
++        counter->QuadPart = cntvct_to_ticks( read_cntvct(), fast_qpc_freq ) + fast_qpc_offset;
++        return TRUE;
++    }
++#endif
+     NtQueryPerformanceCounter( counter, NULL );
+     return TRUE;
+ }
+-- 
+2.43.0
+

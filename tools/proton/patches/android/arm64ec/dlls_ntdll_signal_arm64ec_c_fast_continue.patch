@@ -1,0 +1,77 @@
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index 7a39c89771..88e7767eac 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -68,6 +68,8 @@ static NTSTATUS (WINAPI *pThreadInit)(void);
+ static void     (WINAPI *pThreadTerm)(HANDLE,LONG);
+ static void     (WINAPI *pUpdateProcessorInformation)(SYSTEM_CPU_INFORMATION*);
+ 
++void dispatch_emulation( ARM64_NT_CONTEXT *arm_ctx );
++
+ /* store full xstate before the config is fully initialized */
+ static BOOLEAN emulated_processor_features[PROCESSOR_FEATURE_MAX] = { [PF_AVX_INSTRUCTIONS_AVAILABLE] = TRUE };
+ 
+@@ -672,12 +674,46 @@ NTSTATUS SYSCALL_API NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE
+     return status;
+ }
+ 
++static BOOL can_continue_in_emulator( const CONTEXT *context, ULONG_PTR frame )
++{
++    CHPE_V2_CPU_AREA_INFO *cpu_area = get_arm64ec_cpu_area();
++
++    if (!pBeginSimulation) return FALSE;
++    if ((context->ContextFlags & CONTEXT_AMD64_FULL) != CONTEXT_AMD64_FULL) return FALSE;
++    if (RtlIsEcCode( context->Rip )) return FALSE;
++    if (frame >= context->Rsp &&
++        (frame < cpu_area->EmulatorStackLimit || frame > cpu_area->EmulatorStackBase)) return FALSE;
++    if (NtCurrentTeb()->Peb->BeingDebugged) return FALSE;
++    if (cpu_area->SuspendDoorbell && *cpu_area->SuspendDoorbell) return FALSE;
++    return TRUE;
++}
++
++/* The syscall leaves the upper YMM halves (V16-V31) alone when the context carries no xstate, but
++ * context_x64_to_arm() zeroed them and dispatch_emulation() always loads them: use the live values. */
++static void DECLSPEC_NORETURN continue_in_emulator( ARM64_NT_CONTEXT *arm_ctx )
++{
++    if ((arm_ctx->ContextFlags & CONTEXT_ARM64_FLOATING_POINT_HIGH) != CONTEXT_ARM64_FLOATING_POINT_HIGH)
++        __asm__ __volatile__( "stp q16, q17, [%0]\n\t"
++                              "stp q18, q19, [%0, #0x20]\n\t"
++                              "stp q20, q21, [%0, #0x40]\n\t"
++                              "stp q22, q23, [%0, #0x60]\n\t"
++                              "stp q24, q25, [%0, #0x80]\n\t"
++                              "stp q26, q27, [%0, #0xa0]\n\t"
++                              "stp q28, q29, [%0, #0xc0]\n\t"
++                              "stp q30, q31, [%0, #0xe0]"
++                              :: "r" (&arm_ctx->V[16]) : "memory" );
++    dispatch_emulation( arm_ctx );
++    __builtin_unreachable();
++}
++
+ NTSTATUS SYSCALL_API NtContinue( CONTEXT *context, BOOLEAN alertable )
+ {
+     ARM64_NT_CONTEXT arm_ctx;
+     NTSTATUS status;
+ 
+     if ((status = context_x64_to_arm( &arm_ctx, (ARM64EC_NT_CONTEXT *)context ))) return status;
++    if (!alertable && can_continue_in_emulator( context, (ULONG_PTR)__builtin_frame_address(0) ))
++        continue_in_emulator( &arm_ctx );
+     return syscall_NtContinue( &arm_ctx, alertable );
+ }
+ 
+@@ -685,8 +721,16 @@ NTSTATUS SYSCALL_API NtContinueEx( CONTEXT *context, KCONTINUE_ARGUMENT *args )
+ {
+     ARM64_NT_CONTEXT arm_ctx;
+     NTSTATUS status;
++    BOOL alertable;
++
++    if ((UINT_PTR)args > 0xff)
++        alertable = args->ContinueFlags & KCONTINUE_FLAG_TEST_ALERT;
++    else
++        alertable = !!args;
+ 
+     if ((status = context_x64_to_arm( &arm_ctx, (ARM64EC_NT_CONTEXT *)context ))) return status;
++    if (!alertable && can_continue_in_emulator( context, (ULONG_PTR)__builtin_frame_address(0) ))
++        continue_in_emulator( &arm_ctx );
+     return syscall_NtContinueEx( &arm_ctx, args );
+ }
+ 
