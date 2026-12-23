@@ -1,0 +1,44 @@
+diff --git a/src/vulkan/wsi/wsi_common_android.c b/src/vulkan/wsi/wsi_common_android.c
+index 6220559fed6..589f762a017 100644
+--- a/src/vulkan/wsi/wsi_common_android.c
++++ b/src/vulkan/wsi/wsi_common_android.c
+@@ -7,6 +7,10 @@
+ 
+ #define AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM 5
+ 
++/* GameNative: tells the app's present layer (gn_present.c) that this wrapper takes RGBA swapchains. */
++PUBLIC extern const int gn_wrapper_rgba_swapchain;
++const int gn_wrapper_rgba_swapchain = 1;
++
+ static enum wsi_swapchain_blit_type
+ wsi_get_ahardware_buffer_blit_type(const struct wsi_device *wsi,
+                             VkDevice device)
+@@ -305,12 +309,15 @@ to_ahardware_buffer_format(VkFormat format) {
+    case VK_FORMAT_B8G8R8A8_SRGB:
+    case VK_FORMAT_B8G8R8A8_UNORM:
+       return AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM;
++   case VK_FORMAT_R8G8B8A8_SRGB:
++   case VK_FORMAT_R8G8B8A8_UNORM:
++      return AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+    case VK_FORMAT_R5G6B5_UNORM_PACK16:
+       return AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM;
+    case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
+       return AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM;
+    default:
+-      unreachable("unsupported format");
++      return 0;
+    }
+ }
+ 
+@@ -322,6 +329,11 @@ wsi_configure_ahardware_buffer_image(const struct wsi_swapchain *chain,
+ {
+    VkResult result;
+ 
++   if (!blit && !to_ahardware_buffer_format(pCreateInfo->imageFormat)) {
++      WRAPPER_LOG(error, "Unsupported swapchain format %d", pCreateInfo->imageFormat);
++      return VK_ERROR_INITIALIZATION_FAILED;
++   }
++
+    VkExternalMemoryHandleTypeFlags handle_type =
+       VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+    

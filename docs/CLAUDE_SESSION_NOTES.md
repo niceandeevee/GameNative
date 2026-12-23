@@ -63,6 +63,10 @@ Short state so a lost conversation context costs one file read, not a transcript
   WineD3D games need BGRA and stay on the compositor. Log tag `Winlator_Direct`. `GN_DIRECT_DISPLAY=0` turns it off.
 - Only swapchains made by the layer (five images, overlay usage) may go direct: a displayed buffer is handed back only
   once another replaces it, so a one-image swapchain ("immediate" reports a maximum of 1) would freeze the game.
+- The downloaded "Wrapper" driver ends the game ("unsupported format", wsi_common_android.c:313) when asked for an RGBA
+  swapchain. `tools/wrapper/build.sh` rebuilds the same commit with RGBA support (and LTO) as the asset
+  `graphics_driver/wrapper-gn.tzst`, unpacked over the downloaded one. The layer asks for RGBA only when the loaded
+  wrapper exports `gn_wrapper_rgba_swapchain`; Wrapper-v2, -leegao and -legacy keep BGRA and the compositor.
 - gamescope: `GAMESCOPE_LIFTOFF_CACHE_DISABLE=1`, because it remembers a refused plane by size and position, not format.
 - `GraphicsDefaultsUpdate.kt` runs once per container: DXVK below 2.6 to the default, old cache size and present mode.
 - `TU_AUTOTUNE_ALGO=profiled` for every game unless the container sets it (`bandwidth` is the driver's own default).

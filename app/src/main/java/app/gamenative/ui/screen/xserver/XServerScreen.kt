@@ -5546,6 +5546,16 @@ private suspend fun extractGraphicsDriverFiles(
                     usedContentProfile = true
                 } else {
                     extractGraphicsDriverComponent(context, wrapperComponentId, rootDir!!, recorder)
+                    // The same wrapper version rebuilt to accept RGBA swapchains (tools/wrapper), which direct display
+                    // needs. If it can't be unpacked the downloaded one stays and games run without direct display.
+                    if (wrapperComponentId == "wrapper" && !TarCompressorUtils.extract(
+                            TarCompressorUtils.Type.ZSTD, context.assets,
+                            "graphics_driver/wrapper-gn.tzst", rootDir, recorder,
+                        )
+                    ) {
+                        Timber.w("Extracting the RGBA wrapper failed")
+                        recorder.failed = true
+                    }
                 }
                 // After success, save the new version so we don't re-extract next time.
                 container.putExtra("lastInstalledMainWrapper", mainWrapperSelection)

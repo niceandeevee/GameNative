@@ -2,7 +2,8 @@
 //
 // 1. As a Vulkan layer it offers DXVK and vkd3d R8G8B8A8 surfaces in place of B8G8R8A8: SurfaceFlinger takes
 //    only the RGBA layout on some devices, and the renderer can put just those buffers on screen without
-//    drawing them again. Other engines keep the driver's own list (wined3d needs B8G8R8A8).
+//    drawing them again. Other engines keep the driver's own list (wined3d needs B8G8R8A8), and so does every
+//    game when the driver is a wrapper that can't make RGBA swapchains: those end the process when asked for one.
 // 2. The same games get enough swapchain images: one on screen, one waiting for the next refresh and three
 //    for the frames DXVK keeps in flight, so holding a displayed image back never stalls the game.
 // 3. As a preloaded library it marks those images as usable by the display hardware. The renderer takes the mark
@@ -69,6 +70,17 @@ static int findDevice(const void* handle, Device* out) {
 static int isDxTranslator(const VkApplicationInfo* app) {
     const char* engine = app ? app->pEngineName : NULL;
     return engine && (strcmp(engine, "DXVK") == 0 || strncmp(engine, "vkd3d", 5) == 0);
+}
+
+// Only the app's own wrapper build (tools/wrapper) takes RGBA swapchains, and it says so with this symbol. The loader
+// has the driver open by the time an instance exists.
+static int driverTakesRgba(void) {
+    void* driver = dlopen("libvulkan_wrapper.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!driver) return 0;
+    const int* takes = (const int*)dlsym(driver, "gn_wrapper_rgba_swapchain");
+    const int result = takes && *takes;
+    dlclose(driver);
+    return result;
 }
 
 static VkFormat toRgba(VkFormat format) {
@@ -174,7 +186,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layerCreateInstance(const VkInstanceCreate
     if (r != VK_SUCCESS) return r;
 
     Instance in = {
-        .key = keyOf(*out), .handle = *out, .rgba = isDxTranslator(info->pApplicationInfo), .gipa = gipa,
+        .key = keyOf(*out), .handle = *out, .rgba = isDxTranslator(info->pApplicationInfo) && driverTakesRgba(), .gipa = gipa,
         .DestroyInstance = (PFN_vkDestroyInstance)gipa(*out, "vkDestroyInstance"),
         .SurfaceFormats = (PFN_vkGetPhysicalDeviceSurfaceFormatsKHR)gipa(*out, "vkGetPhysicalDeviceSurfaceFormatsKHR"),
         .SurfaceFormats2 = (PFN_vkGetPhysicalDeviceSurfaceFormats2KHR)gipa(*out, "vkGetPhysicalDeviceSurfaceFormats2KHR"),
