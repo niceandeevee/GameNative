@@ -3,10 +3,18 @@ package app.gamenative.utils
 import com.winlator.core.KeyValueSet
 import com.winlator.fexcore.FEXCorePreset
 import org.junit.Assert.assertEquals
+import com.winlator.container.Container
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class SpeedDefaultsUpdateTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
     private val native = ContainerUtils.DXVK_TUNED
 
     private fun dxvkAfter(version: String, vulkan: String = "1.3") = KeyValueSet(
@@ -41,5 +49,33 @@ class SpeedDefaultsUpdateTest {
         assertNull(SpeedDefaultsUpdate.updatedCpuList(all, all))
         assertNull(SpeedDefaultsUpdate.updatedCpuList("", all))
         assertEquals("4,5,6,7", SpeedDefaultsUpdate.updatedCpuList("4,5,6,7", all))
+    }
+
+    private fun container() = Container("TEST_1").apply {
+        setRootDir(tmp.newFolder("c"))
+        fexCorePreset = FEXCorePreset.STABILITY
+        cpuList = Container.getAllCPUList()
+    }
+
+    @Test
+    fun appliesOnceAndLaterChoicesStay() {
+        val c = container()
+        SpeedDefaultsUpdate.apply(c)
+        assertEquals(FEXCorePreset.PERFORMANCE, c.fexCorePreset)
+        assertNull(c.getCPUList(false))
+        c.fexCorePreset = FEXCorePreset.STABILITY
+        SpeedDefaultsUpdate.apply(c)
+        assertEquals(FEXCorePreset.STABILITY, c.fexCorePreset)
+    }
+
+    @Test
+    fun aChoiceMadeBeforeTheUpdateRunsStays() {
+        val c = container()
+        val before = SpeedDefaultsUpdate.settings(c)
+        c.fexCorePreset = FEXCorePreset.COMPATIBILITY
+        SpeedDefaultsUpdate.keepChanges(c, before)
+        SpeedDefaultsUpdate.apply(c)
+        assertEquals(FEXCorePreset.COMPATIBILITY, c.fexCorePreset)
+        assertNull(c.getCPUList(false))
     }
 }

@@ -1,13 +1,21 @@
 package app.gamenative.utils
 
 import android.content.Context
-import android.net.ConnectivityManager
+import app.gamenative.NetworkMonitor
 import app.gamenative.PrefManager
+import app.gamenative.R
+import app.gamenative.utils.downloader.DXWrapperDownloader
 import com.winlator.container.Container
+import com.winlator.container.ContainerManager
+import com.winlator.contents.ContentProfile
+import com.winlator.contents.ContentsManager
 import com.winlator.core.DefaultVersion
 import com.winlator.core.KeyValueSet
 import com.winlator.core.ProcessHelper
 import com.winlator.fexcore.FEXCorePreset
+import com.winlator.xenvironment.ImageFSLegacyMigrator
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import timber.log.Timber
 
 /**
@@ -22,6 +30,11 @@ import timber.log.Timber
  */
 object SpeedDefaultsUpdate {
     private const val APPLIED_EXTRA = "speedDefaultsUpdate"
+    private const val KEPT_EXTRA = "speedDefaultsKept"
+    private const val WINE = "wine"
+    private const val DXVK = "dxvk"
+    private const val PRESET = "preset"
+    private const val CORES = "cores"
     internal const val CURRENT = 1
 
     private val movedDxvk = setOf("2.6.1-gplasync", "2.7.1", "2.7.1-gplasync", "2.7.1-gplasync-arm64ec")
@@ -37,25 +50,93 @@ object SpeedDefaultsUpdate {
         PrefManager.speedDefaultsUpdate = CURRENT
     }
 
-    /** Before a launch. Waits for a network: the new Proton and DXVK have to be downloaded. */
-    fun applyBeforeLaunch(context: Context, container: Container) {
-        if (container.getExtra(APPLIED_EXTRA) == CURRENT.toString()) return
-        if (context.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) {
-            Timber.i("Offline: ${container.id} keeps its Proton, DXVK and FEX settings for this launch")
-            return
+    /**
+     * Before a launch reads the container: updates the stored one, but only once the components it would name are
+     * on the phone. Without a network, or when a download fails, it keeps what it has and the next launch tries again.
+     */
+    suspend fun applyBeforeLaunch(
+        context: Context,
+        appId: String,
+        setLoadingMessage: (String) -> Unit,
+        setLoadingProgress: (Float) -> Unit,
+    ) {
+        try {
+            val manager = ContainerManager(context)
+            if (!manager.hasContainer(appId)) return
+            val container = manager.getContainerById(appId) ?: return
+            if (isApplied(container) && GraphicsDefaultsUpdate.isApplied(container)) return
+            if (!installComponents(context, container, setLoadingMessage, setLoadingProgress)) {
+                Timber.i("$appId keeps its Proton, DXVK and FEX settings for this launch")
+                return
+            }
+            GraphicsDefaultsUpdate.apply(container)
+            apply(container)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "Speed defaults update failed for $appId")
         }
-        apply(container)
     }
 
+    /** Fetches the Proton and DXVK that [container] is about to be moved to. False when one is still missing. */
+    private suspend fun installComponents(
+        context: Context,
+        container: Container,
+        setLoadingMessage: (String) -> Unit,
+        setLoadingProgress: (Float) -> Unit,
+    ): Boolean {
+        val kept = keptFields(container)
+        val wine = container.wineVersion.orEmpty().let { if (isApplied(container) || WINE in kept) it else updatedWine(it) }
+        if (wine != container.wineVersion && !isInstalled(context, wine)) {
+            if (!NetworkMonitor.hasInternet.value) return false
+            if (!ImageFSLegacyMigrator.migrateLegacyDirsIfNeeded(context, File(context.filesDir, "imagefs"), container.wineVersion)) return false
+            val entry = ManifestComponentHelper.findManifestEntryForVersion(
+                wine,
+                ManifestRepository.loadManifest(context).items[ManifestContentTypes.PROTON].orEmpty(),
+            ) ?: return false
+            setLoadingMessage(context.getString(R.string.main_downloading_entry, entry.name))
+            val result = ManifestInstaller.installManifestEntry(
+                context, entry, isDriver = false, ContentProfile.ContentType.CONTENT_TYPE_PROTON,
+            ) { setLoadingProgress(it.coerceIn(0f, 1f)) }
+            if (!isInstalled(context, wine)) {
+                Timber.w("Could not install $wine: ${result.message}")
+                return false
+            }
+        }
+
+        val oldDxvk = dxvkVersion(container.dxWrapperConfig.orEmpty())
+        var dxConfig = container.dxWrapperConfig.orEmpty()
+        val driverConfig = container.graphicsDriverConfig.orEmpty()
+        if (!GraphicsDefaultsUpdate.isApplied(container)) dxConfig = GraphicsDefaultsUpdate.updatedDxConfig(dxConfig, driverConfig)
+        if (!isApplied(container) && DXVK !in kept) dxConfig = updatedDxConfig(dxConfig, driverConfig)
+        val dxvk = dxvkVersion(dxConfig)
+        if (dxvk != oldDxvk) {
+            // Returns the file it already has without going online; throws when the download fails.
+            setLoadingMessage(context.getString(R.string.main_downloading_entry, "DXVK $dxvk"))
+            DXWrapperDownloader.ensureDXWrapperAvailable(context, "dxvk-$dxvk") { setLoadingProgress(it.coerceIn(0f, 1f)) }
+        }
+        return true
+    }
+
+    private fun isInstalled(context: Context, wineVersion: String): Boolean {
+        val profile = ContentsManager(context).getProfileByEntryName(wineVersion) ?: return false
+        return profile.remoteUrl == null && ContentsManager.getInstallDir(context, profile).isDirectory
+    }
+
+    private fun isApplied(container: Container) = container.getExtra(APPLIED_EXTRA) == CURRENT.toString()
+
     fun apply(container: Container) {
-        if (container.getExtra(APPLIED_EXTRA) == CURRENT.toString()) return
+        if (isApplied(container)) return
         try {
             val before = describe(container)
-            container.wineVersion = updatedWine(container.wineVersion.orEmpty())
-            container.dxWrapperConfig =
-                updatedDxConfig(container.dxWrapperConfig.orEmpty(), container.graphicsDriverConfig.orEmpty())
-            container.fexCorePreset = updatedPreset(container.fexCorePreset.orEmpty())
-            container.cpuList = updatedCpuList(container.getCPUList(false))
+            val kept = keptFields(container)
+            if (WINE !in kept) container.wineVersion = updatedWine(container.wineVersion.orEmpty())
+            if (DXVK !in kept) {
+                container.dxWrapperConfig =
+                    updatedDxConfig(container.dxWrapperConfig.orEmpty(), container.graphicsDriverConfig.orEmpty())
+            }
+            if (PRESET !in kept) container.fexCorePreset = updatedPreset(container.fexCorePreset.orEmpty())
+            if (CORES !in kept) container.cpuList = updatedCpuList(container.getCPUList(false))
             container.putExtra(APPLIED_EXTRA, CURRENT.toString())
             container.saveData()
             Timber.i("Speed defaults for ${container.id}: $before -> ${describe(container)}")
@@ -64,8 +145,28 @@ object SpeedDefaultsUpdate {
         }
     }
 
+    /** The settings this update may change, by the name they are remembered under in [KEPT_EXTRA]. */
+    internal fun settings(container: Container): Map<String, String> = mapOf(
+        WINE to container.wineVersion.orEmpty(),
+        DXVK to dxvkVersion(container.dxWrapperConfig.orEmpty()),
+        PRESET to container.fexCorePreset.orEmpty(),
+        CORES to container.getCPUList(false).orEmpty(),
+    )
+
+    /** Settings chosen while the update is still waiting are the user's: the update leaves those alone. */
+    internal fun keepChanges(container: Container, before: Map<String, String>) {
+        if (isApplied(container)) return
+        val changed = settings(container).filter { (name, value) -> before[name] != value }.keys
+        if (changed.isNotEmpty()) container.putExtra(KEPT_EXTRA, (keptFields(container) + changed).joinToString(","))
+    }
+
+    private fun keptFields(container: Container): Set<String> =
+        container.getExtra(KEPT_EXTRA).orEmpty().split(',').filter { it.isNotEmpty() }.toSet()
+
+    private fun dxvkVersion(dxConfig: String): String = KeyValueSet(dxConfig).get("version")
+
     private fun describe(container: Container) =
-        "[${container.wineVersion}, dxvk ${KeyValueSet(container.dxWrapperConfig.orEmpty()).get("version")}, " +
+        "[${container.wineVersion}, dxvk ${dxvkVersion(container.dxWrapperConfig.orEmpty())}, " +
             "FEX ${container.fexCorePreset}, cores ${container.getCPUList(false)}]"
 
     internal fun updatedWine(wineVersion: String, default: String = DefaultVersion.WINE_VERSION): String =

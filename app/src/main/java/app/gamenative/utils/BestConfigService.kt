@@ -316,7 +316,9 @@ object BestConfigService {
         )
         val locallyAvailableWineBionic = ManifestComponentHelper.buildAvailableVersions(
             base = baseWineBionic,
-            installed = installedContent.wine + installedContent.proton,
+            // Installed builds are listed without their type; containers and the manifest name them with it.
+            installed = installedContent.wine.flatMap { listOf(it, "wine-$it") } +
+                installedContent.proton.flatMap { listOf(it, "proton-$it") },
             manifest = emptyList(),
         )
         val locallyAvailableDrivers = ManifestComponentHelper.buildAvailableVersions(

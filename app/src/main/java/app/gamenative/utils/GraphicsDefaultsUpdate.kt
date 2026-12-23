@@ -23,8 +23,10 @@ object GraphicsDefaultsUpdate {
     private const val PINNED_BUILD = "wowfix"
     private val VERSION = Regex("""(\d+)\.(\d+)""")
 
+    internal fun isApplied(container: Container) = container.getExtra(APPLIED_EXTRA) == CURRENT
+
     fun apply(container: Container) {
-        if (container.getExtra(APPLIED_EXTRA) == CURRENT) return
+        if (isApplied(container)) return
         try {
             val dxConfig = updatedDxConfig(container.dxWrapperConfig.orEmpty(), container.graphicsDriverConfig.orEmpty())
             val env = updatedEnvVars(container.envVars.orEmpty(), container.graphicsDriverConfig.orEmpty())

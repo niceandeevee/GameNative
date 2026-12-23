@@ -352,7 +352,7 @@ object IntentLaunchManager {
             dxwrapperConfig = when {
                 override.dxwrapperConfig.isNotEmpty() -> override.dxwrapperConfig
                 base.dxwrapperConfig.isNotEmpty() -> base.dxwrapperConfig
-                else -> DXVKHelper.DEFAULT_CONFIG
+                else -> DXVKHelper.defaultConfig()
             },
             audioDriver = if (override.audioDriver != Container.DEFAULT_AUDIO_DRIVER) override.audioDriver else base.audioDriver,
             // Given or not is decided on the intent's own string, before its redist "=0" entries go

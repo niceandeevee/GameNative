@@ -80,6 +80,7 @@ object AdpfHintSession {
         private var framesSinceAnchor = 0
 
         private var previousTicks: Map<Int, Long> = emptyMap()
+        private val niceValues = HashMap<Int, Int>()
 
         fun run() {
             try {
@@ -93,7 +94,7 @@ object AdpfHintSession {
                     if (now >= nextReselect) {
                         nextReselect = now + RESELECT_MS * 1_000_000L
                         val game = gameThreads()
-                        priority.update(game)
+                        priority.update(game, niceValues)
                         if (hintsOn) {
                             refreshHz = readRefreshRate()
                             hintsOn = reselect(game)
@@ -223,6 +224,7 @@ object AdpfHintSession {
 
         private fun gameThreads(): IntArray {
             val samples = ArrayList<ThreadCpuSample>()
+            niceValues.clear()
             val myPid = android.os.Process.myPid()
             val pids = File("/proc").list() ?: return IntArray(0)
             for (name in pids) {
@@ -240,6 +242,7 @@ object AdpfHintSession {
                     }
                     val ticks = parseStatCpuTicks(stat) ?: continue
                     samples.add(ThreadCpuSample(tid, ticks))
+                    parseStatNice(stat)?.let { niceValues[tid] = it }
                 }
             }
             val chosen = selectBusiestThreads(samples, previousTicks, MAX_GAME_THREADS)
@@ -286,6 +289,13 @@ internal fun parseStatCpuTicks(stat: String): Long? {
     val utime = fields.getOrNull(11)?.toLongOrNull() ?: return null
     val stime = fields.getOrNull(12)?.toLongOrNull() ?: return null
     return utime + stime
+}
+
+/** The nice value (field 19) from the same line, or null. */
+internal fun parseStatNice(stat: String): Int? {
+    val close = stat.lastIndexOf(')')
+    if (close < 0) return null
+    return stat.substring(close + 1).trim().split(' ').getOrNull(16)?.toIntOrNull()
 }
 
 /**

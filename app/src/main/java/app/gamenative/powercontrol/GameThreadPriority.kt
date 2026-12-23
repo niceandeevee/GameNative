@@ -14,9 +14,17 @@ internal class GameThreadPriority(
 ) {
     /** Raised thread to the priority it had. */
     private val raised = HashMap<Int, Int>()
+    private var seen: Set<Int> = emptySet()
     private var logged = false
 
-    fun update(busiest: IntArray) {
+    /** [nice] holds the current nice value of every game thread. */
+    fun update(busiest: IntArray, nice: Map<Int, Int>) {
+        // A thread starts with the nice value of the one that created it. New threads at exactly ours got it
+        // from a raised thread: put them at normal unless they are among the busiest themselves.
+        if (raised.isNotEmpty()) {
+            for ((tid, value) in nice) if (value == PRIORITY && tid !in seen && tid !in raised) raised[tid] = 0
+        }
+        seen = nice.keys.toHashSet()
         val gone = raised.keys.filter { it !in busiest }
         for (tid in gone) restore(tid)
         for (tid in busiest) {

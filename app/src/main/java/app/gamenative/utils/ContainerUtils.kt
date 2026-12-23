@@ -483,6 +483,7 @@ object ContainerUtils {
 
     fun applyToContainer(context: Context, container: Container, containerData: ContainerData, saveToDisk: Boolean) {
         Timber.d("Applying containerData to container. execArgs: '${containerData.execArgs}', saveToDisk: $saveToDisk")
+        val previousSpeedSettings = SpeedDefaultsUpdate.settings(container)
         // Detect language change before mutating container
         val previousLanguage: String = try {
             container.language
@@ -636,6 +637,7 @@ object ContainerUtils {
         Timber.d("Container set: preferredInputApi=%s", api)
 
         if (saveToDisk) {
+            SpeedDefaultsUpdate.keepChanges(container, previousSpeedSettings)
             container.saveData()
         }
         Timber.d("Set container.execArgs to '${containerData.execArgs}'")
@@ -713,7 +715,10 @@ object ContainerUtils {
         } else {
             createNewContainer(context, appId, appId, containerManager, customConfig).also {
                 // Now rather than at the first launch, which would undo settings changed before it.
-                if (customConfig == null) SpeedDefaultsUpdate.apply(it)
+                if (customConfig == null) {
+                    GraphicsDefaultsUpdate.apply(it)
+                    SpeedDefaultsUpdate.apply(it)
+                }
             }
         }
     }

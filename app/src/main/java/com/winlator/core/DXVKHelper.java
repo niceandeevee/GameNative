@@ -10,10 +10,13 @@ import java.io.File;
 
 public class DXVKHelper {
     private static final String TAG = "DXVKHelper";
-    public static final String DEFAULT_CONFIG = "version="+DefaultVersion.DXVK+",framerate=0,maxDeviceMemory=0";
+    /** A method: DefaultVersion.DXVK is set at app start, possibly after this class is loaded. */
+    public static String defaultConfig() {
+        return "version="+DefaultVersion.DXVK+",framerate=0,maxDeviceMemory=0";
+    }
 
     public static KeyValueSet parseConfig(Object config) {
-        String data = config != null && !config.toString().isEmpty() ? config.toString() : DEFAULT_CONFIG;
+        String data = config != null && !config.toString().isEmpty() ? config.toString() : defaultConfig();
         return new KeyValueSet(data);
     }
 

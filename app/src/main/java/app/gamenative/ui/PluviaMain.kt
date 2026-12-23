@@ -93,7 +93,6 @@ import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.BestConfigService
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.EmulatorVersionMigration
-import app.gamenative.utils.GraphicsDefaultsUpdate
 import app.gamenative.utils.SpeedDefaultsUpdate
 import app.gamenative.utils.PlatformAuthUtils
 import app.gamenative.utils.CustomGameScanner
@@ -1458,6 +1457,11 @@ fun preLaunchApp(
             return@launch
         }
 
+        // on the stored container: before an intent's temporary settings are put on top, and before the game
+        // fixes, which run again when the Proton version changes
+        SpeedDefaultsUpdate.applyBeforeLaunch(context, appId, setLoadingMessage, setLoadingProgress)
+        setLoadingProgress(-1f)
+
         // create container if it does not already exist
         // TODO: combine somehow with container creation in HomeLibraryAppScreen
         val containerManager = ContainerManager(context)
@@ -1555,9 +1559,6 @@ fun preLaunchApp(
 
         // containers pinned to an emulator build this flavor no longer ships move to the default
         EmulatorVersionMigration.apply(context, container)
-        // before the download below, which fetches the DXVK version the container names
-        GraphicsDefaultsUpdate.apply(container)
-        SpeedDefaultsUpdate.applyBeforeLaunch(context, container)
 
         // download any manifest components (wine/proton, dxvk, etc.) the container's config
         // references but that aren't installed yet — all sources, including custom games

@@ -38,6 +38,12 @@ class AdpfHintSessionTest {
     }
 
     @Test
+    fun statParsing_readsNice() {
+        assertEquals(-4, parseStatNice("77 (wine (main) x) S 1 2 3 4 5 6 7 8 9 10 40 2 0 0 16 -4 1 0 100 0 0"))
+        assertNull(parseStatNice("12 (x) R 1 2"))
+    }
+
+    @Test
     fun statParsing_rejectsGarbage() {
         assertNull(parseStatCpuTicks(""))
         assertNull(parseStatCpuTicks("12 (x) R 1 2"))
