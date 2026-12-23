@@ -62,6 +62,13 @@ namespace vkBasalt
         {
             return splitList(value, ':');
         }
+
+        // F__Namespace__PS_Name -> PS_Name
+        std::string shortName(const std::string& unique)
+        {
+            const size_t name = unique.rfind("__");
+            return name == std::string::npos ? unique : unique.substr(name + 2);
+        }
     } // namespace
 
     ReshadeEffect::ReshadeEffect(LogicalDevice*       pLogicalDevice,
@@ -490,7 +497,7 @@ namespace vkBasalt
                 colorBlendAttachment.srcAlphaBlendFactor = convertReshadeBlendFactor(pass.src_blend_alpha);
                 colorBlendAttachment.dstAlphaBlendFactor = convertReshadeBlendFactor(pass.dest_blend_alpha);
                 colorBlendAttachment.alphaBlendOp        = convertReshadeBlendOp(pass.blend_op_alpha);
-                colorBlendAttachment.colorWriteMask      = pass.color_write_mask;
+                colorBlendAttachment.colorWriteMask      = pLogicalDevice->independentBlend && unreadTextures.count(target) ? 0 : pass.color_write_mask;
 
                 attachmentBlendStates.push_back(colorBlendAttachment);
 
@@ -972,15 +979,9 @@ namespace vkBasalt
         const PassAnalysis analysis(module.spirv, specValues, pictureBindings);
         auto&              passes = module.techniques[techniqueIndex].passes;
 
-        std::unordered_map<std::string, int> writers;
-        int                                  pictureWrites = 0;
+        int pictureWrites = 0;
         for (const auto& pass : passes)
-        {
             pictureWrites += pass.render_target_names[0].empty();
-            for (const auto& target : pass.render_target_names)
-                if (!target.empty())
-                    writers[target]++;
-        }
 
         for (auto pass = passes.begin(); pass != passes.end();)
         {
@@ -991,28 +992,94 @@ namespace vkBasalt
             if ((kind == PassKind::CopiesPicture && toPicture && plain && !pass->srgb_write_enable && pictureWrites > 1)
                 || (kind == PassKind::WritesNothing && !toPicture && !pass->clear_render_targets && !pass->stencil_enable))
             {
-                Logger::info(effectName + ": pass " + pass->ps_entry_point
+                Logger::info(effectName + ": pass " + shortName(pass->ps_entry_point)
                              + (toPicture ? " left out: it copies the picture unchanged" : " left out: it draws nothing"));
                 pictureWrites -= toPicture;
                 pass = passes.erase(pass);
                 continue;
             }
 
-            bool once = !toPicture && plain && kind != PassKind::WritesNothing;
-            for (const auto& target : pass->render_target_names)
+            ++pass;
+        }
+
+        // Textures no pass reads any more, with these settings, don't need writing either; leaving such a pass
+        // out can free others. A sampler that adds to the level reads below the top one.
+        std::unordered_set<std::string> read, mipped;
+        const auto                      survey = [&]() {
+            read.clear();
+            mipped.clear();
+            for (const auto& pass : passes)
+                for (const auto& entry : {pass.vs_entry_point, pass.ps_entry_point})
+                {
+                    const PassAnalysis::Reads reads = analysis.reads(entry);
+                    for (const auto& sampler : module.samplers)
+                    {
+                        if (reads.unknown || reads.samplers.count(sampler.binding))
+                            read.insert(sampler.texture_name);
+                        if (reads.unknown || reads.mips.count(sampler.binding)
+                            || (reads.samplers.count(sampler.binding) && (sampler.lod_bias > 0 || sampler.min_lod > 0)))
+                            mipped.insert(sampler.texture_name);
+                    }
+                }
+        };
+        survey();
+        for (auto pass = passes.begin(); pass != passes.end();)
+        {
+            const auto& targets = pass->render_target_names;
+            if (targets[0].empty() || pass->stencil_enable
+                || std::any_of(std::begin(targets), std::end(targets), [&](const auto& name) { return !name.empty() && read.count(name); }))
+            {
+                ++pass;
+                continue;
+            }
+            Logger::info(effectName + ": pass " + shortName(pass->ps_entry_point) + " left out: nothing reads what it draws");
+            passes.erase(pass);
+            survey();
+            pass = passes.begin();
+        }
+
+        std::string single, unread;
+        for (auto& texture : module.textures)
+        {
+            if (texture.semantic.empty() && !fromFile[texture.unique_name] && !read.count(texture.unique_name))
+            {
+                unreadTextures.insert(texture.unique_name);
+                unread += " " + shortName(texture.unique_name);
+            }
+            if (texture.levels > 1 && !fromFile[texture.unique_name] && !mipped.count(texture.unique_name))
+            {
+                texture.levels = 1;
+                single += " " + shortName(texture.unique_name);
+            }
+        }
+        if (!unread.empty())
+            Logger::info(effectName + ": not drawn into, as nothing reads them:" + unread);
+        if (!single.empty())
+            Logger::info(effectName + ": no smaller copies made of" + single + ": nothing reads them");
+
+        std::unordered_map<std::string, int> writers;
+        for (const auto& pass : passes)
+            for (const auto& target : pass.render_target_names)
+                if (!target.empty())
+                    writers[target]++;
+        for (const auto& pass : passes)
+        {
+            const PassKind kind = analysis.kind(pass.vs_entry_point, pass.ps_entry_point);
+            bool           once = !pass.render_target_names[0].empty() && !pass.blend_enable && !pass.stencil_enable && pass.color_write_mask == 0xF
+                        && kind != PassKind::WritesNothing;
+            for (const auto& target : pass.render_target_names)
                 once &= target.empty() || writers[target] == 1;
             if (once && kind != PassKind::WritesConstant)
-            {
-                const PassAnalysis::Reads vertex = analysis.reads(pass->vs_entry_point), fragment = analysis.reads(pass->ps_entry_point);
-                once = !vertex.uniforms && !fragment.uniforms && !fragment.discards;
-                for (const auto* reads : {&vertex.samplers, &fragment.samplers})
-                    for (uint32_t binding : *reads)
+                for (const auto& entry : {pass.vs_entry_point, pass.ps_entry_point})
+                {
+                    const PassAnalysis::Reads reads = analysis.reads(entry);
+                    once &= !reads.unknown && !reads.uniforms && !reads.discards;
+                    for (uint32_t binding : reads.samplers)
                         once &= fixedBinding[binding];
-            }
+                }
             if (once)
-                Logger::info(effectName + ": pass " + pass->ps_entry_point + " runs once: its result never changes");
+                Logger::info(effectName + ": pass " + shortName(pass.ps_entry_point) + " runs once: its result never changes");
             runsOnce.push_back(once);
-            ++pass;
         }
     }
 
@@ -1028,9 +1095,7 @@ namespace vkBasalt
         {
             if (runsOnce[i])
                 continue;
-            const std::string& entry = module.techniques[techniqueIndex].passes[i].ps_entry_point; // F__Namespace__PS_Name
-            const size_t       name  = entry.rfind("__");
-            names.push_back(name == std::string::npos ? entry : entry.substr(name + 2));
+            names.push_back(shortName(module.techniques[techniqueIndex].passes[i].ps_entry_point));
         }
         return names;
     }

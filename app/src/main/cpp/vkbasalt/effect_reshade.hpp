@@ -6,6 +6,7 @@
 #include <iostream>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 
 #include "vulkan_include.hpp"
@@ -104,7 +105,8 @@ namespace vkBasalt
 
         std::vector<std::shared_ptr<ReshadeUniform>> uniforms;
 
-        std::vector<bool> runsOnce; // by pass of the technique
+        std::vector<bool>               runsOnce;       // by pass of the technique
+        std::unordered_set<std::string> unreadTextures; // drawn into, but no pass reads them
 
         void          createReshadeModule();
         void          dropPointlessPasses();

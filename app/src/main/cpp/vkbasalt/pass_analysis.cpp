@@ -1,5 +1,6 @@
 #include "pass_analysis.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -147,6 +148,170 @@ namespace vkBasalt
         return t == types.end() ? 1 : t->second.size;
     }
 
+    // Where a composite index chain leads: the component offset, and the type found there.
+    bool PassAnalysis::step(uint32_t& type, uint32_t index, uint32_t& offset) const
+    {
+        const Type& t = types.at(type);
+        if (t.op == spv::OpTypeStruct)
+        {
+            if (index >= t.members.size())
+                return false;
+            for (uint32_t k = 0; k < index; k++)
+                offset += sizeOf(t.members[k]);
+            type = t.members[index];
+            return true;
+        }
+        if (t.elem == 0 || (index + 1) * sizeOf(t.elem) > t.size)
+            return false;
+        offset += index * sizeOf(t.elem);
+        type = t.elem;
+        return true;
+    }
+
+    // The instructions whose result depends on their operands alone. False: not one of them.
+    bool PassAnalysis::evaluate(const uint32_t* o, std::unordered_map<uint32_t, Value>& values) const
+    {
+        const uint32_t op = o[0] & 0xffff, n = o[0] >> 16;
+        auto           value = [&](uint32_t v) -> const Value& {
+            static const Value none(1);
+            const auto         local = values.find(v);
+            if (local != values.end())
+                return local->second;
+            const auto constant = constants.find(v);
+            return constant != constants.end() ? constant->second : none;
+        };
+        auto at = [&](uint32_t v, size_t k) { const Value& a = value(v); return k < a.size() ? a[k] : Comp(); };
+        // component-wise result from constant inputs only
+        auto fold = [&](auto f) {
+            Value v(sizeOf(o[1]));
+            for (size_t k = 0; k < v.size(); k++)
+            {
+                const Comp a = at(o[3], k), b = n > 4 ? at(o[4], k) : Comp{Comp::Const, 0};
+                if (a.kind == Comp::Const && b.kind == Comp::Const)
+                    v[k] = {Comp::Const, uint32_t(f(a.bits, b.bits))};
+            }
+            values[o[2]] = std::move(v);
+        };
+        auto foldF = [&](auto f) { fold([&](uint32_t a, uint32_t b) { return asBits(f(asFloat(a), asFloat(b))); }); };
+        auto testF = [&](auto f) { fold([&](uint32_t a, uint32_t b) { return uint32_t(f(asFloat(a), asFloat(b))); }); };
+
+        switch (op)
+        {
+            case spv::OpCompositeConstruct:
+            {
+                Value v;
+                for (uint32_t k = 3; k < n; k++)
+                    v.insert(v.end(), value(o[k]).begin(), value(o[k]).end());
+                v.resize(sizeOf(o[1]));
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpVectorShuffle:
+            {
+                const size_t first = value(o[3]).size();
+                Value        v(sizeOf(o[1]));
+                for (size_t k = 0; k < v.size(); k++)
+                    v[k] = o[5 + k] < first ? at(o[3], o[5 + k]) : at(o[4], o[5 + k] - first);
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpCompositeExtract:
+            {
+                Value      v(sizeOf(o[1]));
+                const auto composite = resultTypes.find(o[3]);
+                uint32_t   offset    = 0;
+                if (composite != resultTypes.end())
+                {
+                    uint32_t type = composite->second, k = 4;
+                    while (k < n && step(type, o[k], offset))
+                        k++;
+                    if (k == n)
+                        for (size_t c = 0; c < v.size(); c++)
+                            v[c] = at(o[3], offset + c);
+                }
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpCompositeInsert:
+            {
+                Value v = value(o[4]);
+                v.resize(sizeOf(o[1]));
+                const Value& part = value(o[3]);
+                uint32_t     type = o[1], offset = 0, k = 5;
+                while (k < n && step(type, o[k], offset))
+                    k++;
+                if (k != n)
+                    v.assign(v.size(), Comp());
+                else
+                    for (size_t c = 0; c < part.size() && offset + c < v.size(); c++)
+                        v[offset + c] = part[c];
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpSelect:
+            {
+                Value      v(sizeOf(o[1]));
+                const bool one = value(o[3]).size() == 1;
+                for (size_t k = 0; k < v.size(); k++)
+                {
+                    const Comp c = at(o[3], one ? 0 : k), a = at(o[4], k), b = at(o[5], k);
+                    v[k] = c.kind == Comp::Const ? (c.bits ? a : b) : a == b ? a : Comp();
+                }
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpLogicalAnd:
+            case spv::OpLogicalOr:
+            {
+                const uint32_t settles = op == spv::OpLogicalOr; // one input with this value decides
+                Value          v(sizeOf(o[1]));
+                for (size_t k = 0; k < v.size(); k++)
+                {
+                    const Comp a = at(o[3], k), b = at(o[4], k), s{Comp::Const, settles};
+                    if (a == s || b == s)
+                        v[k] = s;
+                    else if (a.kind == Comp::Const && b.kind == Comp::Const)
+                        v[k] = {Comp::Const, 1 - settles};
+                }
+                values[o[2]] = std::move(v);
+                break;
+            }
+            case spv::OpLogicalNot: fold([](uint32_t a, uint32_t) { return !a; }); break;
+            case spv::OpLogicalEqual:
+            case spv::OpIEqual: fold([](uint32_t a, uint32_t b) { return a == b; }); break;
+            case spv::OpLogicalNotEqual:
+            case spv::OpINotEqual: fold([](uint32_t a, uint32_t b) { return a != b; }); break;
+            case spv::OpSLessThan: fold([](uint32_t a, uint32_t b) { return int32_t(a) < int32_t(b); }); break;
+            case spv::OpSLessThanEqual: fold([](uint32_t a, uint32_t b) { return int32_t(a) <= int32_t(b); }); break;
+            case spv::OpSGreaterThan: fold([](uint32_t a, uint32_t b) { return int32_t(a) > int32_t(b); }); break;
+            case spv::OpSGreaterThanEqual: fold([](uint32_t a, uint32_t b) { return int32_t(a) >= int32_t(b); }); break;
+            case spv::OpULessThan: fold([](uint32_t a, uint32_t b) { return a < b; }); break;
+            case spv::OpULessThanEqual: fold([](uint32_t a, uint32_t b) { return a <= b; }); break;
+            case spv::OpUGreaterThan: fold([](uint32_t a, uint32_t b) { return a > b; }); break;
+            case spv::OpUGreaterThanEqual: fold([](uint32_t a, uint32_t b) { return a >= b; }); break;
+            case spv::OpFOrdEqual: testF([](float a, float b) { return a == b; }); break;
+            case spv::OpFOrdNotEqual: testF([](float a, float b) { return a < b || a > b; }); break;
+            case spv::OpFOrdLessThan: testF([](float a, float b) { return a < b; }); break;
+            case spv::OpFOrdLessThanEqual: testF([](float a, float b) { return a <= b; }); break;
+            case spv::OpFOrdGreaterThan: testF([](float a, float b) { return a > b; }); break;
+            case spv::OpFOrdGreaterThanEqual: testF([](float a, float b) { return a >= b; }); break;
+            case spv::OpIAdd: fold([](uint32_t a, uint32_t b) { return a + b; }); break;
+            case spv::OpISub: fold([](uint32_t a, uint32_t b) { return a - b; }); break;
+            case spv::OpIMul: fold([](uint32_t a, uint32_t b) { return a * b; }); break;
+            case spv::OpSNegate: fold([](uint32_t a, uint32_t) { return 0u - a; }); break;
+            case spv::OpBitcast: fold([](uint32_t a, uint32_t) { return a; }); break;
+            case spv::OpConvertSToF: fold([](uint32_t a, uint32_t) { return asBits(float(int32_t(a))); }); break;
+            case spv::OpConvertUToF: fold([](uint32_t a, uint32_t) { return asBits(float(a)); }); break;
+            case spv::OpFNegate: foldF([](float a, float) { return -a; }); break;
+            case spv::OpFAdd: foldF([](float a, float b) { return a + b; }); break;
+            case spv::OpFSub: foldF([](float a, float b) { return a - b; }); break;
+            case spv::OpFMul: foldF([](float a, float b) { return a * b; }); break;
+            case spv::OpFDiv: foldF([](float a, float b) { return a / b; }); break;
+            default: return false;
+        }
+        return true;
+    }
+
     PassAnalysis::End PassAnalysis::call(Run& run, uint32_t id, const std::vector<Pointer>& args, Value& result, int depth) const
     {
         const auto fn = functions.find(id);
@@ -176,25 +341,6 @@ namespace vkBasalt
             const auto global = run.globals.find(v);
             return global != run.globals.end() ? global->second : Pointer{0, 0, 0, false};
         };
-        // where a composite index chain leads: the component offset, and the type found there
-        auto step = [&](uint32_t& type, uint32_t index, uint32_t& offset) {
-            const Type& t = types.at(type);
-            if (t.op == spv::OpTypeStruct)
-            {
-                if (index >= t.members.size())
-                    return false;
-                for (uint32_t k = 0; k < index; k++)
-                    offset += sizeOf(t.members[k]);
-                type = t.members[index];
-                return true;
-            }
-            if (t.elem == 0 || (index + 1) * sizeOf(t.elem) > t.size)
-                return false;
-            offset += index * sizeOf(t.elem);
-            type = t.elem;
-            return true;
-        };
-
         uint32_t block = 0, previous = 0;
         for (size_t i = function.begin; i < code.size();)
         {
@@ -209,20 +355,6 @@ namespace vkBasalt
                 i = to->second;
                 return true;
             };
-            // component-wise result from constant inputs only
-            auto fold = [&](auto f) {
-                Value v(sizeOf(o[1]));
-                for (size_t k = 0; k < v.size(); k++)
-                {
-                    const Comp a = at(o[3], k), b = n > 4 ? at(o[4], k) : Comp{Comp::Const, 0};
-                    if (a.kind == Comp::Const && b.kind == Comp::Const)
-                        v[k] = {Comp::Const, uint32_t(f(a.bits, b.bits))};
-                }
-                values[o[2]] = std::move(v);
-            };
-            auto foldF = [&](auto f) { fold([&](uint32_t a, uint32_t b) { return asBits(f(asFloat(a), asFloat(b))); }); };
-            auto testF = [&](auto f) { fold([&](uint32_t a, uint32_t b) { return uint32_t(f(asFloat(a), asFloat(b))); }); };
-
             switch (op)
             {
                 case spv::OpLabel:
@@ -316,69 +448,6 @@ namespace vkBasalt
                     values[o[2]] = std::move(v);
                     break;
                 }
-                case spv::OpCompositeConstruct:
-                {
-                    Value v;
-                    for (uint32_t k = 3; k < n; k++)
-                        v.insert(v.end(), value(o[k]).begin(), value(o[k]).end());
-                    v.resize(sizeOf(o[1]));
-                    values[o[2]] = std::move(v);
-                    break;
-                }
-                case spv::OpVectorShuffle:
-                {
-                    const size_t first = value(o[3]).size();
-                    Value        v(sizeOf(o[1]));
-                    for (size_t k = 0; k < v.size(); k++)
-                        v[k] = o[5 + k] < first ? at(o[3], o[5 + k]) : at(o[4], o[5 + k] - first);
-                    values[o[2]] = std::move(v);
-                    break;
-                }
-                case spv::OpCompositeExtract:
-                {
-                    Value      v(sizeOf(o[1]));
-                    const auto composite = resultTypes.find(o[3]);
-                    uint32_t   offset    = 0;
-                    if (composite != resultTypes.end())
-                    {
-                        uint32_t type = composite->second, k = 4;
-                        while (k < n && step(type, o[k], offset))
-                            k++;
-                        if (k == n)
-                            for (size_t c = 0; c < v.size(); c++)
-                                v[c] = at(o[3], offset + c);
-                    }
-                    values[o[2]] = std::move(v);
-                    break;
-                }
-                case spv::OpCompositeInsert:
-                {
-                    Value v = value(o[4]);
-                    v.resize(sizeOf(o[1]));
-                    const Value& part = value(o[3]);
-                    uint32_t     type = o[1], offset = 0, k = 5;
-                    while (k < n && step(type, o[k], offset))
-                        k++;
-                    if (k != n)
-                        v.assign(v.size(), Comp());
-                    else
-                        for (size_t c = 0; c < part.size() && offset + c < v.size(); c++)
-                            v[offset + c] = part[c];
-                    values[o[2]] = std::move(v);
-                    break;
-                }
-                case spv::OpSelect:
-                {
-                    Value      v(sizeOf(o[1]));
-                    const bool one = value(o[3]).size() == 1;
-                    for (size_t k = 0; k < v.size(); k++)
-                    {
-                        const Comp c = at(o[3], one ? 0 : k), a = at(o[4], k), b = at(o[5], k);
-                        v[k] = c.kind == Comp::Const ? (c.bits ? a : b) : a == b ? a : Comp();
-                    }
-                    values[o[2]] = std::move(v);
-                    break;
-                }
                 case spv::OpPhi:
                 {
                     Value v(sizeOf(o[1]));
@@ -388,53 +457,6 @@ namespace vkBasalt
                     values[o[2]] = std::move(v);
                     break;
                 }
-                case spv::OpLogicalAnd:
-                case spv::OpLogicalOr:
-                {
-                    const uint32_t settles = op == spv::OpLogicalOr; // one input with this value decides
-                    Value          v(sizeOf(o[1]));
-                    for (size_t k = 0; k < v.size(); k++)
-                    {
-                        const Comp a = at(o[3], k), b = at(o[4], k), s{Comp::Const, settles};
-                        if (a == s || b == s)
-                            v[k] = s;
-                        else if (a.kind == Comp::Const && b.kind == Comp::Const)
-                            v[k] = {Comp::Const, 1 - settles};
-                    }
-                    values[o[2]] = std::move(v);
-                    break;
-                }
-                case spv::OpLogicalNot: fold([](uint32_t a, uint32_t) { return !a; }); break;
-                case spv::OpLogicalEqual:
-                case spv::OpIEqual: fold([](uint32_t a, uint32_t b) { return a == b; }); break;
-                case spv::OpLogicalNotEqual:
-                case spv::OpINotEqual: fold([](uint32_t a, uint32_t b) { return a != b; }); break;
-                case spv::OpSLessThan: fold([](uint32_t a, uint32_t b) { return int32_t(a) < int32_t(b); }); break;
-                case spv::OpSLessThanEqual: fold([](uint32_t a, uint32_t b) { return int32_t(a) <= int32_t(b); }); break;
-                case spv::OpSGreaterThan: fold([](uint32_t a, uint32_t b) { return int32_t(a) > int32_t(b); }); break;
-                case spv::OpSGreaterThanEqual: fold([](uint32_t a, uint32_t b) { return int32_t(a) >= int32_t(b); }); break;
-                case spv::OpULessThan: fold([](uint32_t a, uint32_t b) { return a < b; }); break;
-                case spv::OpULessThanEqual: fold([](uint32_t a, uint32_t b) { return a <= b; }); break;
-                case spv::OpUGreaterThan: fold([](uint32_t a, uint32_t b) { return a > b; }); break;
-                case spv::OpUGreaterThanEqual: fold([](uint32_t a, uint32_t b) { return a >= b; }); break;
-                case spv::OpFOrdEqual: testF([](float a, float b) { return a == b; }); break;
-                case spv::OpFOrdNotEqual: testF([](float a, float b) { return a < b || a > b; }); break;
-                case spv::OpFOrdLessThan: testF([](float a, float b) { return a < b; }); break;
-                case spv::OpFOrdLessThanEqual: testF([](float a, float b) { return a <= b; }); break;
-                case spv::OpFOrdGreaterThan: testF([](float a, float b) { return a > b; }); break;
-                case spv::OpFOrdGreaterThanEqual: testF([](float a, float b) { return a >= b; }); break;
-                case spv::OpIAdd: fold([](uint32_t a, uint32_t b) { return a + b; }); break;
-                case spv::OpISub: fold([](uint32_t a, uint32_t b) { return a - b; }); break;
-                case spv::OpIMul: fold([](uint32_t a, uint32_t b) { return a * b; }); break;
-                case spv::OpSNegate: fold([](uint32_t a, uint32_t) { return 0u - a; }); break;
-                case spv::OpBitcast: fold([](uint32_t a, uint32_t) { return a; }); break;
-                case spv::OpConvertSToF: fold([](uint32_t a, uint32_t) { return asBits(float(int32_t(a))); }); break;
-                case spv::OpConvertUToF: fold([](uint32_t a, uint32_t) { return asBits(float(a)); }); break;
-                case spv::OpFNegate: foldF([](float a, float) { return -a; }); break;
-                case spv::OpFAdd: foldF([](float a, float b) { return a + b; }); break;
-                case spv::OpFSub: foldF([](float a, float b) { return a - b; }); break;
-                case spv::OpFMul: foldF([](float a, float b) { return a * b; }); break;
-                case spv::OpFDiv: foldF([](float a, float b) { return a / b; }); break;
                 case spv::OpBranch:
                     if (!jump(o[1]))
                         return End::GaveUp;
@@ -450,6 +472,8 @@ namespace vkBasalt
                 case spv::OpReturnValue: result = value(o[1]); return End::Returned;
                 case spv::OpKill: return End::Killed;
                 default:
+                    if (evaluate(o, values))
+                        break;
                     // Every other instruction ReShade's compiler emits in a function has a result and no side
                     // effect, apart from the ones that end or switch a block, or write memory.
                     if (op == spv::OpSwitch || op == spv::OpUnreachable || op == spv::OpImageWrite || op == spv::OpCopyMemory
@@ -591,48 +615,180 @@ namespace vkBasalt
         return PassKind::CopiesPicture;
     }
 
-    PassAnalysis::Reads PassAnalysis::reads(const std::string& name) const
+    // Notes what a function, called with these samplers (0: not a sampler, else binding + 1), can reach once the
+    // settings are filled in. Memory is not followed: a value loaded from a variable is unknown.
+    void PassAnalysis::survey(uint32_t id, const std::vector<uint32_t>& args, Survey& survey, Reads& r) const
     {
-        Reads                        r;
-        std::unordered_set<uint32_t> seen;
-        std::vector<uint32_t>        open;
-        const auto                   entry = entries.find(name);
-        if (entry == entries.end())
+        const auto fn = functions.find(id);
+        if (fn == functions.end() || args.size() != fn->second.params.size())
         {
-            r.uniforms = true; // unknown: assume it depends on everything
-            return r;
+            r.unknown = true;
+            return;
         }
-        open.push_back(entry->second);
-        while (!open.empty())
+        if (!survey.seen.insert({id, args}).second)
+            return;
+        const Function& function = fn->second;
+
+        std::unordered_map<uint32_t, Value>    values;
+        std::unordered_map<uint32_t, uint32_t> images; // sampler, or a load of one -> binding + 1
+        std::unordered_set<uint32_t>           reachable;
+        std::vector<const uint32_t*>           live;
+        for (size_t k = 0; k < args.size(); k++)
+            if (args[k])
+                images[function.params[k]] = args[k];
+        auto sampler = [&](uint32_t v) {
+            const auto local = images.find(v);
+            if (local != images.end())
+                return local->second;
+            const auto global = globals.find(v);
+            if (global == globals.end() || global->second.storage != spv::StorageClassUniformConstant || !bindings.count(v))
+                return 0u;
+            return bindings.at(v) + 1;
+        };
+        auto constant = [&](uint32_t v) {
+            const auto local = values.find(v);
+            if (local != values.end())
+                return local->second.empty() ? Comp() : local->second[0];
+            const auto global = constants.find(v);
+            return global == constants.end() || global->second.empty() ? Comp() : global->second[0];
+        };
+
+        // Blocks come after the one that dominates them, so one pass in order sees every definition first; a
+        // block only a later one leads to needs another pass.
+        for (size_t before = ~size_t(0); before != reachable.size();)
         {
-            const uint32_t id = open.back();
-            open.pop_back();
-            const auto fn = functions.find(id);
-            if (fn == functions.end() || !seen.insert(id).second)
-                continue;
-            for (size_t i = fn->second.begin; i < code.size(); i += code[i] >> 16)
+            before = reachable.size();
+            live.clear();
+            bool inside = true;
+            for (size_t i = function.begin; (code[i] & 0xffff) != spv::OpFunctionEnd; i += code[i] >> 16)
             {
                 const uint32_t* o  = &code[i];
-                const uint32_t  op = o[0] & 0xffff;
-                if (op == spv::OpFunctionEnd)
-                    break;
-                r.discards |= op == spv::OpKill;
-                if (op == spv::OpFunctionCall)
-                    open.push_back(o[3]);
-                if (op != spv::OpLoad && op != spv::OpAccessChain && op != spv::OpFunctionCall)
-                    continue;
-                for (uint32_t k = 3; k < (o[0] >> 16); k++)
+                const uint32_t  op = o[0] & 0xffff, n = o[0] >> 16;
+                if (op == spv::OpLabel)
                 {
-                    const auto global = globals.find(o[k]);
-                    if (global == globals.end())
-                        continue;
-                    if (global->second.storage == spv::StorageClassUniform)
-                        r.uniforms = true;
-                    else if (global->second.storage == spv::StorageClassUniformConstant && bindings.count(o[k]))
-                        r.samplers.insert(bindings.at(o[k]));
+                    if (reachable.empty())
+                        reachable.insert(o[1]);
+                    inside = reachable.count(o[1]);
                 }
+                if (!inside)
+                    continue;
+                live.push_back(o);
+                if (op == spv::OpBranch)
+                    reachable.insert(o[1]);
+                else if (op == spv::OpBranchConditional)
+                {
+                    const Comp c = constant(o[1]);
+                    if (c.kind != Comp::Const || c.bits)
+                        reachable.insert(o[2]);
+                    if (c.kind != Comp::Const || !c.bits)
+                        reachable.insert(o[3]);
+                }
+                else if (op == spv::OpSwitch)
+                {
+                    reachable.insert(o[2]);
+                    for (uint32_t k = 4; k < n; k += 2)
+                        reachable.insert(o[k]);
+                }
+                else if (op == spv::OpLoad || op == spv::OpImage)
+                {
+                    if (const uint32_t image = sampler(o[3]))
+                        images[o[2]] = image;
+                }
+                else
+                    evaluate(o, values);
             }
         }
+
+        // What the results depend on, from the end back to the start; loops go round again through OpPhi.
+        std::unordered_set<uint32_t> needed;
+        for (size_t before = ~size_t(0); before != needed.size();)
+        {
+            before = needed.size();
+            for (size_t i = live.size(); i-- > 0;)
+            {
+                const uint32_t* o  = live[i];
+                const uint32_t  op = o[0] & 0xffff, n = o[0] >> 16;
+                uint32_t        first = 1;
+                if (op == spv::OpLabel || op == spv::OpBranch || op == spv::OpVariable || op == spv::OpSelectionMerge || op == spv::OpLoopMerge)
+                    continue;
+                if (op == spv::OpBranchConditional && constant(o[1]).kind == Comp::Const)
+                    continue;
+                if (n > 2 && resultTypes.count(o[2]) && resultTypes.at(o[2]) == o[1])
+                {
+                    first = 3;
+                    if (op != spv::OpFunctionCall && !needed.count(o[2]))
+                        continue;
+                    const auto known = values.find(o[2]);
+                    if (known != values.end()
+                        && std::all_of(known->second.begin(), known->second.end(), [](const Comp& c) { return c.kind == Comp::Const; }))
+                        continue;
+                    if (op == spv::OpSelect && constants.count(o[3]) + values.count(o[3]) && constant(o[3]).kind == Comp::Const
+                        && (types.at(resultTypes.count(o[3]) ? resultTypes.at(o[3]) : o[1]).op == spv::OpTypeBool))
+                    {
+                        needed.insert(constant(o[3]).bits ? o[4] : o[5]);
+                        continue;
+                    }
+                }
+                needed.insert(o + first, o + n); // literals among them only make this more careful
+            }
+        }
+
+        for (const uint32_t* o : live)
+        {
+            const uint32_t op = o[0] & 0xffff, n = o[0] >> 16;
+            r.discards |= op == spv::OpKill;
+            if (op == spv::OpFunctionCall)
+            {
+                std::vector<uint32_t> passed;
+                for (uint32_t k = 4; k < n; k++)
+                    passed.push_back(sampler(o[k]));
+                this->survey(o[3], passed, survey, r);
+                continue;
+            }
+            for (uint32_t k = 3; k < n && (op == spv::OpAccessChain || op == spv::OpLoad); k++)
+                if (const auto global = globals.find(o[k]); global != globals.end() && global->second.storage == spv::StorageClassUniform)
+                    r.uniforms = true;
+            const bool sample = op >= spv::OpImageSampleImplicitLod && op <= spv::OpImageRead;
+            const bool query  = op >= spv::OpImageQuerySizeLod && op <= spv::OpImageQueryLevels;
+            if (op == spv::OpImageWrite || op == spv::OpImageTexelPointer)
+                r.unknown = true;
+            if ((!sample && !query) || !needed.count(o[2]))
+                continue;
+            const uint32_t image = sampler(o[3]);
+            if (image == 0)
+            {
+                r.unknown = true;
+                continue;
+            }
+            if (sample)
+                r.samplers.insert(image - 1);
+            bool top = false; // certainly level 0 (or above it, which reads level 0)
+            if (op == spv::OpImageGather || op == spv::OpImageQuerySize)
+                top = true;
+            else if (op == spv::OpImageQuerySizeLod)
+                top = constant(o[4]) == Comp{Comp::Const, 0};
+            else if (op == spv::OpImageFetch && (n == 5 || !(o[5] & (spv::ImageOperandsBiasMask | spv::ImageOperandsLodMask | spv::ImageOperandsGradMask))))
+                top = true;
+            else if ((op == spv::OpImageSampleExplicitLod || op == spv::OpImageFetch) && n > 6 && (o[5] & spv::ImageOperandsLodMask)
+                     && !(o[5] & spv::ImageOperandsBiasMask))
+            {
+                const Comp lod = constant(o[6]);
+                top            = lod.kind == Comp::Const && (op == spv::OpImageFetch ? lod.bits == 0 : asFloat(lod.bits) <= 0.0f);
+            }
+            if (!top)
+                r.mips.insert(image - 1);
+        }
+    }
+
+    PassAnalysis::Reads PassAnalysis::reads(const std::string& name) const
+    {
+        Reads      r;
+        Survey     survey;
+        const auto entry = entries.find(name);
+        if (entry == entries.end())
+            r.unknown = true;
+        else
+            this->survey(entry->second, {}, survey, r);
         return r;
     }
 } // namespace vkBasalt

@@ -253,6 +253,8 @@ namespace vkBasalt
             // pEnabledFeatures must stay NULL when the features come through pNext
             if (supportedFeatures.shaderImageGatherExtended)
                 pFeatures2->features.shaderImageGatherExtended = VK_TRUE;
+            if (supportedFeatures.independentBlend)
+                pFeatures2->features.independentBlend = VK_TRUE;
         }
         else
         {
@@ -262,6 +264,8 @@ namespace vkBasalt
             }
             if (supportedFeatures.shaderImageGatherExtended)
                 deviceFeatures.shaderImageGatherExtended = VK_TRUE;
+            if (supportedFeatures.independentBlend)
+                deviceFeatures.independentBlend = VK_TRUE;
             modifiedCreateInfo.pEnabledFeatures = &deviceFeatures;
         }
 
@@ -279,6 +283,7 @@ namespace vkBasalt
         pLogicalDevice->queueFamilyIndex      = 0;
         pLogicalDevice->commandPool           = VK_NULL_HANDLE;
         pLogicalDevice->supportsMutableFormat = supportsMutableFormat;
+        pLogicalDevice->independentBlend      = supportedFeatures.independentBlend;
 
         fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
 

@@ -1,6 +1,7 @@
 #ifndef PASS_ANALYSIS_HPP_INCLUDED
 #define PASS_ANALYSIS_HPP_INCLUDED
 #include <cstdint>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -29,11 +30,13 @@ namespace vkBasalt
 
         PassKind kind(const std::string& vertexEntry, const std::string& fragmentEntry) const;
 
-        struct Reads
+        struct Reads // what the result can depend on with these settings
         {
-            std::unordered_set<uint32_t> samplers;          // bindings any reachable function refers to
-            bool                         uniforms = false;  // the uniform buffer (time, frame count, ...)
+            std::unordered_set<uint32_t> samplers;         // bindings it samples
+            std::unordered_set<uint32_t> mips;             // bindings it may sample below the top mip level
+            bool                         uniforms = false; // the uniform buffer (time, frame count, ...)
             bool                         discards = false;
+            bool                         unknown  = false; // not understood: assume it depends on everything
         };
         Reads reads(const std::string& entry) const;
 
@@ -79,6 +82,13 @@ namespace vkBasalt
         std::unordered_set<uint32_t>                            pictureBindings;
 
         uint32_t sizeOf(uint32_t type) const;
+        struct Survey
+        {
+            std::set<std::pair<uint32_t, std::vector<uint32_t>>> seen;
+        };
+        bool     step(uint32_t& type, uint32_t index, uint32_t& offset) const;
+        bool     evaluate(const uint32_t* o, std::unordered_map<uint32_t, Value>& values) const;
+        void     survey(uint32_t function, const std::vector<uint32_t>& args, Survey& survey, Reads& r) const;
         End      call(Run& run, uint32_t function, const std::vector<Pointer>& args, Value& result, int depth) const;
         bool     screenCoordinates(const std::string& vertexEntry, uint32_t location) const;
     };

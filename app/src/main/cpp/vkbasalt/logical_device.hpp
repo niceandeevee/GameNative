@@ -27,6 +27,7 @@ namespace vkBasalt
         uint32_t                 queueFamilyIndex;
         VkCommandPool            commandPool;
         bool                     supportsMutableFormat;
+        bool                     independentBlend = false; // colour write masks may differ between the targets of a pass
         // Multisampled depth can be read: depth resolve (Vulkan 1.2) inside our own dynamic rendering
         // pass, so the device must have dynamic rendering enabled. Null when it can't.
         PFN_vkCmdBeginRendering  beginRendering = nullptr;
