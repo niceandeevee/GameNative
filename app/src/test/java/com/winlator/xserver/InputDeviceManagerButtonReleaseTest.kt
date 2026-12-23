@@ -24,7 +24,7 @@ class InputDeviceManagerButtonReleaseTest {
         val output = RecordingOutput()
         val client = XClient(server, null, output)
         val window = server.windowManager.createWindow(
-            42, server.windowManager.rootWindow, 0, 0, 200, 200,
+            WINDOW, server.windowManager.rootWindow, 0, 0, 200, 200,
             WindowAttributes.WindowClass.INPUT_ONLY, null, 0, client,
         )
         client.setEventListenerForWindow(window, Bitmask((Event.BUTTON_PRESS or Event.BUTTON_RELEASE).toLong()))
@@ -41,7 +41,7 @@ class InputDeviceManagerButtonReleaseTest {
 
         assertEquals("Wine must receive ButtonRelease without selecting pointer motion", 5, output.buffer.get(32).toInt())
         assertEquals(1, output.buffer.get(33).toInt())
-        assertEquals(42, output.buffer.getInt(44))
+        assertEquals(WINDOW, output.buffer.getInt(44))
         assertEquals("X11 release state describes the buttons before release", 0x100, output.buffer.getShort(60).toInt())
         assertNull(server.grabManager.window)
     }
@@ -50,13 +50,13 @@ class InputDeviceManagerButtonReleaseTest {
     @Test
     fun `owner-event release is delivered to the grab client when another client selects it`() {
         for ((ownerSelectsChild, ownerClearsChild, expectedRecipient) in listOf(
-            Triple(false, false, 42), Triple(true, false, 43), Triple(true, true, 42),
+            Triple(false, false, WINDOW), Triple(true, false, CHILD), Triple(true, true, WINDOW),
         )) {
             val server = XServer(ScreenInfo(640, 480))
             val output = RecordingOutput()
             val client = XClient(server, null, output)
             val window = server.windowManager.createWindow(
-                42, server.windowManager.rootWindow, 0, 0, 200, 200,
+                WINDOW, server.windowManager.rootWindow, 0, 0, 200, 200,
                 WindowAttributes.WindowClass.INPUT_ONLY, null, 0, client,
             )
             client.setEventListenerForWindow(window, Bitmask(
@@ -70,7 +70,7 @@ class InputDeviceManagerButtonReleaseTest {
             val foreignOutput = RecordingOutput()
             val foreignClient = XClient(server, null, foreignOutput)
             val child = server.windowManager.createWindow(
-                43, window, 0, 0, 100, 100,
+                CHILD, window, 0, 0, 100, 100,
                 WindowAttributes.WindowClass.INPUT_ONLY, null, 0, foreignClient,
             )
             foreignClient.setEventListenerForWindow(child, Bitmask(Event.BUTTON_RELEASE.toLong()))
@@ -88,6 +88,12 @@ class InputDeviceManagerButtonReleaseTest {
             assertEquals("A grab must not deliver the release to another client", 0, foreignOutput.buffer.position())
             assertNull(server.grabManager.window)
         }
+    }
+
+    private companion object {
+        // From a client's own range: the server numbers its root windows from 1 up, across the whole test run.
+        const val WINDOW = 0x200001
+        const val CHILD = 0x200002
     }
 
     /** In-memory little-endian X11 stream for checking exact event fields. */
