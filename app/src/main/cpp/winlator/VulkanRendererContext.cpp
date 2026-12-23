@@ -29,8 +29,10 @@ VulkanRendererContext::VulkanRendererContext(ANativeWindow* win, int cW, int cH,
 VulkanRendererContext::~VulkanRendererContext() {
     isRunning = false; { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
     if (renderThread.joinable()) renderThread.join();
+    destroyDirect();
     std::lock_guard<std::mutex> lk(renderMutex);
     vk_.DeviceWaitIdle(device);
+    if (directMarkerSem != VK_NULL_HANDLE) vk_.DestroySemaphore(device, directMarkerSem, nullptr);
     for (auto& [id, wt] : texMap) destroyWinTex(wt);
     texMap.clear();
     
@@ -180,6 +182,7 @@ void VulkanRendererContext::loadDeviceDispatch() {
 
     vk_.GetAndroidHardwareBufferPropertiesANDROID =
         (PFN_vkGetAndroidHardwareBufferPropertiesANDROID)d("vkGetAndroidHardwareBufferPropertiesANDROID");
+    vk_.GetSemaphoreFdKHR = (PFN_vkGetSemaphoreFdKHR)d("vkGetSemaphoreFdKHR");
 }
 
 void VulkanRendererContext::createInstance() {
@@ -246,6 +249,7 @@ void VulkanRendererContext::createLogicalDevice() {
 
     bool memoryModelExtSupported = false;
     bool float16ExtSupported = false;
+    bool semaphoreFdSupported = false;
     PFN_vkEnumerateDeviceExtensionProperties enumDevExts =
         (PFN_vkEnumerateDeviceExtensionProperties)gipa(instance, "vkEnumerateDeviceExtensionProperties");
     { uint32_t n=0; if(enumDevExts) enumDevExts(physicalDevice,nullptr,&n,nullptr);
@@ -254,6 +258,7 @@ void VulkanRendererContext::createLogicalDevice() {
       for (auto& e:av) {
           if (strcmp(e.extensionName,"VK_EXT_filter_cubic")==0
            || strcmp(e.extensionName,"VK_IMG_filter_cubic")==0) cubicSupported=true;
+          if (strcmp(e.extensionName, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME)==0) semaphoreFdSupported=true;
           if (framegenArmed && strcmp(e.extensionName, VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME)==0) memoryModelExtSupported=true;
           if (framegenArmed && strcmp(e.extensionName, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME)==0) float16ExtSupported=true;
       } }
@@ -262,6 +267,16 @@ void VulkanRendererContext::createLogicalDevice() {
         VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME
     };
     if (cubicSupported) extList.push_back("VK_EXT_filter_cubic");
+    if (semaphoreFdSupported) {
+        auto semaphoreProps = (PFN_vkGetPhysicalDeviceExternalSemaphoreProperties)
+            gipa(instance, "vkGetPhysicalDeviceExternalSemaphoreProperties");
+        VkPhysicalDeviceExternalSemaphoreInfo si{}; si.sType=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO;
+        si.handleType=VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+        VkExternalSemaphoreProperties sp{}; sp.sType=VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES;
+        if (semaphoreProps) semaphoreProps(physicalDevice,&si,&sp);
+        directMarkerSupported = (sp.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT) != 0;
+        if (directMarkerSupported) extList.push_back(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
+    }
     if (props.apiVersion < VK_API_VERSION_1_2 && memoryModelExtSupported) {
         extList.push_back(VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME);
     }
@@ -326,6 +341,7 @@ void VulkanRendererContext::createLogicalDevice() {
     if (vk_.CreateDevice(physicalDevice,&ci,nullptr,&device)!=VK_SUCCESS) throw std::runtime_error("device");
     vk_.GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)gipa(instance, "vkGetDeviceProcAddr");
     loadDeviceDispatch();
+    directMarkerSupported = directMarkerSupported && vk_.GetSemaphoreFdKHR;
     if (framegenArmed && !vkd_load(instance, device, gipa)) {
         RLOG_E("Failed to load required Vulkan dispatch functions for LSFG");
     }
@@ -656,10 +672,13 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
 
     AHardwareBuffer_Desc desc{};
     AHardwareBuffer_describe(ahb,&desc);
+    // An RGBA buffer says so; the colour swap is for buffers whose contents don't match the layout they claim.
+    const VkFormat format = swapRB || desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM
+        ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
 
     VkExternalFormatANDROID ef{};
     ef.sType=VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
-    ef.externalFormat=swapRB ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
+    ef.externalFormat=format;
 
     VkExternalMemoryImageCreateInfo emi{};
     emi.sType=VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
@@ -670,7 +689,7 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
     VkImageCreateInfo ii{};
     ii.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ii.pNext=&emi; ii.imageType=VK_IMAGE_TYPE_2D;
-    ii.format=swapRB ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
+    ii.format=format;
     ii.extent={desc.width,desc.height,1};
     ii.mipLevels=1; ii.arrayLayers=1; ii.samples=VK_SAMPLE_COUNT_1_BIT;
     ii.tiling=VK_IMAGE_TILING_OPTIMAL; ii.usage=VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -699,12 +718,12 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
 
     VkExternalFormatANDROID vef{};
     vef.sType=VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
-    vef.externalFormat=swapRB ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
+    vef.externalFormat=format;
 
     VkImageViewCreateInfo vi{};
     vi.sType=VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vi.pNext=&vef; vi.image=wt.img; vi.viewType=VK_IMAGE_VIEW_TYPE_2D;
-    vi.format=swapRB ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
+    vi.format=format;
     vi.components={VK_COMPONENT_SWIZZLE_IDENTITY,VK_COMPONENT_SWIZZLE_IDENTITY,
                    VK_COMPONENT_SWIZZLE_IDENTITY,VK_COMPONENT_SWIZZLE_IDENTITY};
     vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -739,6 +758,9 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
     wt.isAHB=true;
     wt.w=(int)desc.width;
     wt.h=(int)desc.height;
+    // The layout every device's SurfaceFlinger takes (BGRA aborts it on some), from a swapchain with images
+    // to spare: only gn_present.c gives a game's buffers the overlay usage.
+    wt.displayable=desc.format==AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM&&(desc.usage&AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)!=0;
     return true;
 }
 
@@ -1019,6 +1041,7 @@ void VulkanRendererContext::destroyXrTargetResources() {
 }
 
 int64_t VulkanRendererContext::enableXrTarget() {
+    leaveDirect();
     std::unique_lock<std::shared_mutex> fl(frameMutex);
     std::lock_guard<std::mutex> lk(renderMutex);
     if (device==VK_NULL_HANDLE) return 0;
@@ -1076,13 +1099,29 @@ void VulkanRendererContext::renderLoop() {
     setpriority(PRIO_PROCESS, 0, -10);
 
     while (isRunning) {
-        { std::unique_lock<std::mutex> lk(dirtyMutex);
-          dirtyCV.wait(lk,[this]{
-              return !isRunning||(!surfaceDetached.load()&&(needsRender.load()||fbResized.load()))||cursorMoved.load(); }); }
+        {
+            std::unique_lock<std::mutex> lk(dirtyMutex);
+            auto ready = [this] {
+                return !isRunning || (!surfaceDetached.load() && (needsRender.load() || fbResized.load() || directQueued.load()))
+                    || cursorMoved.load();
+            };
+            const int64_t until = directDeadline();
+            if (until == 0) dirtyCV.wait(lk, ready);
+            else dirtyCV.wait_until(lk, std::chrono::steady_clock::time_point(std::chrono::nanoseconds(until)), ready);
+        }
         if (!isRunning) break;
+        if (stepDirect()) continue;
 
-        if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) continue;
+        if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) {
+            // Nothing to draw on. Without this the loop spun on one core, with the pointer moved while the app was
+            // in the background, or after a swapchain that could not be made again.
+            cursorMoved.store(false);
+            if (surfaceDetached.load()) continue;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (!fbResized.load()) continue;
+        }
         try { renderFrame(); } catch(...) {}
+        afterCompositorFrame();
     }
 }
 
@@ -1109,20 +1148,6 @@ void VulkanRendererContext::renderFrame() {
     cursorMoved.store(false,std::memory_order_relaxed);
 
     if (surfaceDetached.load(std::memory_order_acquire)) return;
-    if (scanoutActive.load()) {
-        applyScanoutBuffer();
-
-        if (!scanoutBlackFrameDone.load()) {
-            scanoutBlackFrameDone.store(true);
-
-            std::lock_guard<std::mutex> lk(renderMutex);
-            renderList.clear();
-        } else {
-            return;
-        }
-    } else {
-        scanoutBlackFrameDone.store(false);
-    }
     if (surfaceWidth==0||surfaceHeight==0) return;
 
     if (fbResized.load()) {
@@ -1133,7 +1158,7 @@ void VulkanRendererContext::renderFrame() {
         bool ok=false;
         try{createSwapchain();createFramebuffers();createCmdBufs();imgInFlight.assign(swapchainImages.size(),VK_NULL_HANDLE);
 ok=true;}catch(...){}
-        if (ok) fbResized.store(false);
+        if (ok) { fbResized.store(false); needsRender.store(true); }
         return;
     }
 
@@ -1350,7 +1375,7 @@ ok=true;}catch(...){}
     if (hasCurUpload && cursorStgP && !cursorPixels.empty())
         memcpy(cursorStgP, cursorPixels.data(), cursorUploadSize);
 
-    bool effectiveCurVis = curVis && !scanoutActive.load();
+    bool effectiveCurVis = curVis && !directActive.load();
 
     VkRenderPass finalPass = compositeTarget ? compositePass : renderPass;
     VkFramebuffer finalFb = compositeTarget ? compositeTarget->framebuffer : swapchainFBs[imgIdx];
@@ -1574,7 +1599,7 @@ void VulkanRendererContext::detachSurface() {
     surfaceDetached.store(true, std::memory_order_release);
     { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_all();
 
-    { std::unique_lock<std::shared_mutex> frameLock(frameMutex); }
+    { std::unique_lock<std::shared_mutex> frameLock(frameMutex); destroyDirect(); }
 
     vk_.DeviceWaitIdle(device);
     cleanupSwapchain();
@@ -1637,8 +1662,8 @@ void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short 
     std::lock_guard<std::mutex> lk(renderMutex);
     ensureCursorTex(w,h);
     cursorPixels.resize((size_t)w*h); memcpy(cursorPixels.data(),px,(size_t)w*h*4);
-    cursorHotX=hotX; cursorHotY=hotY;
-    isCursorImageDirty.store(true); needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
+    cursorHotX=hotX; cursorHotY=hotY; cursorSerial++;
+    isCursorImageDirty.store(true); (directActive.load() ? cursorMoved : needsRender).store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, short h, short stride, int, int) {
@@ -1664,28 +1689,40 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
     else for (int row=0;row<h;++row)
         memcpy(dst2+(size_t)row*dstPitch,
                &src2[(size_t)row*srcStride],(size_t)w*4);
+    int64_t superseded;
     {
         std::lock_guard<std::mutex> lk(renderMutex);
         auto it=texMap.find(id);
         if (it!=texMap.end()) it->second.dirty=true;
+        superseded=contentChangedLocked(id);
     }
-    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
+    wakeRenderThread();
+    releaseDirect(superseded);
+}
+
+void VulkanRendererContext::wakeRenderThread() {
+    { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }
 
 void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* ahb, short, short, int, int) {
     if (!ahb) return;
-    std::lock_guard<std::mutex> lk(renderMutex);
+    int64_t superseded;
+    {
+        std::lock_guard<std::mutex> lk(renderMutex);
+        if (!setWindowAHBLocked(id, ahb)) return;
+        superseded = contentChangedLocked(id);
+    }
+    wakeRenderThread();
+    releaseDirect(superseded);
+}
 
-
-
-
-
+bool VulkanRendererContext::setWindowAHBLocked(int64_t id, AHardwareBuffer* ahb) {
     auto cit = ahbImportCache.find(ahb);
     if (cit == ahbImportCache.end()) {
         WinTex tmp{};
         if (!importAHBToWinTex(tmp, ahb)) {
             RLOG_E("updateWindowContentAHB: import failed for id=%" PRId64, id);
-            return;
+            return false;
         }
         AHardwareBuffer_acquire(ahb);
         ahbImportCache[ahb] = tmp;
@@ -1706,25 +1743,32 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
     wt.ahb  = ahb;
     wt.w    = src.w;
     wt.h    = src.h;
+    wt.displayable = src.displayable;
 
     if (src.needsTransition) {
         wt.needsTransition  = true;
         src.needsTransition = false;
     }
-    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
+    return true;
 }
 
 void VulkanRendererContext::setRenderList(const int64_t* ids, const int* xs, const int* ys, int count) {
-    std::lock_guard<std::mutex> lk(renderMutex);
-    renderList.resize(count);
-    for (int i=0;i<count;i++) renderList[i]={ids[i],xs[i],ys[i]};
-    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
+    int64_t superseded = 0;
+    {
+        std::lock_guard<std::mutex> lk(renderMutex);
+        renderList.resize(count);
+        for (int i=0;i<count;i++) renderList[i]={ids[i],xs[i],ys[i]};
+        if (directActive.load() && !directEligibleLocked(directWindow)) superseded = leaveDirectLocked();
+        needsRender.store(true);
+    }
+    wakeRenderThread();
+    releaseDirect(superseded);
 }
 
 void VulkanRendererContext::removeWindow(int64_t id) {
-    std::lock_guard<std::mutex> lk(renderMutex);
-
-
+    int64_t superseded = 0;
+    std::unique_lock<std::mutex> lk(renderMutex);
+    if (id == directWindow) superseded = leaveDirectLocked();
 
     auto it = texMap.find(id);
     if (it != texMap.end()) {
@@ -1751,7 +1795,10 @@ void VulkanRendererContext::removeWindow(int64_t id) {
 
     renderList.erase(std::remove_if(renderList.begin(),renderList.end(),
         [id](const RenderEntry& e){return e.id==id;}),renderList.end());
-    needsRender.store(true); { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
+    needsRender.store(true);
+    lk.unlock();
+    wakeRenderThread();
+    releaseDirect(superseded);
 }
 
 void VulkanRendererContext::cleanupAllAHBCache() {
@@ -1785,9 +1832,6 @@ void VulkanRendererContext::dumpRendererInfo() {
     __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,
         "Filter: mode=%d (%s)", filterMode, filterMode==2?(cubicSupported?"CUBIC":"LINEAR"):filterMode==1?"NEAREST":"LINEAR");
     __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,
-        "Scanout: active=%d gameFrameDelivered=%d scanoutGameSC=%p",
-        (int)scanoutActive.load(),(int)gameFrameDelivered.load(),scanoutGameSC);
-    __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,
         "Surface: %dx%d container: %dx%d",
         surfaceWidth,surfaceHeight,containerWidth,containerHeight);
     __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,"=== END RENDERER INFO ===");
@@ -1798,6 +1842,7 @@ void VulkanRendererContext::setFilterMode(int mode) {
         filterMode==2?(cubicSupported?"CUBIC":"LINEAR"):filterMode==1?"NEAREST":"LINEAR", mode==2?(cubicSupported?"CUBIC":"LINEAR"):mode==1?"NEAREST":"LINEAR");
     if (filterMode==mode) { RLOG("setFilterMode: already set, skipping"); return; }
     filterMode=mode;
+    leaveDirect();
     vk_.DeviceWaitIdle(device);
     if (sampler!=VK_NULL_HANDLE){vk_.DestroySampler(device,sampler,nullptr);sampler=VK_NULL_HANDLE;}
     createSampler();
@@ -1835,6 +1880,7 @@ void VulkanRendererContext::setEffect(int effectId, float sharpness, int effectM
     activeGamma = std::max(0.1f, std::min(4.0f, gamma));
     RLOG("setEffect: id=%d sharpness=%.3f mask=%d brightness=%.3f contrast=%.3f gamma=%.3f",
         activeEffectId, activeSharpness, activeEffectMask, activeBrightness, activeContrast, activeGamma);
+    leaveDirect();
     needsRender.store(true);
     { std::lock_guard<std::mutex> wakeLk(dirtyMutex); } dirtyCV.notify_one();
 }

@@ -93,6 +93,7 @@ import app.gamenative.data.LaunchInfo
 import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.data.ShooterModeConfig
 import app.gamenative.data.SteamApp
+import app.gamenative.display.DirectDisplay
 import app.gamenative.display.GameNativeDrm
 import app.gamenative.display.GamescopePanelMode
 import app.gamenative.display.GamescopeCommandQueue
@@ -757,11 +758,13 @@ fun XServerScreen(
             // Not disarmed with LSFG: the layer only multiplies Vulkan-swapchain presents, so SHM-presenting
             // games never pass through it and would otherwise run uncapped whenever LSFG is armed.
             ShmFramePacer.setFrameRateLimit(limit)
+            // Generated frames are paced to the panel's own rate, so that stays the system's choice with them.
+            GamescopePanelMode.apply(activity, if (isLsfgAvailable && lsfgMultiplier >= 2) 0 else limit)
         } else {
             // Gamescope owns the present path, so the cap goes to it instead of the X11 engines above.
             GamescopeCommandQueue.setFpsLimit(limit)
-            // Put the panel on a rate the presented frames divide evenly (X11 asks SurfaceFlinger for the cap's
-            // rate itself; the daemon doesn't). The display listener reports the new rate to the daemon.
+            // Put the panel on a rate the presented frames divide evenly. The display listener reports the new
+            // rate to the daemon.
             GamescopePanelMode.apply(activity, if (isLsfgAvailable && lsfgMultiplier >= 2) limit * lsfgMultiplier else limit)
             // The mode is the display's rate: the cap and the multiplier never move it.
             applyPanelRefresh()
@@ -2036,6 +2039,7 @@ fun XServerScreen(
                 val renderer = this.renderer
                 if (!useGLRenderer && renderer is VulkanRenderer) {
                     renderer.setFrameGenerationArmed(isLsfgAvailable)
+                    renderer.setDirectDisplayAllowed(DirectDisplay.isAllowed(EnvVars(container.envVars)))
                     val pm = container.rendererPresentMode.ifEmpty { "mailbox" }
                     val vkMode = when (pm.lowercase(Locale.getDefault())) {
                         "mailbox" -> 1
@@ -3866,6 +3870,10 @@ private fun setupXEnvironment(
             envVars.put("WINEDLLOVERRIDES", "$overrides;gameoverlayrenderer,gameoverlayrenderer64=d")
         }
     }
+    // Turnip draws each render pass either tile by tile or straight to memory and guesses which is faster from its
+    // bandwidth; "profiled" times both on the GPU and keeps the faster one. TU_AUTOTUNE_ALGO=bandwidth in a
+    // container goes back to the guess.
+    if (!envVars.has("TU_AUTOTUNE_ALGO")) envVars.put("TU_AUTOTUNE_ALGO", "profiled")
     envVars.remove("DXVK_FRAME_RATE")
     envVars.remove("VKD3D_FRAME_RATE")
     // Gamescope takes the present mode from the guest's own request, and the shim alone decides the

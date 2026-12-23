@@ -191,9 +191,12 @@ public class PresentExtension implements Extension {
         // the limit kept getting its buffers back late and fell far below it (Black Ops: ~40 fps
         // with the limit at 60, 60-70 with it off).
         WindowTiming wt = windowTimings.computeIfAbsent(window.id, k -> new WindowTiming());
-        if (wt.nextIdleNs < now) wt.nextIdleNs = now;
-        long fireTime = wt.nextIdleNs - FIRE_EARLY_NS;
-        wt.nextIdleNs += frameNs;
+        long fireTime;
+        synchronized (wt) { // the X thread and the display's release callbacks both come through here
+            if (wt.nextIdleNs < now) wt.nextIdleNs = now;
+            fireTime = wt.nextIdleNs - FIRE_EARLY_NS;
+            wt.nextIdleNs += frameNs;
+        }
         if (fireTime <= now) {
             sendIdleNotify(window, pixmap, serial, idleFence);
             return;
@@ -363,9 +366,10 @@ public class PresentExtension implements Extension {
                 else sendIdleNotify(window, pixmap, serial, idleFence);
             } else if (vr != null && window.attributes.isMapped()) {
                 sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
-                vr.onUpdateWindowContentDirect(window, pixmap.drawable, xOff, yOff);
-                if (targetFps > 0) scheduleIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
-                else sendIdleNotify(window, pixmap, serial, idleFence);
+                // On screen as it is: the game gets the image back when the display lets go of it, not before.
+                boolean onDisplay = vr.onUpdateWindowContentDirect(window, pixmap.drawable, xOff, yOff,
+                        () -> scheduleIdleNotify(window, pixmap, serial, idleFence, frameRateLimit, vr));
+                if (!onDisplay) scheduleIdleNotify(window, pixmap, serial, idleFence, targetFps, vr);
             } else {
                 // GL Renderer
                 content.copyArea((short)0, (short)0, xOff, yOff,

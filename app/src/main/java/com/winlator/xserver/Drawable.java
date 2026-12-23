@@ -107,10 +107,6 @@ public class Drawable extends XResource {
         return data;
     }
 
-    public boolean isDirectScanout() {
-        return false;
-    }
-
     public void setData(ByteBuffer data) {
         this.data = data;
     }

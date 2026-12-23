@@ -362,7 +362,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     /** Whether active screen effects are forcing the composer path, which blocks the XR direct
-     * bridge. Mirrors {@link VulkanRenderer#isEffectsRequireCompositor()}. */
+     * bridge. */
     public boolean isEffectsRequireCompositor() {
         return effectComposer.hasEffects();
     }

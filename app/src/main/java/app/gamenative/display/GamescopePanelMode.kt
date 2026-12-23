@@ -8,11 +8,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Picks the panel mode a gamescope session runs on.
+ * Picks the panel mode a session with an FPS cap runs on.
  *
- * In X11 mode the renderer asks SurfaceFlinger for the FPS cap's rate (SurfaceControl.setFrameRate in
- * VulkanRenderer), so a 60 fps cap gets a 60 Hz panel and every frame is shown for exactly one refresh. In gamescope
- * mode the gndrm daemon owns the layer and asks for nothing, so the panel stayed at 120 Hz while the game was capped
+ * Neither the X11 renderer nor the gndrm daemon asks for a rate, so the panel stayed at 120 Hz while the game was capped
  * at 60. The daemon's vsync check then counted 10-20% of its publishes late (late=150-250 of ~1200 vsyncs per 10 s),
  * which leaves some frames on screen for one refresh and others for three: judder, most visible while turning.
  *

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.view.Surface;
-import android.widget.Toast;
 
 import app.gamenative.R;
 import com.winlator.widget.FrameRating;
@@ -58,7 +57,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private String[] unviewableWMClasses = null;
     private String forceFullscreenWMClass = null;
     private boolean cursorVisible = false;
-    private boolean nativeMode = false;
     private String driverPath = null;
     private int outputScalingMode = SCALE_FIT;
     private java.util.concurrent.ExecutorService initExecutor = null;
@@ -67,7 +65,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private String nativeLibDir = null;
     private Drawable rootCursorDrawable;
     private Cursor lastCursor = null;
-    private boolean xRenderingPausedForScanout = false;
     private volatile boolean flatPresentationEnabled = true;
     private final java.util.concurrent.atomic.AtomicLong sourceFrames = new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean frameGenArmed = false;
@@ -90,10 +87,11 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         new java.util.concurrent.atomic.AtomicLong(1);
     private final java.util.concurrent.atomic.AtomicBoolean scenePending =
         new java.util.concurrent.atomic.AtomicBoolean(false);
-    private android.view.SurfaceControl scanoutGameSC;
-    private android.view.SurfaceControl scanoutCursorSC;
-    private android.view.Surface        scanoutGameSurface;
-    private android.view.Surface        scanoutCursorSurface;
+    // Direct display: what to do once the display is finished with a buffer, by the token native reports.
+    private final java.util.concurrent.ConcurrentHashMap<Long, Runnable> directReleases =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong directToken = new java.util.concurrent.atomic.AtomicLong();
+    private boolean directDisplayAllowed = true;
 
     public VulkanRenderer(XServerView xServerView, XServer xServer) {
         this.xServerView = xServerView;
@@ -129,17 +127,10 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private native void nativeSetRenderList(long handle, long[] ids, int[] xs, int[] ys, int count);
     private native void nativeRemoveWindow(long handle, long id);
 
-    private native void nativeInitScanout(long handle);
+    private native boolean nativePresentWindowAHB(long handle, long id, long ahbPtr, long token);
+    private native void nativeSetDirectAllowed(long handle, boolean allowed);
     private native void nativeDetachSurface(long handle);
     private native boolean nativeReattachSurface(long handle, android.view.Surface surface);
-    private native void nativeDestroyScanout(long handle);
-    private native void nativeScanoutSetBuffer(long handle, long ahbPtr, int x, int y, int w, int h, int fenceFd);
-    private native void nativeScanoutSetCursorImage(long handle, java.nio.ByteBuffer pixels, short w, short h, short stride);
-    private native void nativeScanoutSetCursorPos(long handle, short x, short y, short hotX, short hotY);
-    private native boolean nativeIsScanoutActive(long handle);
-    private native boolean nativeIsGameFrameDelivered(long handle);
-    private native void nativeSetScanoutWindow(long handle, android.view.Surface game, android.view.Surface cursor);
-    private native void nativeScanoutSetDst(long handle, int x, int y, int w, int h);
     private native void nativeSetVerboseLog(long handle, boolean v);
     private native void nativeDumpRendererInfo(long handle);
     private native void nativeSetFilterMode(long handle, int mode);
@@ -218,42 +209,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                     applyFrameGenerationSettingsLocked();
                     updateTransform();
                     nativeSetCursorVisible(nativeHandle, cursorVisible);
-                    if (nativeMode && !effectsRequireCompositor) {
-                        xServerView.post(() -> {
-                            releaseScanoutSurfaces();
-                            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                                try {
-                                    android.view.SurfaceControl xsc = xServerView.getSurfaceControl();
-                                    scanoutGameSC = new android.view.SurfaceControl.Builder()
-                                        .setParent(xsc).setName("winlator_game").setOpaque(true).build();
-                                    scanoutGameSurface = new android.view.Surface(scanoutGameSC);
-                                    scanoutCursorSC = new android.view.SurfaceControl.Builder()
-                                        .setParent(xsc).setName("winlator_cursor").setFormat(1).build();
-                                    scanoutCursorSurface = new android.view.Surface(scanoutCursorSC);
-                                    new android.view.SurfaceControl.Transaction()
-                                        .setLayer(scanoutGameSC,   1)
-                                        .setLayer(scanoutCursorSC, 2)
-                                        .setVisibility(scanoutGameSC,   true)
-                                        .setVisibility(scanoutCursorSC, true)
-                                        .apply();
-                                    applyScanoutFrameRateHint();
-                                    synchronized (lock) {
-                                        if (nativeHandle != 0) {
-                                            nativeSetScanoutWindow(nativeHandle, scanoutGameSurface, scanoutCursorSurface);
-                                            updateTransform();
-                                        }
-                                    }
-                                } catch (Exception e) {
-                                    android.util.Log.w("VulkanRenderer", "SC recreate failed on surface restore: " + e);
-                                    synchronized (lock) {
-                                        if (nativeHandle != 0) nativeInitScanout(nativeHandle);
-                                    }
-                                }
-                            } else {
-                                synchronized (lock) { if (nativeHandle != 0) nativeInitScanout(nativeHandle); }
-                            }
-                        });
-                    }
+                    nativeSetDirectAllowed(nativeHandle, directDisplayAllowed);
                 }
             }
             synchronized (lock) {
@@ -288,23 +244,9 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
         synchronized (lock) {
             if (nativeHandle != 0) {
-                if (nativeMode) {
-                    nativeDestroyScanout(nativeHandle);
-                    nativeDestroy(nativeHandle);
-                    nativeHandle = 0;
-                } else {
-                    nativeDetachSurface(nativeHandle);
-                }
+                nativeDetachSurface(nativeHandle);
             }
         }
-        if (nativeMode) xServerView.post(this::releaseScanoutSurfaces);
-    }
-
-    private void releaseScanoutSurfaces() {
-        if (scanoutGameSurface   != null) { scanoutGameSurface.release();   scanoutGameSurface   = null; }
-        if (scanoutCursorSurface != null) { scanoutCursorSurface.release(); scanoutCursorSurface = null; }
-        if (scanoutGameSC        != null) { scanoutGameSC.release();        scanoutGameSC        = null; }
-        if (scanoutCursorSC      != null) { scanoutCursorSC.release();      scanoutCursorSC      = null; }
     }
 
     private void updateTransform() {
@@ -314,11 +256,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         float fy = (float) xServer.screenInfo.height / inner.height;
         if (fullscreen || outputScalingMode == SCALE_STRETCH) {
             nativeSetTransform(nativeHandle, 0, 0, fx, fy);
-            nativeScanoutSetDst(nativeHandle,
-                0,
-                0,
-                surfaceWidth,
-                surfaceHeight);
         } else if (outputScalingMode == SCALE_FILL) {
             float scale = Math.max(
                 (float) surfaceWidth / (float) inner.width,
@@ -329,14 +266,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             float sceneOffsetX = (inner.width - inner.width * sceneScaleX) * 0.5f;
             float sceneOffsetY = (inner.height - inner.height * sceneScaleY) * 0.5f;
             nativeSetTransform(nativeHandle, sceneOffsetX * fx, sceneOffsetY * fy, sceneScaleX * fx, sceneScaleY * fy);
-
-            int dstW = Math.round(inner.width * scale);
-            int dstH = Math.round(inner.height * scale);
-            nativeScanoutSetDst(nativeHandle,
-                Math.round((surfaceWidth - dstW) * 0.5f),
-                Math.round((surfaceHeight - dstH) * 0.5f),
-                dstW,
-                dstH);
         } else {
             viewTransformation.update(surfaceWidth, surfaceHeight, inner.width, inner.height);
             float py = 0;
@@ -349,11 +278,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 (viewTransformation.sceneOffsetY - py) * fy,
                 viewTransformation.sceneScaleX * fx,
                 viewTransformation.sceneScaleY * fy);
-            nativeScanoutSetDst(nativeHandle,
-                viewTransformation.viewOffsetX,
-                viewTransformation.viewOffsetY,
-                viewTransformation.viewWidth,
-                viewTransformation.viewHeight);
         }
     }
 
@@ -417,20 +341,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             }
         }
 
-        if (nativeMode) {
-            ArrayList<RenderableWindow> ns = new ArrayList<>();
-            for (int i = start; i < list.size(); i++) {
-                RenderableWindow rw = list.get(i);
-                if (rw.content != null && (effectsRequireCompositor || !rw.content.isDirectScanout())) ns.add(rw);
-            }
-            int n = ns.size();
-            long[] ids = new long[n]; int[] xs = new int[n]; int[] ys = new int[n];
-            for (int i = 0; i < n; i++) {
-                ids[i] = did(ns.get(i).content); xs[i] = ns.get(i).rootX; ys[i] = ns.get(i).rootY;
-            }
-            nativeSetRenderList(nativeHandle, ids, xs, ys, n);
-            return;
-        }
         if (fullscreen) {
             int n = list.size() - start;
             if (n <= 0) { nativeSetRenderList(nativeHandle, new long[0], new int[0], new int[0], 0); return; }
@@ -464,21 +374,20 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         if (effVis && cd != null && cd.getBuffer() != null) {
             synchronized (cd.renderLock) {
                 nativeUpdateCursorImage(nativeHandle, cd.getBuffer(), cd.width, cd.height, hotX, hotY);
-                if (nativeMode) {
-                    java.nio.ByteBuffer buf = cd.getBuffer();
-                    short stride = (short)(buf.capacity() / (cd.height * 4));
-                    nativeScanoutSetCursorImage(nativeHandle, buf, cd.width, cd.height, stride);
-                }
             }
         }
     }
 
-    public void onUpdateWindowContentDirect(Window window, Drawable pixmap, short xOff, short yOff) {
-        if (!flatPresentationEnabled) return;
-        if (hudRef != null && !nativeMode) hudRef.update();
-        if (nativeHandle == 0 || pixmap == null) return;
+    /**
+     * Shows a presented pixmap. Returns true when its buffer went to the display as it is: the game must not draw
+     * into it again until {@code onReleased} runs (once, on any thread). Otherwise {@code onReleased} never runs.
+     */
+    public boolean onUpdateWindowContentDirect(Window window, Drawable pixmap, short xOff, short yOff, Runnable onReleased) {
+        if (!flatPresentationEnabled) return false;
+        if (hudRef != null) hudRef.update();
+        if (nativeHandle == 0 || pixmap == null) return false;
         Drawable targetDrawable = window.getContent();
-        if (targetDrawable == null) return;
+        if (targetDrawable == null) return false;
         long targetId = did(targetDrawable);
         int rx = window.getRootX() + xOff;
         int ry = window.getRootY() + yOff;
@@ -488,18 +397,12 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 GPUImage g = (GPUImage) texture;
                 long ahbPtr = g.getHardwareBufferPtr();
                 if (ahbPtr != 0) {
-                    if (nativeMode && pixmap.isDirectScanout() && nativeIsScanoutActive(nativeHandle)) {
-                        if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
-                        int fenceFd = g.unlock();
-                        nativeScanoutSetBuffer(nativeHandle, ahbPtr,
-                            rx, ry, pixmap.width, pixmap.height, fenceFd);
-                        g.lock();
-                    } else {
-                        if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
-                        nativeUpdateWindowContentAHB(nativeHandle, targetId, ahbPtr,
-                            pixmap.width, pixmap.height, rx, ry);
-                    }
-                    return;
+                    if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
+                    long token = directToken.incrementAndGet();
+                    directReleases.put(token, onReleased);
+                    if (nativePresentWindowAHB(nativeHandle, targetId, ahbPtr, token)) return true;
+                    directReleases.remove(token);
+                    return false;
                 }
                 java.nio.ByteBuffer vd = g.getVirtualData();
                 if (vd != null) {
@@ -507,17 +410,34 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                     if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
                     nativeUpdateWindowContent(nativeHandle, targetId, vd,
                         pixmap.width, pixmap.height, s, rx, ry);
-                    return;
+                    return false;
                 }
             }
             java.nio.ByteBuffer buf = pixmap.getBuffer();
-            if (buf == null) return;
+            if (buf == null) return false;
             short stride = (short)(buf.capacity() / (pixmap.height * 4));
             if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
             nativeUpdateWindowContent(nativeHandle, targetId, buf,
                 pixmap.width, pixmap.height, stride, rx, ry);
         }
+        return false;
     }
+
+    /** Called by the native renderer when the display no longer uses a buffer it was given. */
+    @androidx.annotation.Keep
+    private void onDirectBufferReleased(long token) {
+        Runnable release = directReleases.remove(token);
+        if (release != null) release.run();
+    }
+
+    /** Whether a full-screen game's buffer may go to the display without the compositor drawing it again. */
+    public void setDirectDisplayAllowed(boolean allowed) {
+        synchronized (lock) {
+            directDisplayAllowed = allowed;
+            if (nativeHandle != 0) nativeSetDirectAllowed(nativeHandle, allowed);
+        }
+    }
+
 
     @Override
     public void onUpdateWindowContent(Window window) {
@@ -542,24 +462,9 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 GPUImage g = (GPUImage) drawable.getTexture();
                 long ahbPtr = g.getHardwareBufferPtr();
                 if (ahbPtr != 0) {
-                    boolean scanoutNow = nativeMode && nativeIsScanoutActive(handle);
-                    if (nativeMode && drawable.isDirectScanout() && scanoutNow) {
-                        if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
-                        boolean wasDelivered = nativeIsGameFrameDelivered(handle);
-                        int fenceFd = g.unlock();
-                        nativeScanoutSetBuffer(handle, ahbPtr,
-                            rx, ry, drawable.width, drawable.height, fenceFd);
-                        g.lock();
-                        boolean delivered = nativeIsGameFrameDelivered(handle);
-                        if (!xRenderingPausedForScanout && !wasDelivered && delivered) {
-                            xServer.setRenderingEnabled(false);
-                            xRenderingPausedForScanout = true;
-                        }
-                    } else if (!scanoutNow) {
-                        if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
-                        nativeUpdateWindowContentAHB(handle, drawableId, ahbPtr,
-                            drawable.width, drawable.height, rx, ry);
-                    }
+                    if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
+                    nativeUpdateWindowContentAHB(handle, drawableId, ahbPtr,
+                        drawable.width, drawable.height, rx, ry);
                     return;
                 }
                 java.nio.ByteBuffer vd = g.getVirtualData();
@@ -589,13 +494,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             Window pw = xServer.inputDeviceManager.getPointWindow();
             Cursor cursor = pw != null ? pw.attributes.getCursor() : null;
             if (cursor != lastCursor) { lastCursor = cursor; sendCursorToNative(cursor); }
-            if (nativeMode) {
-                short hotX = 0, hotY = 0;
-                if (cursor != null) { hotX = (short)cursor.hotSpotX; hotY = (short)cursor.hotSpotY; }
-                short sx = (short)(x * xServer.screenInfo.width / effectiveScreen.width);
-                short sy = (short)(y * xServer.screenInfo.height / effectiveScreen.height);
-                nativeScanoutSetCursorPos(nativeHandle, sx, sy, hotX, hotY);
-            }
             if (screenOffsetYRelativeToCursor) updateTransform();
         }
     }
@@ -672,80 +570,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
     }
 
-    public void setNativeMode(boolean mode) {
-        if (this.nativeMode == mode) return;
-        this.nativeMode = mode;
-        xRenderingPausedForScanout = false;
-        if (mode) {
-            // Only stand up the zero-copy scanout path when no compositor-only
-            // effect is active; otherwise keep X rendering through the compositor.
-            if (!effectsRequireCompositor) establishScanout();
-            else xServer.setRenderingEnabled(true);
-        } else {
-            tearDownScanout();
-        }
-        xServerView.queueEvent(this::updateScene);
-        final String msg = mode ? "Native Rendering+ Enabled" : "Native Rendering+ Disabled";
-        xServerView.post(() -> Toast.makeText(xServerView.getContext(), msg, Toast.LENGTH_SHORT).show());
-    }
-
-    // Stands up the SurfaceControl layers and hands them to native for the
-    // zero-copy scanout fast-path. Safe to call only when nativeMode is on.
-    private void establishScanout() {
-        xRenderingPausedForScanout = false;
-        xServer.setRenderingEnabled(true);
-        xServerView.post(() -> {
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                try {
-                    android.view.SurfaceControl xsc = xServerView.getSurfaceControl();
-                    scanoutGameSC = new android.view.SurfaceControl.Builder()
-                        .setParent(xsc).setName("winlator_game").setOpaque(true).build();
-                    scanoutGameSurface = new android.view.Surface(scanoutGameSC);
-                    scanoutCursorSC = new android.view.SurfaceControl.Builder()
-                        .setParent(xsc).setName("winlator_cursor").setFormat(1).build();
-                    scanoutCursorSurface = new android.view.Surface(scanoutCursorSC);
-                    android.view.SurfaceControl.Transaction scTxn =
-                        new android.view.SurfaceControl.Transaction()
-                        .setLayer(scanoutGameSC,   1)
-                        .setLayer(scanoutCursorSC, 2)
-                        .setVisibility(scanoutGameSC,   true)
-                        .setVisibility(scanoutCursorSC, true);
-                    scTxn.apply();
-                    applyScanoutFrameRateHint();
-                    synchronized (lock) {
-                        if (nativeHandle != 0) {
-                            nativeSetScanoutWindow(nativeHandle,
-                                scanoutGameSurface, scanoutCursorSurface);
-                            updateTransform();
-                        }
-                    }
-                } catch (Exception e) {
-                    android.util.Log.w("VulkanRenderer", "Sibling SC failed, using child SC: " + e);
-                    synchronized (lock) {
-                        if (nativeHandle != 0) nativeInitScanout(nativeHandle);
-                    }
-                }
-            } else {
-                synchronized (lock) { if (nativeHandle != 0) nativeInitScanout(nativeHandle); }
-            }
-        });
-    }
-
-    // Tears down the scanout path and resumes compositor (X) rendering so that
-    // window.frag-based effects and scaling take effect again.
-    private void tearDownScanout() {
-        xRenderingPausedForScanout = false;
-        synchronized (lock) {
-            if (nativeHandle != 0) nativeDestroyScanout(nativeHandle);
-        }
-        xServerView.post(() -> {
-            xServer.setRenderingEnabled(true);
-            releaseScanoutSurfaces();
-        });
-    }
-
-    public boolean isNativeMode() { return nativeMode; }
-
     public void setDriverInfo(String driverPath, String libraryName, String nativeLibDir) {
         this.driverPath = driverPath;
         this.driverLibraryName = libraryName;
@@ -769,13 +593,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
 
     public void setSwapRB(boolean enabled) {
         pendingSwapRB = enabled;
-        boolean wasRequireCompositor = effectsRequireCompositor;
-        effectsRequireCompositor = computeEffectsRequireCompositor();
         synchronized (lock) { if (nativeHandle != 0) nativeSetSwapRB(nativeHandle, enabled); }
-        if (nativeMode && wasRequireCompositor != effectsRequireCompositor) {
-            if (effectsRequireCompositor) tearDownScanout();
-            else establishScanout();
-        }
     }
 
     public void setEffect(int effectId, float sharpness) {
@@ -799,8 +617,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         pendingContrast = Math.max(-1.0f, Math.min(1.0f, contrast));
         pendingGamma = Math.max(0.1f, Math.min(4.0f, gamma));
         outputScalingMode = Math.max(SCALE_FIT, Math.min(SCALE_FILL, scalingMode));
-        boolean wasRequireCompositor = effectsRequireCompositor;
-        effectsRequireCompositor = computeEffectsRequireCompositor();
         synchronized (lock) {
             if (nativeHandle != 0) {
                 nativeSetEffect(nativeHandle, pendingEffectId, pendingSharpness,
@@ -808,28 +624,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                 updateTransform();
             }
         }
-        // If the effect state crossed the compositor/scanout boundary, switch
-        // presentation paths so shader work actually reaches the screen.
-        if (nativeMode && wasRequireCompositor != effectsRequireCompositor) {
-            if (effectsRequireCompositor) tearDownScanout();
-            else establishScanout();
-        }
-    }
-
-    // Returns true if any active effect, filter, or color adjustment needs the
-    // compositor (window.frag). Scanout bypasses the shader, so these can only
-    // take visible effect when content is routed through the textured-quad path.
-    private boolean computeEffectsRequireCompositor() {
-        return frameGenEnabled
-            || pendingEffectId != EFFECT_NONE
-            || pendingEffectMask != 0
-            || pendingBrightness != 0.0f
-            || pendingContrast != 0.0f
-            || Math.abs(pendingGamma - 1.0f) > 1e-3f
-            || pendingFilterMode != 0
-            // Scan-out hands the game's buffer to the system compositor unchanged; only the compositor path can
-            // swap red and blue (the swizzle in the native renderer).
-            || pendingSwapRB;
     }
 
     private void applyFrameGenerationSettingsLocked() {
@@ -845,14 +639,8 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public void setFrameGenerationEnabled(boolean enabled) {
         synchronized (lock) {
             this.frameGenEnabled = enabled;
-            boolean wasRequireCompositor = effectsRequireCompositor;
-            effectsRequireCompositor = computeEffectsRequireCompositor();
             if (nativeHandle != 0) {
                 nativeSetFrameGenerationEnabled(nativeHandle, enabled);
-            }
-            if (nativeMode && wasRequireCompositor != effectsRequireCompositor) {
-                if (effectsRequireCompositor) tearDownScanout();
-                else establishScanout();
             }
         }
     }
@@ -916,18 +704,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         }
     }
 
-    /** Whether any active effect/filter/color adjustment is currently forcing the compositor
-     * path, blocking the zero-copy scanout fast-path. See {@link #resetScreenEffects()}. */
-    public boolean isEffectsRequireCompositor() { return effectsRequireCompositor; }
-
-    /** Turns off every effect, filter, and color adjustment (back to defaults), letting scanout
-     * re-establish itself if nothing else is blocking it. Used by the immersive quick-menu tab's
-     * "reset" action — screen effects are the single most common reason a user would otherwise
-     * need to hunt through several unrelated settings to get the zero-copy path back. */
-    public void resetScreenEffects() {
-        setFilterMode(0);
-        setEffect(EFFECT_NONE, 0.0f, outputScalingMode, 0, 0.0f, 0.0f, 1.0f);
-    }
     public int getEffectId() { return pendingEffectId; }
     public float getSharpness() { return pendingSharpness; }
 
@@ -963,8 +739,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     public void setMagnifierZoom(float zoom) { magnifierZoom = zoom; }
     public float getMagnifierZoom() { return magnifierZoom; }
     public void setUnviewableWMClasses(String... classes) { this.unviewableWMClasses = classes; }
-    private int fpsLimit = 0;
-    private int refreshRateLimit = 60;
     private int     pendingPresentMode    = 1; // mailbox
     private int     pendingFilterMode     = 0;
     private boolean pendingSwapRB         = false;
@@ -974,57 +748,6 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private float   pendingBrightness     = 0.0f;
     private float   pendingContrast       = 0.0f;
     private float   pendingGamma          = 1.0f;
-    // When any screen effect / filter / color adjustment is active we must route
-    // fullscreen content through the compositor (window.frag) instead of the
-    // zero-copy scanout fast-path, because scanout bypasses the shader entirely.
-    private volatile boolean effectsRequireCompositor = false;
-    public int getFpsLimit() { return fpsLimit; }
-    public void setFpsLimit(int limit) {
-        this.fpsLimit = limit;
-        if (android.os.Build.VERSION.SDK_INT >= 30 && scanoutGameSC != null) {
-            float targetFps = limit > 0 ? (float)limit
-                : xServerView.getDisplay() != null
-                    ? xServerView.getDisplay().getRefreshRate() : 60f;
-            new android.view.SurfaceControl.Transaction()
-                .setFrameRate(scanoutGameSC, targetFps, frameRateCompatibility(limit))
-                .apply();
-        }
-    }
-
-    /**
-     * A capped game produces frames at exactly the cap, like a video: FIXED_SOURCE tells the compositor to pick a
-     * panel rate the cap divides evenly (60 or 120 for a 60 cap) instead of the nearest one, so each frame stays
-     * on screen for the same number of refreshes. Uncapped content keeps the default. The 3-argument
-     * setFrameRate switches modes only if the switch is seamless, so no mode change blanks the screen.
-     */
-    private static int frameRateCompatibility(int fpsCap) {
-        return fpsCap > 0
-            ? android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
-            : android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
-    }
-    public int getRefreshRateLimit() { return refreshRateLimit; }
-    public void setRefreshRateLimit(int limit) {
-        this.refreshRateLimit = limit > 0 ? limit : 0;
-        applyScanoutFrameRateHint();
-    }
-
-    private void applyScanoutFrameRateHint() {
-        if (android.os.Build.VERSION.SDK_INT < 30 || scanoutGameSC == null) return;
-        // A scan-out layer made after the cap was set gets the cap's rate, as setFpsLimit would have given it.
-        if (fpsLimit > 0) {
-            new android.view.SurfaceControl.Transaction()
-                .setFrameRate(scanoutGameSC, (float)fpsLimit, frameRateCompatibility(fpsLimit))
-                .apply();
-            return;
-        }
-        float targetFps = refreshRateLimit > 0 ? (float)refreshRateLimit
-            : xServerView.getDisplay() != null
-                ? xServerView.getDisplay().getRefreshRate() : 60f;
-        new android.view.SurfaceControl.Transaction()
-            .setFrameRate(scanoutGameSC, targetFps,
-                android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-            .apply();
-    }
     private static class RenderableWindow {
         public final Drawable content; public int rootX, rootY;
         public RenderableWindow(Drawable c, int x, int y) { content=c; rootX=x; rootY=y; }

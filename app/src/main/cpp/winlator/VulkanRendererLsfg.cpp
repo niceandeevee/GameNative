@@ -246,6 +246,7 @@ void VulkanRendererContext::setFrameGenerationEnabled(bool enabled) {
         return;
     }
     if (framegenRequested == enabled) return;
+    leaveDirect();
     std::unique_lock<std::shared_mutex> fl(frameMutex);
     std::lock_guard<std::mutex> lk(renderMutex);
     framegenRequested = enabled;

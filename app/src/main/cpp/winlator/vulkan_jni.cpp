@@ -52,7 +52,7 @@ static void* openAdrenotoolsDriver(const char* driverPath, const char* libraryNa
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_winlator_renderer_VulkanRenderer_nativeInit(
-    JNIEnv* env, jobject, jobject surface, jint w, jint h,
+    JNIEnv* env, jobject thiz, jobject surface, jint w, jint h,
     jstring jDriverPath, jstring jLibraryName, jstring jNativeLibDir, jboolean frameGenArmed)
 {
     ANativeWindow* win = ANativeWindow_fromSurface(env, surface);
@@ -67,7 +67,16 @@ Java_com_winlator_renderer_VulkanRenderer_nativeInit(
         env->ReleaseStringUTFChars(jLibraryName,  lib);
         env->ReleaseStringUTFChars(jNativeLibDir, nld);
     }
-    try { return reinterpret_cast<jlong>(new VulkanRendererContext(win, w, h, adrenotoolsHandle, frameGenArmed == JNI_TRUE)); }
+    try {
+        auto* r = new VulkanRendererContext(win, w, h, adrenotoolsHandle, frameGenArmed == JNI_TRUE);
+        JavaVM* vm = nullptr;
+        jclass cls = env->GetObjectClass(thiz);
+        jmethodID released = env->GetMethodID(cls, "onDirectBufferReleased", "(J)V");
+        env->DeleteLocalRef(cls);
+        if (released && env->GetJavaVM(&vm) == JNI_OK) r->initDirect(vm, env->NewGlobalRef(thiz), released);
+        else env->ExceptionClear();
+        return reinterpret_cast<jlong>(r);
+    }
     catch (...) {
         ANativeWindow_release(win);
         if (adrenotoolsHandle) dlclose(adrenotoolsHandle);
@@ -158,74 +167,19 @@ Java_com_winlator_renderer_VulkanRenderer_nativeRemoveWindow(JNIEnv*, jobject, j
     auto* r=reinterpret_cast<VulkanRendererContext*>(handle); if (r) r->removeWindow(id);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeInitScanout(JNIEnv*, jobject, jlong handle) {
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) r->initScanout();
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeDestroyScanout(JNIEnv*, jobject, jlong handle) {
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) r->destroyScanout();
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeScanoutSetBuffer(
-    JNIEnv*, jobject, jlong handle, jlong ahbPtr, jint x, jint y, jint w, jint h, jint fenceFd)
-{
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r && ahbPtr) r->scanoutSetBuffer(reinterpret_cast<AHardwareBuffer*>(ahbPtr), x, y, w, h, (int)fenceFd);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeScanoutSetCursorImage(
-    JNIEnv* env, jobject, jlong handle, jobject buf, jshort w, jshort h, jshort stride)
-{
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (!r || !buf) return;
-    void* px = env->GetDirectBufferAddress(buf);
-    if (px && env->GetDirectBufferCapacity(buf) >= (jlong)w*h*4)
-        r->scanoutSetCursorImage(px, w, h, stride);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeScanoutSetCursorPos(
-    JNIEnv*, jobject, jlong handle, jshort x, jshort y, jshort hotX, jshort hotY)
-{
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) r->scanoutSetCursorPos(x, y, hotX, hotY);
-}
-
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeIsScanoutActive(JNIEnv*, jobject, jlong handle) {
+Java_com_winlator_renderer_VulkanRenderer_nativePresentWindowAHB(
+    JNIEnv*, jobject, jlong handle, jlong id, jlong ahbPtr, jlong token)
+{
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    return r ? (jboolean)r->scanoutActive.load() : JNI_FALSE;
+    if (!r || !ahbPtr) return JNI_FALSE;
+    return (jboolean)r->presentWindowAHB(id, reinterpret_cast<AHardwareBuffer*>(ahbPtr), token);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeScanoutSetDst(
-    JNIEnv*, jobject, jlong handle, jint x, jint y, jint w, jint h)
-{
+Java_com_winlator_renderer_VulkanRenderer_nativeSetDirectAllowed(JNIEnv*, jobject, jlong handle, jboolean allowed) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) r->scanoutSetDst(x, y, w, h);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeSetScanoutWindow(
-    JNIEnv* env, jobject, jlong handle, jobject gameSurface, jobject cursorSurface)
-{
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (!r) return;
-    ANativeWindow* gw = ANativeWindow_fromSurface(env, gameSurface);
-    ANativeWindow* cw = ANativeWindow_fromSurface(env, cursorSurface);
-    if (!gw || !cw) {
-        if (gw) ANativeWindow_release(gw);
-        if (cw) ANativeWindow_release(cw);
-        r->initScanout();
-        return;
-    }
-    r->initScanoutFromWindows(gw, cw);
+    if (r) r->setDirectAllowed(allowed == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -238,12 +192,6 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_renderer_VulkanRenderer_nativeDumpRendererInfo(JNIEnv*, jobject, jlong handle) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
     if (r) r->dumpRendererInfo();
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_winlator_renderer_VulkanRenderer_nativeIsGameFrameDelivered(JNIEnv*, jobject, jlong handle) {
-    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    return r ? (jboolean)r->gameFrameDelivered.load() : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -301,11 +249,7 @@ Java_com_winlator_renderer_VulkanRenderer_nativeReattachSurface(JNIEnv* env, job
     if (!r || !surface) return JNI_FALSE;
     ANativeWindow* win = ANativeWindow_fromSurface(env, surface);
     if (!win) return JNI_FALSE;
-    bool ok = r->reattachSurface(win);
-    if (ok && r->scanoutActive.load()) {
-        r->destroyScanout();
-    }
-    return (jboolean)ok;
+    return (jboolean)r->reattachSurface(win);
 }
 
 extern "C" JNIEXPORT void JNICALL

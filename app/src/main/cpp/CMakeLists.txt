@@ -94,3 +94,10 @@ target_link_libraries(vulkan_renderer
                       atomic)
 
 target_link_options(vulkan_renderer PRIVATE -Wl,-z,max-page-size=16384)
+
+# Loaded into the game's process: Vulkan layer and preload for direct display (see gn_present.c)
+add_library(gn_present SHARED presentlayer/gn_present.c)
+target_include_directories(gn_present PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/vkbasalt/include)
+target_compile_options(gn_present PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_link_libraries(gn_present dl)
+target_link_options(gn_present PRIVATE -Wl,-z,max-page-size=16384)

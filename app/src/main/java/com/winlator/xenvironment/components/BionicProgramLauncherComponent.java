@@ -424,6 +424,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (gamescopeMode) {
             applyGamescopeEnv(context, envVars, rootDir);
         }
+        else if (!LinuxFexHybrid.isEnabled(container)) {
+            app.gamenative.display.DirectDisplay.applyLaunchEnv(container, context.getFilesDir(),
+                    context.getApplicationInfo().nativeLibraryDir, envVars);
+        }
 
         if (LinuxFexHybrid.isEnabled(container) && !applyLinuxFexHybrid(context, imageFs, envVars)) {
             if (terminationCallback != null) terminationCallback.call(1);
@@ -547,6 +551,11 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         envVars.put("GAMENATIVE_DRM_SOCKET", "gndrm");
         if (!envVars.has("GNDRM_SCANOUT_LAYOUT"))
             envVars.put("GNDRM_SCANOUT_LAYOUT", scanoutLayout(context));
+        // gamescope shows a game's frame without redrawing it once the display takes it, but it remembers refusals by
+        // size and position alone. The desktop window drawn before the game has the same size in a layout the display
+        // refuses, so every frame of the game after it was redrawn without being tried.
+        if (!app.gamenative.display.DirectDisplay.isSwitchedOff(envVars) && !envVars.has("GAMESCOPE_LIFTOFF_CACHE_DISABLE"))
+            envVars.put("GAMESCOPE_LIFTOFF_CACHE_DISABLE", "1");
 
         envVars.put("XKB_CONFIG_ROOT", gsDir + "/share/xkeyboard-config-2");
         envVars.put("GAMESCOPE_PNP_IDS_PATH", gsDir + "/share/hwdata/pnp.ids");

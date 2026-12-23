@@ -139,10 +139,6 @@ public class XServer {
         this.renderer = renderer;
     }
 
-    public void setRenderingEnabled(boolean enabled) {
-        // intentionally empty
-    }
-
     public void setFlatPresentationEnabled(boolean enabled) {
         flatPresentationEnabled = enabled;
     }

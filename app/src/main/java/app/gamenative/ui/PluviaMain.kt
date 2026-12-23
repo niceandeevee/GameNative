@@ -93,6 +93,7 @@ import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.BestConfigService
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.EmulatorVersionMigration
+import app.gamenative.utils.GraphicsDefaultsUpdate
 import app.gamenative.utils.PlatformAuthUtils
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.ManifestInstaller
@@ -1553,6 +1554,8 @@ fun preLaunchApp(
 
         // containers pinned to an emulator build this flavor no longer ships move to the default
         EmulatorVersionMigration.apply(context, container)
+        // before the download below, which fetches the DXVK version the container names
+        GraphicsDefaultsUpdate.apply(container)
 
         // download any manifest components (wine/proton, dxvk, etc.) the container's config
         // references but that aren't installed yet — all sources, including custom games

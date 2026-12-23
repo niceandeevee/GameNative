@@ -91,6 +91,7 @@ struct VkTable {
     PFN_vkGetFenceStatus GetFenceStatus;
 
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID GetAndroidHardwareBufferPropertiesANDROID;
+    PFN_vkGetSemaphoreFdKHR GetSemaphoreFdKHR;
 };
 
 #include <android/log.h>
@@ -98,11 +99,12 @@ struct VkTable {
 #define WLOG_TAG "Winlator_Renderer"
 #define RLOG(...) if(verboseLog) __android_log_print(ANDROID_LOG_DEBUG,WLOG_TAG,__VA_ARGS__)
 #define RLOG_E(...) __android_log_print(ANDROID_LOG_ERROR,WLOG_TAG,__VA_ARGS__)
-#define SCANOUT_LOG(...) __android_log_print(ANDROID_LOG_DEBUG,"Winlator_Scanout",__VA_ARGS__)
 
 #include <vulkan/vulkan_android.h>
 #include <android/hardware_buffer.h>
 #include <android/native_window.h>
+#include <jni.h>
+#include <memory>
 #include <vector>
 #include <unordered_map>
 #include <thread>
@@ -171,16 +173,11 @@ public:
     void clearBackbuffer() {}
     void beginBatch() {}
     void endBatch() {}
-    void initScanout();
-    void destroyScanout();
-    void applyScanoutBuffer();
-    void initScanoutFromWindows(ANativeWindow* gameWin, ANativeWindow* cursorWin);
-    void scanoutSetDst(int x, int y, int w, int h);
-    void scanoutSetBuffer(AHardwareBuffer* ahb, int x, int y, int w, int h, int fenceFd = -1);
-    void scanoutSetCursorImage(void* pixels, short w, short h, short stride);
-    void scanoutSetCursorPos(short x, short y, short hotX, short hotY);
-    std::atomic<bool> scanoutActive{false};
-    std::atomic<bool> gameFrameDelivered{false};
+    /** The game's newest frame. True: it goes to the display as it is, and {@code token} is reported once the
+     *  game may draw into the buffer again. False: the compositor draws it and the token is never reported. */
+    bool presentWindowAHB(int64_t id, AHardwareBuffer* ahb, int64_t token);
+    void initDirect(JavaVM* vm, jobject renderer, jmethodID released);
+    void setDirectAllowed(bool allowed);
     std::atomic<bool> surfaceDetached{false};
 
     void detachSurface();
@@ -194,7 +191,6 @@ public:
     std::string adrenoDriverName;
     std::string adrenoNativeLibDir;
     void* vulkanHandle = nullptr;
-    std::atomic<bool> scanoutBlackFrameDone{false};
     PFN_vkGetInstanceProcAddr gipa = nullptr;
     VkTable vk_ = {};
     void loadCustomDriver();
@@ -223,6 +219,7 @@ private:
         bool                 isAHB          = false;
         bool                 needsTransition = false;
         AHardwareBuffer*     ahb            = nullptr;
+        bool                 displayable    = false;
         // deleteQueue only: the last submit serial that may still reference this texture.
         uint64_t             retireAfter    = 0;
     };
@@ -268,44 +265,53 @@ private:
     std::vector<VkImageMemoryBarrier>  framePreUpload;
     std::vector<VkImageMemoryBarrier>  framePostUpload;
 
-    void*  scanoutGameSC      = nullptr;
-    void*  scanoutCursorSC    = nullptr;
-    void*  scanoutCursorBuf   = nullptr;
-    int32_t scanoutCursorBufW = 0;
-    int32_t scanoutCursorBufH = 0;
+    // Direct display (VulkanRendererScanout.cpp).
+    struct DirectFrame { AHardwareBuffer* ahb = nullptr; int64_t token = 0; };
+    struct DirectScene { float ox, oy, sx, sy; int x, y, w, h; };
+    std::shared_ptr<class DirectTokens> directTokens;
+    std::atomic<bool> directAllowed{true};
+    std::atomic<bool> directBroken{false};
+    std::atomic<bool> directActive{false};   // the newest frame went to the display layer
+    std::atomic<bool> directQueued{false};
+    bool        directMarkerSupported = false;
+    // Guarded by renderMutex.
+    DirectFrame directPending;
+    int64_t     directWindow = 0;
+    int         directStreak = 0;
+    int         directX = 0, directY = 0, directW = 0, directH = 0;
+    uint32_t    cursorSerial = 0;
+    // Render thread only.
+    void*       directGameSC   = nullptr;
+    void*       directCursorSC = nullptr;
+    ARect       directSrc{}, directDst{}, directCursorDst{};
+    uint32_t    directCursorSerial = 0;
+    bool        directShown = false;
+    bool        directCursorShown = false;
+    int64_t     directHideAt = 0;
+    int         directLogs = 0;
+    VkCommandBuffer directMarkerCmd = VK_NULL_HANDLE;
+    VkSemaphore     directMarkerSem = VK_NULL_HANDLE;
 
-    void*  scanoutTx          = nullptr;
-    void*  scanoutGameTx      = nullptr;
-
-    ARect  scanoutLastSrc{}, scanoutLastDst{};
-    bool   scanoutGeoDirty    = true;
-    bool   scanoutVisShown    = false;
-    bool   scanoutApiLoaded   = false;
-    void*  fnSCCreateFromWin  = nullptr;
-    void*  fnSCRelease        = nullptr;
-    void*  fnSTCreate         = nullptr;
-    void*  fnSTDelete         = nullptr;
-    void*  fnSTApply          = nullptr;
-    void*  fnSTSetBuffer      = nullptr;
-    void*  fnSTSetZOrder      = nullptr;
-    void*  fnSTSetVisibility  = nullptr;
-    void*  fnSTSetGeometry    = nullptr;
-    void*  fnSTSetBackPressure = nullptr;
-    bool   loadScanoutApi();
-
-    int32_t scanoutDstX=0, scanoutDstY=0, scanoutDstW=0, scanoutDstH=0;
-
-    int32_t lastDstX=0, lastDstY=0, lastDstW=0, lastDstH=0;
-    bool    gameScVisible      = false;
-
-    struct ScanoutPending { AHardwareBuffer* ahb=nullptr; int x=0,y=0,w=0,h=0; int fenceFd=-1; };
-    std::mutex        scanoutMutex;
-    ScanoutPending    scanoutPending{};
-    std::atomic<bool> scanoutPendingDirty{false};
-
-    short  pendingCursorX=0, pendingCursorY=0, pendingCursorHotX=0, pendingCursorHotY=0;
-    bool   cursorPosDirty=false;
-    bool   cursorImageDirty=false;
+    bool        directEligibleLocked(int64_t id);
+    int64_t     dropPendingLocked();
+    int64_t     leaveDirectLocked();
+    int64_t     contentChangedLocked(int64_t id);
+    void        leaveDirect();
+    void        releaseDirect(int64_t token);
+    bool        submitDirectMarker(int* fenceFd);
+    bool        ensureDirectLayers();
+    bool        directRect(const DirectScene& s, float x, float y, float w, float h, ARect* src, ARect* dst) const;
+    DirectScene directSceneLocked() const;
+    bool        stageDirectCursor(void* t, const DirectScene& s);
+    bool        presentDirect();
+    void        updateDirectLayers();
+    void        hideDirectLayers();
+    bool        stepDirect();
+    void        afterCompositorFrame();
+    int64_t     directDeadline();
+    void        destroyDirect();
+    bool        setWindowAHBLocked(int64_t id, AHardwareBuffer* ahb);
+    void        wakeRenderThread();
 
     std::atomic<int>  pointerX{0}, pointerY{0};
     float sceneOffsetX=0.f, sceneOffsetY=0.f, sceneScaleX=1.f, sceneScaleY=1.f;

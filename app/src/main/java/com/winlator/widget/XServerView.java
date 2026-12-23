@@ -152,9 +152,6 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
 
     public void setFrameRateLimit(int frameRateLimit) {
         this.frameRateLimit = Math.max(0, frameRateLimit);
-        if (renderer instanceof VulkanRenderer vkRenderer) {
-            vkRenderer.setFpsLimit(this.frameRateLimit);
-        }
     }
 
     public void requestRender() {
