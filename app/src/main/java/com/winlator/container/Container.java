@@ -80,7 +80,6 @@ public class Container {
     };
     public static final String DEFAULT_DRIVES = "D:"+Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)+"E:/data/data/app.gamenative/storage";
     public static final String DEFAULT_VARIANT = DefaultVersion.VARIANT;
-    public static final String DEFAULT_WINE_VERSION = DefaultVersion.WINE_VERSION;
     public static final byte STARTUP_SELECTION_NORMAL = 0;
     public static final byte STARTUP_SELECTION_ESSENTIAL = 1;
     public static final byte STARTUP_SELECTION_AGGRESSIVE = 2;
@@ -111,7 +110,7 @@ public class Container {
     /** Exposes the Android microphone to Wine/Proton as a capture device. Opt-in, off by default. */
     private boolean micEnabled = false;
     private String drives = DEFAULT_DRIVES;
-    private String wineVersion = DEFAULT_WINE_VERSION;
+    private String wineVersion = DefaultVersion.WINE_VERSION;
     private boolean showFPS;
     private boolean launchRealSteam;
     private static final String ANTICHEAT_ACCEPTED_EXTRA = "anticheatAccepted";
@@ -125,7 +124,7 @@ public class Container {
     private String cpuListWoW64;
     private String desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME;
     private String fexcoreVersion = DefaultVersion.FEXCORE;
-    private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
+    private String fexcorePreset = FEXCorePreset.PERFORMANCE;
     // x87 precision for this container: FEXCorePreset.X87_PRESET (the preset decides), X87_REDUCED or X87_FULL.
     private String fexcoreX87Precision = FEXCorePreset.X87_PRESET;
     private File rootDir;
@@ -836,7 +835,7 @@ public class Container {
     }
 
     public void loadData(JSONObject data) throws JSONException {
-        wineVersion = DEFAULT_WINE_VERSION;
+        wineVersion = DefaultVersion.WINE_VERSION;
         dxwrapperConfig = "";
         checkObsoleteOrMissingProperties(data);
 

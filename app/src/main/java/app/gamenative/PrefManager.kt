@@ -427,7 +427,7 @@ object PrefManager {
 
     private val WINE_VERSION = stringPreferencesKey("wine_version")
     var wineVersion: String
-        get() = getPref(WINE_VERSION, Container.DEFAULT_WINE_VERSION)
+        get() = getPref(WINE_VERSION, DefaultVersion.WINE_VERSION)
         set(value) {
             setPref(WINE_VERSION, value)
         }
@@ -786,9 +786,17 @@ object PrefManager {
 
     private val FEXCORE_PRESET = stringPreferencesKey("fexcore_preset")
     var fexcorePreset: String
-        get() = getPref(FEXCORE_PRESET, com.winlator.fexcore.FEXCorePreset.INTERMEDIATE)
+        get() = getPref(FEXCORE_PRESET, com.winlator.fexcore.FEXCorePreset.PERFORMANCE)
         set(value) {
             setPref(FEXCORE_PRESET, value)
+        }
+
+    /** Last [app.gamenative.utils.SpeedDefaultsUpdate] applied to the saved defaults. */
+    private val SPEED_DEFAULTS_UPDATE = intPreferencesKey("speed_defaults_update")
+    var speedDefaultsUpdate: Int
+        get() = getPref(SPEED_DEFAULTS_UPDATE, 0)
+        set(value) {
+            setPref(SPEED_DEFAULTS_UPDATE, value)
         }
 
     private val RENDERER = stringPreferencesKey("renderer")

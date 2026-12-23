@@ -60,7 +60,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private String[] bindingPaths;
     private EnvVars envVars;
     private WineInfo wineInfo;
-    private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
+    private String fexcorePreset = FEXCorePreset.PERFORMANCE;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
     private boolean wow64Mode = true;

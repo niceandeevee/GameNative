@@ -13,6 +13,13 @@ class ContainerAffinityTest {
         ProcessInfo(pid, name, 0, mask, wow64)
 
     @Test
+    fun gamescopeMain_defaultsToCoresOutsideSlowestCluster() {
+        assertEquals(0xFC, ContainerAffinity.gamescopeMainMask(0) { "2,3,4,5,6,7" })
+        assertEquals(0xFF, ContainerAffinity.gamescopeMainMask(0xFF) { "2,3,4,5,6,7" })
+        assertEquals(0, ContainerAffinity.gamescopeMainMask(0) { null })
+    }
+
+    @Test
     fun gamescopeWoW64_defaultsToCoresOutsideSlowestCluster() {
         assertEquals(0xFC, ContainerAffinity.gamescopeMaskWoW64(0, 0) { "2,3,4,5,6,7" })
     }

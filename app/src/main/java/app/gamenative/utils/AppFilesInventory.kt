@@ -393,7 +393,7 @@ object AppFilesInventory {
             paths.forEach { used.getOrPut(it) { mutableListOf() }.add(label) }
         }
         val defaults = listOfNotNull(
-            pathOf(com.winlator.container.Container.DEFAULT_WINE_VERSION),
+            pathOf(com.winlator.core.DefaultVersion.WINE_VERSION),
             pathOf(runCatching { app.gamenative.PrefManager.wineVersion }.getOrNull()),
         ).toSet()
         return used to defaults

@@ -66,3 +66,18 @@ Short state so a lost conversation context costs one file read, not a transcript
 - gamescope: `GAMESCOPE_LIFTOFF_CACHE_DISABLE=1`, because it remembers a refused plane by size and position, not format.
 - `GraphicsDefaultsUpdate.kt` runs once per container: DXVK below 2.6 to the default, old cache size and present mode.
 - `TU_AUTOTUNE_ALGO=profiled` for every game unless the container sets it (`bandwidth` is the driver's own default).
+
+## CPU-limited games (2026-12-23)
+
+- `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
+  `proton-11.0-3-arm64ec-tuned-7`, DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned`, built-in FEX presets slower than
+  Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
+- Performance turns TSO off for every game. STEAM_246900 and STEAM_42740 force it back on through the environment
+  (known hang and crash). A new random crash or hang: try the Intermediate preset for that game first.
+- Core lists: no list = every core but the slowest cluster, now for 64-bit gamescope games too. A list the user sets,
+  "every core" included, is used as it is.
+- `GameThreadPriority`: the three busiest game threads run at nice -4 (reselected every 5 s, restored after),
+  independent of whether ADPF accepts them.
+- Proton tuned 7 (`tools/proton`): Valve experimental_11.0 of 2026-12-18 + GameNative 20261222 + our tuning.
+- DXVK (`tools/dxvk`): the 32-bit DLLs drew the same image as the old ones in Wine on llvmpipe, with about 10-25% less
+  CPU per draw/buffer update on x86; not measured on the phone.

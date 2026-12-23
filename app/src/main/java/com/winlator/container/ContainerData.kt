@@ -45,7 +45,7 @@ data class ContainerData(
     // container runtime variant (always bionic)
     val containerVariant: String = Container.DEFAULT_VARIANT,
     // wine version identifier (used for bionic variant), defaults to main wine
-    val wineVersion: String = Container.DEFAULT_WINE_VERSION,
+    val wineVersion: String = DefaultVersion.WINE_VERSION,
     // FEXCore version (used on arm64ec)
     val fexcoreVersion: String = DefaultVersion.FEXCORE,
     // FEXCore settings (arm64ec): TSOMode, X87Mode, MultiBlock
@@ -53,7 +53,7 @@ data class ContainerData(
     val fexcoreX87Mode: String = "Fast",
     val fexcoreMultiBlock: String = "Enabled",
     // FEXCore preset (arm64ec)
-    val fexcorePreset: String = FEXCorePreset.INTERMEDIATE,
+    val fexcorePreset: String = FEXCorePreset.PERFORMANCE,
     // x87 precision override (arm64ec): FEXCorePreset.X87_PRESET, X87_REDUCED or X87_FULL
     val fexcoreX87Precision: String = FEXCorePreset.X87_PRESET,
     // wine registry
@@ -237,12 +237,12 @@ data class ContainerData(
                     startupSelection = savedMap["startupSelection"] as Byte,
                     desktopTheme = savedMap["desktopTheme"] as String,
                     containerVariant = (savedMap["containerVariant"] as? String) ?: Container.DEFAULT_VARIANT,
-                    wineVersion = (savedMap["wineVersion"] as? String) ?: Container.DEFAULT_WINE_VERSION,
+                    wineVersion = (savedMap["wineVersion"] as? String) ?: DefaultVersion.WINE_VERSION,
                     fexcoreVersion = (savedMap["fexcoreVersion"] as? String) ?: DefaultVersion.FEXCORE,
                     fexcoreTSOMode = (savedMap["fexcoreTSOMode"] as? String) ?: "Fast",
                     fexcoreX87Mode = (savedMap["fexcoreX87Mode"] as? String) ?: "Fast",
                     fexcoreMultiBlock = (savedMap["fexcoreMultiBlock"] as? String) ?: "Enabled",
-                    fexcorePreset = (savedMap["fexcorePreset"] as? String) ?: FEXCorePreset.INTERMEDIATE,
+                    fexcorePreset = (savedMap["fexcorePreset"] as? String) ?: FEXCorePreset.PERFORMANCE,
                     fexcoreX87Precision = (savedMap["fexcoreX87Precision"] as? String) ?: FEXCorePreset.X87_PRESET,
                     sdlControllerAPI = savedMap["sdlControllerAPI"] as Boolean,
                     fasterExternalLoading = (savedMap["fasterExternalLoading"] as? Boolean) ?: false,

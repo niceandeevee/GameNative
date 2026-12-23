@@ -51,6 +51,7 @@ import app.gamenative.ui.util.SnackbarHostController
 import app.gamenative.utils.AnimatedPngDecoder
 import app.gamenative.powercontrol.PowerManager
 import app.gamenative.utils.ContainerUtils
+import app.gamenative.utils.SpeedDefaultsUpdate
 import app.gamenative.utils.FexCodeCaches
 import app.gamenative.utils.IconDecoder
 import app.gamenative.service.cloud.PendingSaveUploads
@@ -250,6 +251,7 @@ class MainActivity : ComponentActivity() {
         controllerInputManager?.registerInputDeviceListener(controllerDeviceListener, null)
 
         ContainerUtils.setContainerDefaults()
+        SpeedDefaultsUpdate.applyToDefaults()
 
         handleLaunchIntent(intent)
 

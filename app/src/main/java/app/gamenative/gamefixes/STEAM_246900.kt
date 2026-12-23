@@ -12,7 +12,7 @@ import com.winlator.container.Container
  *   then UDK.exe crashed in a worker thread (Unreal's crash handler, ReportFault, exit); before that,
  *   three of its threads had sat 60 s at a time on a critical section that Wine reported as held by
  *   no thread ("blocked by 0000"), the kind of state lost memory ordering between threads leaves.
- *   Vector and memcpy TSO stay off, as in the INTERMEDIATE preset (the app's default), to keep most of the speed.
+ *   Vector and memcpy TSO stay off, as in the INTERMEDIATE preset, to keep most of the speed.
  *   Set only when the user hasn't set these variables for the container themselves.
  * - FEX's disk cache of translated code, so later launches don't translate the same code again.
  * - No Steam overlay in the game (gameoverlayrenderer disabled for UDK.exe and RUSTClientProcess.exe, as for

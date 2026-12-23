@@ -1,0 +1,41 @@
+package app.gamenative.powercontrol
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class GameThreadPriorityTest {
+    private val nice = mutableMapOf(1 to 0, 2 to 5, 3 to -10, 4 to 0)
+    private val boost = GameThreadPriority(
+        read = { nice[it] ?: throw IllegalArgumentException("gone") },
+        write = { tid, value -> nice[tid] = value },
+    )
+
+    @Test
+    fun raisesTheBusiestAndRestoresTheRest() {
+        boost.update(intArrayOf(1, 2, 3))
+        assertEquals(mapOf(1 to -4, 2 to -4, 3 to -10, 4 to 0), nice)
+        boost.update(intArrayOf(4))
+        assertEquals(mapOf(1 to 0, 2 to 5, 3 to -10, 4 to -4), nice)
+        boost.clear()
+        assertEquals(0, nice[4])
+    }
+
+    @Test
+    fun keepsAPriorityTheGameSetItself() {
+        boost.update(intArrayOf(1))
+        nice[1] = 7
+        boost.clear()
+        assertEquals(7, nice[1])
+    }
+
+    @Test
+    fun ignoresThreadsThatAreGoneOrRefused() {
+        boost.update(intArrayOf(1, 99))
+        nice.remove(1)
+        boost.update(intArrayOf())
+        GameThreadPriority(read = { 0 }, write = { _, _ -> throw SecurityException() }).run {
+            update(intArrayOf(1))
+            clear()
+        }
+    }
+}

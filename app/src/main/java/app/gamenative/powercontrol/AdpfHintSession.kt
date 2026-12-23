@@ -24,7 +24,8 @@ import timber.log.Timber
  *
  * If the system refuses the game's threads (they are in another process), only this app's own
  * threads are hinted; if it refuses those too, or ADPF is not supported, the session is dropped
- * with one log line. Boosts from the performance drivers are left as they are.
+ * with one log line. The same busiest threads get a higher scheduling priority either way
+ * ([GameThreadPriority]). Boosts from the performance drivers are left as they are.
  */
 object AdpfHintSession {
     private const val TAG = "AdpfHint"
@@ -69,6 +70,8 @@ object AdpfHintSession {
         private var sessionTids = IntArray(0)
         private var targetNs = 0L
         private var foreignFailures = 0
+        private var hintsOn = false
+        private val priority = GameThreadPriority()
         private var refreshHz = DEFAULT_REFRESH_HZ
 
         private val frameScratch = LongArray(256)
@@ -81,18 +84,24 @@ object AdpfHintSession {
         fun run() {
             try {
                 manager = context.getSystemService(PerformanceHintManager::class.java)
-                if (manager == null) {
-                    Timber.tag(TAG).i("Performance hints not available, skipping")
-                    return
-                }
+                hintsOn = manager != null
+                if (!hintsOn) Timber.tag(TAG).i("Performance hints not available, skipping")
                 lastFrameTs = System.nanoTime()
                 var nextReselect = 0L
                 while (!Thread.currentThread().isInterrupted) {
                     val now = System.nanoTime()
                     if (now >= nextReselect) {
                         nextReselect = now + RESELECT_MS * 1_000_000L
-                        refreshHz = readRefreshRate()
-                        if (!reselect()) return
+                        val game = gameThreads()
+                        priority.update(game)
+                        if (hintsOn) {
+                            refreshHz = readRefreshRate()
+                            hintsOn = reselect(game)
+                        }
+                    }
+                    if (!hintsOn) {
+                        Thread.sleep(RESELECT_MS)
+                        continue
                     }
                     val current = session
                     if (current != null) {
@@ -105,14 +114,15 @@ object AdpfHintSession {
             } catch (e: RuntimeException) {
                 Timber.tag(TAG).w(e, "Performance hint session stopped")
             } finally {
+                priority.clear()
                 closeSession()
             }
         }
 
         /** Picks the threads and applies them. Returns false when hints must be dropped. */
-        private fun reselect(): Boolean {
+        private fun reselect(busiest: IntArray): Boolean {
             val own = ownThreads()
-            val game = if (foreignFailures < MAX_FOREIGN_FAILURES) gameThreads() else IntArray(0)
+            val game = if (foreignFailures < MAX_FOREIGN_FAILURES) busiest else IntArray(0)
             val wanted = own + game
             if (wanted.isEmpty() || wanted.sortedArray().contentEquals(sessionTids.sortedArray())) return true
 

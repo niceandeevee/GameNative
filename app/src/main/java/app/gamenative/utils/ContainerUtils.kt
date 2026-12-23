@@ -42,7 +42,9 @@ object ContainerUtils {
     /** Our tuned FEX and Proton builds use ARMv8.6 instructions; older CPUs keep the upstream builds. */
     internal const val FEXCORE_TUNED = "2612-full-lto-1"
     internal const val FEXCORE_GENERIC = "2611-gn-9"
-    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-6"
+    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-7"
+    /** DXVK 2.7.1-gplasync: native ARM64EC for 64-bit games, LTO/SSE4.2 build for 32-bit ones. */
+    internal const val DXVK_TUNED = "2.7.1-gplasync-arm64ec-tuned"
     internal const val PROTON_GENERIC = "proton-11.0-3-arm64ec-2"
 
     /** True when /proc/cpuinfo's Features list i8mm and bf16, which every ARMv8.6 CPU has. */
@@ -61,7 +63,7 @@ object ContainerUtils {
         // Adreno 7xx defaults: the Wrapper driver with the LTO Turnip build.
         DefaultVersion.WINE_VERSION = proton
         DefaultVersion.DEFAULT_GRAPHICS_DRIVER = "Wrapper"
-        DefaultVersion.DXVK = "2.7.1-gplasync"
+        DefaultVersion.DXVK = if (armv86) DXVK_TUNED else "2.7.1-gplasync"
         DefaultVersion.VKD3D = "3.2"
         DefaultVersion.WRAPPER = WRAPPER_TURNIP_A7XX
         DefaultVersion.ASYNC_CACHE = "1"
@@ -709,7 +711,10 @@ object ContainerUtils {
         if (containerManager.hasContainer(appId)) {
             containerManager.getContainerById(appId)
         } else {
-            createNewContainer(context, appId, appId, containerManager, customConfig)
+            createNewContainer(context, appId, appId, containerManager, customConfig).also {
+                // Now rather than at the first launch, which would undo settings changed before it.
+                if (customConfig == null) SpeedDefaultsUpdate.apply(it)
+            }
         }
     }
 

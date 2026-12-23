@@ -1209,7 +1209,7 @@ private fun Preview_ContainerConfigDialog() {
             startupSelection = 1,
             desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME,
             containerVariant = Container.BIONIC,
-            wineVersion = Container.DEFAULT_WINE_VERSION,
+            wineVersion = DefaultVersion.WINE_VERSION,
             fexcoreVersion = DefaultVersion.FEXCORE,
             fexcoreTSOMode = "Fast",
             fexcoreX87Mode = "Fast",

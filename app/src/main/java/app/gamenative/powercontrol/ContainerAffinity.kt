@@ -22,10 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - Gamescope sessions: game windows map on Xwayland, which this app never sees, so the list was
  *   never applied. [arm] waits for the session's first frame, then sends the list to every game
  *   process a few times over the first two minutes (a launcher often starts the game later).
- *   Lists the user set are sent as they are. With neither list set, 32-bit processes get the
- *   cores outside the slowest cluster ([gamescopeMaskWoW64]): the power drivers can't pin cores
- *   (Samsung's driver doesn't), and nothing else kept emulated 32-bit games off the efficiency
- *   cores.
+ *   Lists the user set are sent as they are. With neither list set, every game process gets the
+ *   cores outside the slowest cluster ([gamescopeMainMask], [gamescopeMaskWoW64]): the power
+ *   drivers can't pin cores (Samsung's driver doesn't), and nothing else kept games off the
+ *   efficiency cores.
  * - X11 with a Wine build that sets no _NET_WM_WOW64 (Proton 10 and later): the window cannot
  *   say whether its process is 32-bit, so [applyToWindowProcess] asks the winhandler.
  *
@@ -68,6 +68,19 @@ object ContainerAffinity {
             PluviaApp.events.once<AndroidEvent.GamescopeGameContent, Unit>(listener)
             Timber.tag(TAG).i("CPU list armed for the first frame (mask 0x%x, wow64 0x%x)", mask, maskWoW64)
         }
+    }
+
+    /**
+     * The main mask a gamescope session sends: the user's list, or with none set the cores outside the
+     * slowest cluster (0 when there is no such split, which sends nothing).
+     */
+    fun gamescopeMainMask(
+        explicitMask: Int,
+        fastCores: () -> String? = { Container.getCPUListOutsideSlowestCluster() },
+    ): Int {
+        if (explicitMask != 0) return explicitMask
+        val list = fastCores() ?: return 0
+        return ProcessHelper.getAffinityMask(list).toShort().toInt() and 0xFFFF
     }
 
     /**

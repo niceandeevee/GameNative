@@ -15,7 +15,8 @@ class ManifestExtrasAssetTest {
         val base = ManifestData(1, "x", mapOf("proton" to listOf(ManifestEntry("proton-11.0-3-arm64ec-6", "p", "u", "bionic"))))
         val merged = ManifestRepository.mergeExtras(base, extras!!)
         println(merged.items.mapValues { e -> e.value.map { it.id } })
-        assertTrue(merged.items["proton"]!!.any { it.id == "proton-11.0-3-arm64ec-tuned-6" })
+        assertTrue(merged.items["proton"]!!.any { it.id == ContainerUtils.PROTON_TUNED })
+        assertTrue(merged.items["dxvk"]!!.any { it.id == ContainerUtils.DXVK_TUNED })
         assertTrue(merged.items["fexcore"]!!.any { it.id == "2612-full-lto-1" })
     }
 }

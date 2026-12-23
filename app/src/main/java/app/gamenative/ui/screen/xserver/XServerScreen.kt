@@ -2305,13 +2305,13 @@ fun XServerScreen(
                             ui.win32AppWorkarounds?.setTaskAffinityMasks(taskAffinityMask, taskAffinityMaskWoW64)
                             // A list counts as set only when it differs from the default, so a container
                             // saved with the defaults keeps today's behaviour.
-                            val explicitMask = explicitAffinityMask(container.getCPUList(false), Container.getFallbackCPUList(), Container.getAllCPUList())
+                            val explicitMask = explicitAffinityMask(container.getCPUList(false), Container.getFallbackCPUList())
                             val explicitMaskWoW64 = explicitAffinityMask(container.getCPUListWoW64(false), Container.getFallbackCPUListWoW64())
                             ui.win32AppWorkarounds?.setExplicitTaskAffinityMaskWoW64(explicitMaskWoW64)
                             if (isGamescopeSession) {
                                 ContainerAffinity.arm(
                                     getxServer().winHandler,
-                                    explicitMask,
+                                    ContainerAffinity.gamescopeMainMask(explicitMask),
                                     ContainerAffinity.gamescopeMaskWoW64(explicitMask, explicitMaskWoW64),
                                 )
                             } else {
