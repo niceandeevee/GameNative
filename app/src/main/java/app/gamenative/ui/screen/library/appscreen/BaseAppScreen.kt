@@ -923,7 +923,13 @@ abstract class BaseAppScreen {
         val appId = libraryItem.appId
         // A game with no container yet gets one created here, and that waits on the network.
         CoroutineScope(Dispatchers.IO).launch {
-            val container = ContainerUtils.getOrCreateContainer(context, appId)
+            val container = try {
+                ContainerUtils.getOrCreateContainer(context, appId)
+            } catch (e: ContainerUtils.ContainerCreationException) {
+                Timber.e(e, "Could not create the container for $appId")
+                SnackbarManager.show(context.getString(R.string.container_create_failed_title))
+                return@launch
+            }
             val defaults = ContainerUtils.getDefaultContainerData().copy(drives = container.drives)
 
             ContainerUtils.applyToContainer(context, appId, defaults)
@@ -1185,11 +1191,17 @@ abstract class BaseAppScreen {
 
         val onEditContainer: () -> Unit = {
             uiScope.launch {
-                containerData = withContext(Dispatchers.IO) {
-                    val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
-                    GameFileDetection.ensure(context, container)
-                    NeuralScalePayload.ensureForContainer(context, container)
-                    loadContainerData(context, libraryItem)
+                containerData = try {
+                    withContext(Dispatchers.IO) {
+                        val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
+                        GameFileDetection.ensure(context, container)
+                        NeuralScalePayload.ensureForContainer(context, container)
+                        loadContainerData(context, libraryItem)
+                    }
+                } catch (e: ContainerUtils.ContainerCreationException) {
+                    Timber.e(e, "Could not create the container for ${libraryItem.appId}")
+                    SnackbarManager.show(context.getString(R.string.container_create_failed_title))
+                    return@launch
                 }
                 showConfigDialog = true
             }

@@ -214,6 +214,9 @@ import java.nio.ByteOrder
 /** Why the last [SteamService.downloadApp] call for an app started nothing, for the UI to explain. */
 enum class DownloadRefusal { WIFI_ONLY, NO_APP_INFO, NO_DEPOTS }
 
+class SteamAccountIdUnavailableException(appId: Int) :
+    IllegalStateException("No Steam account id to resolve cloud save paths for appId=$appId")
+
 @AndroidEntryPoint
 class SteamService : Service(), IChallengeUrlChanged {
 
@@ -1619,6 +1622,11 @@ class SteamService : Service(), IChallengeUrlChanged {
         suspend fun deleteApp(appId: Int): Boolean = withContext(Dispatchers.IO) {
             // the close-time cloud sync uploads out of this install dir; deleting mid-upload leaves it half sent.
             CloseSyncTracker.awaitIdle(CloseSyncTracker.keyOf(GameSource.STEAM, appId))
+            val service = instance
+            if (service == null) {
+                Timber.w("Steam service is not running, cannot delete app $appId")
+                return@withContext false
+            }
             // snapshot path before marker removal (removing the marker changes resolution)
             val appInfo = getInstalledApp(appId)
             val result = if (appInfo?.isImported == true) {
@@ -1635,7 +1643,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 true
             } else {
                 // Remove download from GameDownloadService
-                GameDownloadService.removeDownload(instance?.applicationContext!!, GameSource.STEAM, appId.toString())
+                GameDownloadService.removeDownload(service.applicationContext, GameSource.STEAM, appId.toString())
 
                 val appDirPath = getAppDirPath(appId)
                 val appDir = File(appDirPath)
@@ -1655,10 +1663,10 @@ class SteamService : Service(), IChallengeUrlChanged {
 
             // Remove from DB
             workshopPausedApps.remove(appId)
-            with(instance!!) {
+            with(service) {
                 db.withTransaction {
                     appInfoDao.deleteApp(appId)
-                    PrefManager.clearSteamDownloadMode(appId)
+                    clearSteamDownloadModeOrLog(appId)
                     changeNumbersDao.deleteByAppId(appId)
                     fileChangeListsDao.deleteByAppId(appId)
                     steamFileHashCacheDao.deleteByAppId(appId)
@@ -1678,6 +1686,14 @@ class SteamService : Service(), IChallengeUrlChanged {
             return@withContext result
         }
 
+        private suspend fun clearSteamDownloadModeOrLog(appId: Int) {
+            try {
+                PrefManager.clearSteamDownloadMode(appId)
+            } catch (e: IOException) {
+                Timber.e(e, "Could not clear the download mode for app $appId")
+            }
+        }
+
         /**
          * Stops an update, verify or DLC download of an installed game and keeps the game: the
          * complete marker stays, and the download record goes so the run is not offered as a resume.
@@ -1693,7 +1709,7 @@ class SteamService : Service(), IChallengeUrlChanged {
                 GameDownloadService.removeDownload(context, GameSource.STEAM, appId.toString())
             }
             instance?.downloadingAppInfoDao?.deleteApp(appId)
-            PrefManager.clearSteamDownloadMode(appId)
+            clearSteamDownloadModeOrLog(appId)
             // The interrupted run may have put original Steam DLLs back, so the next launch
             // must patch again, as it does after a finished run.
             val appDirPath = getAppDirPath(appId)
@@ -2182,7 +2198,16 @@ class SteamService : Service(), IChallengeUrlChanged {
             // Save downloading app info, plus the mode this run was started with (DataStore — see
             // `resumeModeFor`: a resume must keep its intent, and a database column would force a
             // schema version bump that traps any build on an older version).
-            runBlocking {
+            val modeSaved = runBlocking {
+                // Awaited in the same blocking scope as the record itself: the mode must be durable
+                // before the run can be interrupted, or the resume reads nothing and falls back to
+                // UPDATE — silently upgrading an interrupted VERIFY.
+                try {
+                    PrefManager.setSteamDownloadMode(appId, mode.name)
+                } catch (e: IOException) {
+                    Timber.e(e, "Could not save the download mode for app $appId, not starting the download")
+                    return@runBlocking false
+                }
                 instance?.downloadingAppInfoDao?.insert(
                     DownloadingAppInfo(
                         appId,
@@ -2190,11 +2215,9 @@ class SteamService : Service(), IChallengeUrlChanged {
                         branch = branch,
                     ),
                 )
-                // Awaited in the same blocking scope as the record itself: the mode must be durable
-                // before the run can be interrupted, or the resume reads nothing and falls back to
-                // UPDATE — silently upgrading an interrupted VERIFY.
-                PrefManager.setSteamDownloadMode(appId, mode.name)
+                true
             }
+            if (!modeSaved) return null
 
             val info = DownloadInfo(selectedDepots.size, appId, downloadingAppIds).also { di ->
                 di.setPersistencePath(appDirPath)
@@ -2348,7 +2371,7 @@ class SteamService : Service(), IChallengeUrlChanged {
 
                         // Remove the downloading app info (and the recorded mode with it)
                         instance?.downloadingAppInfoDao?.deleteApp(appId)
-                        PrefManager.clearSteamDownloadMode(appId)
+                        clearSteamDownloadModeOrLog(appId)
                     } catch (e: CancellationException) {
                         Timber.d(e, "Download canceled for app $appId")
                         throw e
@@ -2470,7 +2493,7 @@ class SteamService : Service(), IChallengeUrlChanged {
 
                 // clean up DB record BEFORE notifying UI to avoid stale "Resume" button
                 instance?.downloadingAppInfoDao?.deleteApp(downloadInfo.gameId)
-                PrefManager.clearSteamDownloadMode(downloadInfo.gameId)
+                clearSteamDownloadModeOrLog(downloadInfo.gameId)
 
                 // Started only now, once this app's files and markers are in place: the sibling
                 // installs into the same folder.
@@ -2746,6 +2769,10 @@ class SteamService : Service(), IChallengeUrlChanged {
                                 }
                             }
                         }
+                        break
+                    } catch (e: SteamAccountIdUnavailableException) {
+                        Timber.e(e, "Cloud sync failed for appId=$appId")
+                        syncResult = PostSyncInfo(SyncResult.UnknownFail)
                         break
                     } catch (e: AsyncJobFailedException) {
                         if (attempt == maxAttempts) {

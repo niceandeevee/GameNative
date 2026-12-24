@@ -675,7 +675,7 @@ fun XServerScreen(
     val performanceHudTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     // Pre-install steps and opening the container run on X11; a game follows the container's choice.
     val sessionDisplay = rememberSaveable(container.id, bootToContainer) {
-        if (bootToContainer || resolveDisplayX11(container) ||
+        if (bootToContainer || resolveDisplayX11(container) || !GameNativeDrm.isLoaded ||
             PreInstallSteps.hasPendingSteps(
                 container,
                 appId,
@@ -4518,7 +4518,7 @@ private fun exit(
     // The panel listener is session-wide, so both display types drop it here.
     releasePanelRefreshListener()
 
-    GameNativeDrm.nativeStop()
+    if (GameNativeDrm.isLoaded) GameNativeDrm.nativeStop()
     GameFileLog.stopWatching()
     PluviaApp.shutdownEnvironment()
 

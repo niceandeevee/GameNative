@@ -63,7 +63,11 @@ object PrefManager {
         scope = CoroutineScope(dataStoreDispatcher + SupervisorJob()),
     )
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    // A preference write that fails (a full disk) must not end the app.
+    private val scope = CoroutineScope(
+        Dispatchers.IO + SupervisorJob() +
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> Timber.e(e, "Failed to write preferences") },
+    )
     private val favoritePersistenceLock = Any()
     private var favoritePersistenceVersion = 0L
 

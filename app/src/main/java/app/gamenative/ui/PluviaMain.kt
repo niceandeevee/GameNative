@@ -66,6 +66,7 @@ import app.gamenative.filedetect.GameFileDetection
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.service.ActiveGameRegistry
+import app.gamenative.service.SteamAccountIdUnavailableException
 import app.gamenative.service.SteamService
 import app.gamenative.service.download.SteamDownloadMode
 import app.gamenative.ui.component.ConnectionStatusBanner
@@ -1033,11 +1034,18 @@ fun PluviaMain(
                     containerConfigForDialog = null
                     return@LaunchedEffect
                 }
-                containerConfigForDialog = withContext(Dispatchers.IO) {
-                    val container = ContainerUtils.getOrCreateContainer(context, appId)
-                    GameFileDetection.ensure(context, container)
-                    NeuralScalePayload.ensureForContainer(context, container)
-                    ContainerUtils.toContainerData(container)
+                containerConfigForDialog = try {
+                    withContext(Dispatchers.IO) {
+                        val container = ContainerUtils.getOrCreateContainer(context, appId)
+                        GameFileDetection.ensure(context, container)
+                        NeuralScalePayload.ensureForContainer(context, container)
+                        ContainerUtils.toContainerData(container)
+                    }
+                } catch (e: ContainerUtils.ContainerCreationException) {
+                    Timber.e(e, "Could not create the container for $appId")
+                    SnackbarManager.show(context.getString(R.string.container_create_failed_title))
+                    openContainerConfigForAppId = null
+                    return@LaunchedEffect
                 }
             }
             openContainerConfigForAppId?.let { appId ->
@@ -1764,7 +1772,8 @@ fun preLaunchApp(
 
         // For Steam games, sync save files and check no pending remote operations are running
         val prefixToPath: (String) -> String = { prefix ->
-            PathType.from(prefix).toAbsPath(container, gameId, SteamService.userSteamId!!.accountID)
+            val accountId = SteamService.userSteamId?.accountID ?: throw SteamAccountIdUnavailableException(gameId)
+            PathType.from(prefix).toAbsPath(container, gameId, accountId)
         }
 
         // Workshop mod sync: check for updates and download if needed
