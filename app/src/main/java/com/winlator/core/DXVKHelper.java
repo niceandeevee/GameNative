@@ -81,13 +81,15 @@ public class DXVKHelper {
             appendOption(content, "d3d11.constantBufferRangeCheck = True");
         }
 
-        String async = config.get("async");
-        if (!async.isEmpty() && !async.equals("0"))
-            envVars.put("DXVK_ASYNC", "1");
-
-        String asyncCache = config.get("asyncCache");
-        if (!asyncCache.isEmpty() && !asyncCache.equals("0"))
-            envVars.put("DXVK_GPLASYNCCACHE", "1");
+        // What the loaded DXVK supports decides async: a config from the server or an import keeps the keys of the
+        // DXVK it was recorded with.
+        String version = config.get("version").toLowerCase(java.util.Locale.ROOT);
+        boolean gameNative = java.util.regex.Pattern.compile("-gn\\d+(-|$)").matcher(version).find();
+        boolean async = version.isEmpty() ? isOn(config.get("async")) : version.contains("async") || gameNative;
+        boolean asyncCache = version.isEmpty()
+                ? isOn(config.get("asyncCache")) : version.contains("gplasync") || gameNative;
+        if (async) envVars.put("DXVK_ASYNC", "1");
+        if (asyncCache) envVars.put("DXVK_GPLASYNCCACHE", "1");
 
 
         // DXVK 1.x never reads DXVK_CONFIG (added in 2.1): it only reads DXVK_CONFIG_FILE, so the same
@@ -160,6 +162,10 @@ public class DXVKHelper {
     private static void appendOption(StringBuilder content, String option) {
         if (content.length() > 0) content.append("; ");
         content.append(option);
+    }
+
+    private static boolean isOn(String value) {
+        return !value.isEmpty() && !value.equals("0");
     }
 
     public static void setVKD3DEnvVars(Context context, KeyValueSet config, EnvVars envVars) {
