@@ -392,6 +392,8 @@ class PhysicalControllerHandler(
 
     private fun stepMouseMove() {
         val now = System.nanoTime()
+        val deltaX: Int
+        val deltaY: Int
         synchronized(mouseMoveLock) {
             val elapsedNanos = (now - lastMouseMoveNanos).coerceIn(0L, MOUSE_MOVE_MAX_STEP_NANOS)
             lastMouseMoveNanos = now
@@ -405,12 +407,13 @@ class PhysicalControllerHandler(
             val step = 10 * cursorSpeed * (elapsedNanos.toDouble() / MOUSE_MOVE_REFERENCE_NANOS).toFloat()
             val scaledX = mouseMoveOffset.x * step + mouseMoveRemainder.x
             val scaledY = mouseMoveOffset.y * step + mouseMoveRemainder.y
-            val deltaX = scaledX.toInt()
-            val deltaY = scaledY.toInt()
+            deltaX = scaledX.toInt()
+            deltaY = scaledY.toInt()
             mouseMoveRemainder.set(scaledX - deltaX, scaledY - deltaY)
-            if (deltaX != 0 || deltaY != 0) {
-                xServer?.injectPointerMoveDelta(deltaX, deltaY)
-            }
+        }
+        // X11 event delivery can block on a client socket. Do not hold the input-state lock.
+        if (deltaX != 0 || deltaY != 0) {
+            xServer?.injectPointerMoveDelta(deltaX, deltaY)
         }
     }
 
