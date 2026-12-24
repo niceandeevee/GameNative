@@ -47,7 +47,7 @@ class SteamUnifiedFriends(service: SteamService) : AutoCloseable {
             player?.getOwnedGames(request)?.await()
         } catch (e: AsyncJobFailedException) {
             Timber.w(e, "Unable to get owned games: request failed")
-            return null
+            return emptyList()
         }
 
         if (result == null || result.result != EResult.OK) {

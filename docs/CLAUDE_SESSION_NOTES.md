@@ -104,3 +104,9 @@ Short state so a lost conversation context costs one file read, not a transcript
   exported log, which now covers the game's own processes too.
 - Login: JavaSteam looked up all ~41 saved servers one by one (0.2-5.5 s); `SteamServerListProvider` doesn't. Home goes
   online in place instead of being rebuilt. Leaving the app signs out after 1 minute.
+
+## Upstream ports (2026-12-24, upstream up to d063c65b)
+
+- Taken: #2623, #2635 (adapted), #2664, #2667, #2670, #2604, #2644 (adapted), #2683, #2687 (parts), #2149, #2697.
+- Not taken: #2633 (our vkd3d path already loads 2.6.1 for an old DXVK), #2652/#2655 (our FexCodeCaches already stops
+  stalled compiles and skips them until the map grows), #2508 (WinHandler already uses loopback).
