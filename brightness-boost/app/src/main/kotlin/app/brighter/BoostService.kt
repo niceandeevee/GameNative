@@ -9,38 +9,33 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.ActivityInfo
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
 import android.graphics.PixelFormat
 import android.graphics.drawable.Icon
-import android.hardware.HardwareBuffer
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.input.InputManager
-import android.media.Image
-import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import android.util.Size
 import android.view.Display
 import android.view.Gravity
-import android.view.View
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.Toast
 import java.util.function.Consumer
-import kotlin.math.abs
 
 /**
- * Captures one app and redraws it, brightened, in an HDR window on top of itself. Everything runs on
- * the main thread. Frames stay on the GPU and are never stored or sent anywhere.
+ * Captures one app and shows it, brightened, in an HDR layer on top of itself. Frames stay in graphics
+ * memory and are never saved or sent anywhere.
  */
 class BoostService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -50,11 +45,10 @@ class BoostService : Service() {
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var reader: ImageReader? = null
-    private val held = ArrayDeque<Image>()
-    private var latest: Bitmap? = null
+    private var pipe: FramePipe? = null
+    private var hasFrame = false
 
-    private var overlay: BoostView? = null
+    private var overlay: SurfaceView? = null
     private var marker: MarkerView? = null
     private var opacity = 0.8f
     private var captureWidth = 0
@@ -107,17 +101,28 @@ class BoostService : Service() {
         val bounds = windows.maximumWindowMetrics.bounds
         captureWidth = bounds.width()
         captureHeight = bounds.height()
-        reader = newReader()
+        val frames = FramePipe(captureWidth, captureHeight, fastestRefreshRate()) {
+            main.post { hasFrame = true }
+        }
+        pipe = frames
         virtualDisplay = granted.createVirtualDisplay(
             "Brighter", captureWidth, captureHeight, resources.configuration.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, null,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, frames.surface, null, null,
         )
         if (virtualDisplay == null) { // The chosen app closed before capture could begin.
             Toast.makeText(this, "Could not capture that app. Open it first, then try again.", Toast.LENGTH_LONG).show()
             return stopSelf()
         }
 
-        overlay = BoostView(windowContext).apply { visibility = View.GONE }
+        overlay = SurfaceView(windowContext).apply {
+            setZOrderOnTop(true)
+            holder.setFormat(PixelFormat.TRANSLUCENT)
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) = frames.attachTo(surfaceControl)
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(holder: SurfaceHolder) = frames.detach()
+            })
+        }
         windows.addView(overlay, overlayParams())
         if (display.isHdrSdrRatioAvailable) display.registerHdrSdrRatioChangedListener(mainExecutor, onHeadroom)
         power.addThermalStatusListener(mainExecutor, onThermal)
@@ -134,12 +139,8 @@ class BoostService : Service() {
             if (width <= 0 || height <= 0 || (width == captureWidth && height == captureHeight)) return
             captureWidth = width
             captureHeight = height
-            latest = null
-            val old = reader
-            reader = newReader()
             virtualDisplay?.resize(width, height, resources.configuration.densityDpi)
-            virtualDisplay?.surface = reader?.surface
-            old?.close()
+            pipe?.resize(width, height) { virtualDisplay?.surface = it }
             updateVisibility()
         }
 
@@ -147,26 +148,6 @@ class BoostService : Service() {
             contentVisible = isVisible
             updateVisibility()
         }
-    }
-
-    private fun newReader(): ImageReader {
-        held.clear() // Closing the old reader releases these.
-        return ImageReader.newInstance(
-            captureWidth, captureHeight, PixelFormat.RGBA_8888, MAX_IMAGES, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
-        ).apply { setOnImageAvailableListener(::onFrame, main) }
-    }
-
-    private fun onFrame(source: ImageReader) {
-        if (source !== reader) return
-        // Recent frames may still be in use by the render thread, so they are released late.
-        while (held.size > HELD_IMAGES) held.removeFirst().close()
-        val image = source.acquireLatestImage() ?: return
-        held.addLast(image)
-        val buffer = image.hardwareBuffer ?: return
-        val bitmap = buffer.use { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) } ?: return
-        latest = bitmap
-        overlay?.show(bitmap)
-        updateVisibility()
     }
 
     // --- Feedback check -------------------------------------------------------------------------
@@ -180,13 +161,17 @@ class BoostService : Service() {
     }
 
     private fun checkMarker() {
-        val view = marker ?: return
-        val capture = latest
-        if (capture == null || !contentVisible) {
+        if (!hasFrame || !contentVisible) {
             main.postDelayed(::checkMarker, MARKER_WAIT_MS)
             return
         }
-        val feedback = view.isVisibleIn(capture.copy(Bitmap.Config.ARGB_8888, false))
+        pipe?.snapshot { capture -> main.post { finishCheck(capture) } }
+    }
+
+    private fun finishCheck(capture: Bitmap?) {
+        val view = marker ?: return
+        if (capture == null) return stopSelf()
+        val feedback = view.isVisibleIn(capture)
         windows.removeView(view)
         marker = null
         if (feedback) {
@@ -201,28 +186,31 @@ class BoostService : Service() {
     // --- Overlay --------------------------------------------------------------------------------
 
     private fun updateVisibility() {
-        val view = overlay ?: return
         val bounds = windows.maximumWindowMetrics.bounds
-        // The capture lines up with the screen only while the app is full screen.
-        val fullScreen = abs(bounds.width() - captureWidth) <= 2 && abs(bounds.height() - captureHeight) <= 2
-        val show = checkedForFeedback && contentVisible && fullScreen && !tooHot && latest != null
-        val visibility = if (show) View.VISIBLE else View.GONE
-        if (view.visibility != visibility) {
-            Log.i(TAG, "overlay shown=$show visible=$contentVisible fullScreen=$fullScreen hot=$tooHot")
-            view.visibility = visibility
-        }
+        // The capture lines up with the screen only while the app is full screen, so the pipe also
+        // checks each frame against this size.
+        val show = checkedForFeedback && contentVisible && !tooHot
+        Log.i(TAG, "show=$show visible=$contentVisible hot=$tooHot capture=${captureWidth}x$captureHeight screen=$bounds")
+        pipe?.showOn(if (show) Size(bounds.width(), bounds.height()) else null)
     }
 
     private fun updateGain() {
         val headroom = if (display.isHdrSdrRatioAvailable) display.hdrSdrRatio else 1f
-        overlay?.gain = Gain.forOverlay(Gain.load(this), opacity, headroom)
+        val target = Gain.load(this)
+        pipe?.setGain(
+            gain = Gain.forOverlay(target, opacity, headroom),
+            wanted = Gain.forOverlay(target, opacity, Float.MAX_VALUE),
+        )
     }
 
     private fun overlayParams() = params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
         alpha = opacity
-        colorMode = ActivityInfo.COLOR_MODE_HDR
-        if (Build.VERSION.SDK_INT >= 35) desiredHdrHeadroom = Gain.forOverlay(Gain.MAX, opacity, Float.MAX_VALUE)
     }
+
+    /** A faster display shortens the delay before each boosted frame, even for slower games. */
+    private fun fastestRefreshRate(): Float = display.supportedModes
+        .filter { it.physicalWidth == display.mode.physicalWidth && it.physicalHeight == display.mode.physicalHeight }
+        .maxOf { it.refreshRate }
 
     private fun params(width: Int, height: Int) = LayoutParams(
         width, height, LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -276,7 +264,7 @@ class BoostService : Service() {
         virtualDisplay?.release()
         projection?.unregisterCallback(projectionCallback)
         projection?.stop()
-        reader?.close()
+        pipe?.close()
         super.onDestroy()
     }
 
@@ -289,8 +277,6 @@ class BoostService : Service() {
         private const val ACTION_STOP = "stop"
         private const val EXTRA_CONSENT = "consent"
         private const val EXTRA_STEP = "step"
-        private const val HELD_IMAGES = 2
-        private const val MAX_IMAGES = 6
         private const val MARKER_WAIT_MS = 500L
 
         var running = false
