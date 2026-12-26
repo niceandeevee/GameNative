@@ -3,9 +3,9 @@
 `.github/workflows/build-proton-tuned.yml` builds GameNative/proton-wine at tag `proton-11.0-3-20261222`, moved
 onto a newer Valve commit (`experimental_11.0`, 99e19772ac, 2026-12-18; the tag itself sits on `proton_11.0`
 957ac7cfa4), for arm64ec only. It follows the steps of that repository's `build-proton.yml` and adds the patches in
-this directory. It publishes `proton-11.0-3-arm64ec-8-tuned.wcp` as the release `proton-11.0-3-arm64ec-8-tuned`.
-In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-8`
-(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 8).
+this directory. It publishes `proton-11.0-3-arm64ec-9-tuned.wcp` as the release `proton-11.0-3-arm64ec-9-tuned`.
+In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-9`
+(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 9).
 
 ## Newer Valve base
 
@@ -66,6 +66,8 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      out and relocated in `WINE_IMAGE_CACHE_DIR` (set by the app, `WineImageCache`), written once when a second running
      process loads the DLL. A page a program changes gets an anonymous copy, which Android needs to run it.
      An empty `WINE_IMAGE_CACHE_DIR` turns it off.
+   - 0025 (ours): an ARM64EC image that a program maps itself gets its dispatcher pointers, so it can be called
+     (`tests/self-mapped-images.c`).
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`.
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and

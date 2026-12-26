@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-8` (containers on tuned-7 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-9` (containers on tuned-7 and 8 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -160,8 +160,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## Black Ops 4 (2026-12-26, never run here: no copy of the game)
 
 - It maps gdi32.dll itself and calls into the copy (wine bug 47320). In our Proton that jumped to address 0: a copy the
-  loader didn't load never got its ARM64EC dispatcher pointers. Fixed by Proton patch 0025, which is in no build yet
-  (published is tuned-8). Checked under qemu with `tools/proton/tests/self-mapped-images.c`: tests 1, 2, 14 and 15 crash
+  loader didn't load never got its ARM64EC dispatcher pointers. Fixed by Proton patch 0025, in tuned-9. Checked under qemu with `tools/proton/tests/self-mapped-images.c`: tests 1, 2, 14 and 15 crash
   without it and pass with it. The build workflow overwrites its release: raise VERSION_CODE before pushing tools/proton.
 - Still open: reading a DLL as a plain file shows an ARM64 one (the same on Windows on ARM), and hooks written over an
   ARM64EC method found through a vtable (mmdevapi, d3d11) end in c000001d. The second is what stops the Shield client on

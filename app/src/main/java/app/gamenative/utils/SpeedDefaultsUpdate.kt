@@ -182,8 +182,8 @@ object SpeedDefaultsUpdate {
     /** The Proton [container] is on once both updates have run. */
     private fun targetWine(container: Container): String {
         val current = container.wineVersion.orEmpty()
-        if (WINE in keptFields(container)) return current
-        val wine = if (isApplied(container)) current else updatedWine(current)
+        // A tuned build picked by hand moves on to the next one too; anything else picked stays.
+        val wine = if (isApplied(container) || WINE in keptFields(container)) current else updatedWine(current)
         return if (isProtonApplied(container)) wine else newerTunedWine(wine)
     }
 
@@ -289,9 +289,9 @@ object SpeedDefaultsUpdate {
         // A CPU without the tuned build's instructions keeps what it has.
         if (default == ContainerUtils.PROTON_TUNED) default else wineVersion
 
-    /** The previous tuned build becomes the current one; any other Proton stays. */
+    /** The tuned builds just before the current one become it; any other Proton stays. */
     internal fun newerTunedWine(wineVersion: String, default: String = DefaultVersion.WINE_VERSION): String =
-        if (wineVersion == ContainerUtils.PROTON_TUNED_PREVIOUS) updatedWine(wineVersion, default) else wineVersion
+        if (wineVersion in ContainerUtils.PROTON_TUNED_FORMER) updatedWine(wineVersion, default) else wineVersion
 
     internal fun newerTunedFex(version: String, default: String = DefaultVersion.FEXCORE): String =
         if (version == ContainerUtils.FEXCORE_TUNED_PREVIOUS && default == ContainerUtils.FEXCORE_TUNED) default else version

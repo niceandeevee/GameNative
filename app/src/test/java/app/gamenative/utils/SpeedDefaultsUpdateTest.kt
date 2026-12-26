@@ -99,6 +99,11 @@ class SpeedDefaultsUpdateTest {
             SpeedDefaultsUpdate.apply(c)
             assertEquals(previous, c.wineVersion)
 
+            val older = updated("proton-11.0-3-arm64ec-tuned-7")
+            older.putExtra("speedDefaultsKept", "wine") // picked by hand while it was the newest
+            SpeedDefaultsUpdate.apply(older)
+            assertEquals(ContainerUtils.PROTON_TUNED, older.wineVersion)
+
             val other = updated("proton-11.0-3-arm64ec-tuned-6")
             SpeedDefaultsUpdate.apply(other)
             assertEquals("proton-11.0-3-arm64ec-tuned-6", other.wineVersion)

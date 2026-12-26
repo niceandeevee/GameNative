@@ -43,9 +43,10 @@ object ContainerUtils {
     internal const val FEXCORE_TUNED = "2612-full-lto-2"
     internal const val FEXCORE_TUNED_PREVIOUS = "2612-full-lto-1"
     internal const val FEXCORE_GENERIC = "2611-gn-9"
-    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-8"
+    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-9"
     /** The same builds without the latest fixes: containers on them move to the current ones once. */
-    internal const val PROTON_TUNED_PREVIOUS = "proton-11.0-3-arm64ec-tuned-7"
+    internal const val PROTON_TUNED_PREVIOUS = "proton-11.0-3-arm64ec-tuned-8"
+    internal val PROTON_TUNED_FORMER = setOf(PROTON_TUNED_PREVIOUS, "proton-11.0-3-arm64ec-tuned-7")
     /** DXVK 2.7.1-gplasync: native ARM64EC for 64-bit games, LTO/SSE4.2 build for 32-bit ones. */
     internal const val DXVK_TUNED = "2.7.1-gplasync-arm64ec-tuned-2"
     internal const val DXVK_TUNED_PREVIOUS = "2.7.1-gplasync-arm64ec-tuned"
