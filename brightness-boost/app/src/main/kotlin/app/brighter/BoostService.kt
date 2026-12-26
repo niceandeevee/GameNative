@@ -14,6 +14,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.drawable.Icon
+import android.hardware.HardwareBuffer
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.input.InputManager
@@ -47,7 +48,7 @@ class BoostService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var pipe: FramePipe? = null
     private var wholeScreen = false
-    private var format = PixelFormat.RGBA_8888
+    private var format = HardwareBuffer.RGBA_8888
 
     private var overlay: SurfaceView? = null
     private var opacity = 0.8f
@@ -176,7 +177,7 @@ class BoostService : Service() {
         main.postDelayed({
             SelfTest.record("Capturing, no HDR", display, pipe)
             show()
-            main.postDelayed({ testFormat("8-bit", PixelFormat.RGBA_1010102) }, SETTLE_MS)
+            main.postDelayed({ testFormat("8-bit", HardwareBuffer.RGBA_1010102) }, SETTLE_MS)
         }, SETTLE_MS)
     }
 

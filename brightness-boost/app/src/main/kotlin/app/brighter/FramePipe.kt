@@ -44,7 +44,7 @@ class FramePipe(
         .setFormat(PixelFormat.RGBA_8888).build()
 
     // Used only on the frame thread, except while constructing.
-    private var reader = newReader(width, height, PixelFormat.RGBA_8888)
+    private var reader = newReader(width, height, HardwareBuffer.RGBA_8888)
     private var frameSize: Size? = null
     private var target: Size? = null
     private var latest: HardwareBuffer? = null
@@ -146,10 +146,13 @@ class FramePipe(
         handler.post { if (!closed) block() }
     }
 
-    private fun newReader(width: Int, height: Int, format: Int) = ImageReader.newInstance(
-        width, height, format, MAX_IMAGES,
-        HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY,
-    ).apply { setOnImageAvailableListener(::onFrame, handler) }
+    /** [format] is a [HardwareBuffer] format; only the builder accepts the 10-bit one. */
+    private fun newReader(width: Int, height: Int, format: Int) = ImageReader.Builder(width, height)
+        .setDefaultHardwareBufferFormat(format)
+        .setMaxImages(MAX_IMAGES)
+        .setUsage(HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY)
+        .build()
+        .apply { setOnImageAvailableListener(::onFrame, handler) }
 
     private fun onFrame(source: ImageReader) {
         if (closed || source !== reader) return
