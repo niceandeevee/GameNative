@@ -110,3 +110,11 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Taken: #2623, #2635 (adapted), #2664, #2667, #2670, #2604, #2644 (adapted), #2683, #2687 (parts), #2149, #2697.
 - Not taken: #2633 (our vkd3d path already loads 2.6.1 for an old DXVK), #2652/#2655 (our FexCodeCaches already stops
   stalled compiles and skips them until the map grows), #2508 (WinHandler already uses loopback).
+
+## Battle.net launcher (2026-12-26)
+
+- Installs, then a grey window: Battle.net.exe's main thread uses up its 1 MB 32-bit stack inside libcef.dll
+  (+0x15F9D4D, launcher build 18141). Same with TSO on or off, FEX 2611 and 2612, GPU flags and no directmanipulation.
+- `tools/diagnostics/wow64-stack-overflow-log.patch` (not part of the tuned build; kept out of `tools/proton`, where a
+  push starts a Proton build): 8 MB main stack for Battle.net.exe, and "stackdiag" lines with the repeating calls.
+  Package `proton-11.0-3-arm64ec-stacktest-1` is tuned 7 with only `wow64.dll` replaced.
