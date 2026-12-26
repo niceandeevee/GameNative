@@ -1,0 +1,186 @@
+package app.brighter
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.Paint
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Display
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.function.Consumer
+import kotlin.math.roundToInt
+
+class MainActivity : Activity() {
+    private lateinit var headroomText: TextView
+    private lateinit var gainText: TextView
+    private lateinit var patches: PatchView
+    private lateinit var gainBar: SeekBar
+    private lateinit var button: Button
+    private val onHeadroom = Consumer<Display> { refresh() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pad = dp(20)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        fun text(size: Float, value: String = "") = TextView(this).apply {
+            textSize = size
+            text = value
+            setPadding(0, dp(8), 0, dp(8))
+            column.addView(this)
+        }
+
+        text(28f, "Brighter")
+        text(16f, "Set your normal brightness slider to maximum first. If the right square looks brighter than the left one, boosting works on this phone.")
+        patches = PatchView(this)
+        column.addView(patches, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(140)))
+        headroomText = text(16f)
+        gainText = text(16f)
+        gainBar = SeekBar(this).apply {
+            max = ((Gain.MAX - Gain.MIN) / Gain.STEP).roundToInt()
+            setPadding(pad, dp(12), pad, dp(12))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) Gain.save(context, Gain.MIN + progress * Gain.STEP)
+                    refresh()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+            column.addView(this)
+        }
+        button = Button(this).apply {
+            setOnClickListener { onButton() }
+            column.addView(this)
+        }
+        text(14f, "When Android asks, choose \"A single app\" and pick the app to brighten. It only works while that app is full screen, and protected video such as Netflix will go dark. Boosting uses more battery and heat, and long sessions raise the risk of screen burn-in.")
+
+        setContentView(ScrollView(this).apply {
+            addView(column)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+        })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (display.isHdrSdrRatioAvailable) display.registerHdrSdrRatioChangedListener(mainExecutor, onHeadroom)
+    }
+
+    override fun onStop() {
+        if (display.isHdrSdrRatioAvailable) display.unregisterHdrSdrRatioChangedListener(onHeadroom)
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gainBar.progress = ((Gain.load(this) - Gain.MIN) / Gain.STEP).roundToInt()
+        refresh()
+    }
+
+    private fun refresh() {
+        val available = display.isHdrSdrRatioAvailable
+        val headroom = if (available) display.hdrSdrRatio else 1f
+        val gain = Gain.load(this)
+        headroomText.text = if (available) {
+            "Your screen can go %.1f× brighter than normal white right now.".format(headroom)
+        } else {
+            "This phone does not report any extra brightness, so boosting will have no effect."
+        }
+        gainText.text = "Boost target: %.2f×".format(gain)
+        patches.gain = gain.coerceAtMost(maxOf(1f, headroom))
+        button.text = when {
+            BoostService.running -> "Stop boosting"
+            !Settings.canDrawOverlays(this) -> "Allow display over other apps"
+            else -> "Start boosting"
+        }
+    }
+
+    private fun onButton() {
+        when {
+            BoostService.running -> {
+                stopService(Intent(this, BoostService::class.java))
+                button.postDelayed(::refresh, 300)
+            }
+            !Settings.canDrawOverlays(this) -> startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+            )
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !askedForNotifications -> {
+                askedForNotifications = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            }
+            else -> requestCapture()
+        }
+    }
+
+    private var askedForNotifications = false
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        // Boosting works without the notification; it only loses its quick controls.
+        if (requestCode == REQUEST_NOTIFICATIONS) requestCapture()
+    }
+
+    private fun requestCapture() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice()), REQUEST_CAPTURE,
+        )
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CAPTURE && resultCode == RESULT_OK && data != null) {
+            startForegroundService(BoostService.startIntent(this, data))
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    /** Normal white on the left, boosted white on the right. */
+    private class PatchView(context: Context) : View(context) {
+        private val paint = Paint()
+        var gain = 1f
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        override fun onDraw(canvas: Canvas) {
+            val gap = height / 10f
+            val half = (width - gap) / 2f
+            paint.color = Color.WHITE
+            canvas.drawRect(0f, 0f, half, height.toFloat(), paint)
+            val space = ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB) as ColorSpace.Rgb
+            val boosted = space.fromLinear(gain, gain, gain)
+            paint.setColor(Color.pack(boosted[0], boosted[1], boosted[2], 1f, space))
+            canvas.drawRect(half + gap, 0f, width.toFloat(), height.toFloat(), paint)
+        }
+    }
+
+    private companion object {
+        const val REQUEST_CAPTURE = 1
+        const val REQUEST_NOTIFICATIONS = 2
+    }
+}
