@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 12:00:00 +0000
+Subject: [PATCH] ntdll: Make ARM64EC images that a program maps itself callable
+
+The dispatcher pointers in the CHPE metadata were only set for modules the
+loader loads. x86-64 code that maps a system DLL as an image and calls into
+it (Black Ops 4 does so with gdi32.dll, wine bug 47320) jumped to address 0.
+---
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index f64291d30b..be5a59811d 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -796,6 +796,31 @@ NTSTATUS SYSCALL_API NtGetContextThread( HANDLE handle, CONTEXT *context )
+     return status;
+ }
+ 
++/* An image that the program maps itself, without the loader (protectors do it to call a clean copy of a system DLL):
++ * its ARM64EC code goes through the dispatcher pointers of its own CHPE metadata, which are null in the file. */
++static void init_mapped_ec_image( void *addr, SIZE_T size )
++{
++    const IMAGE_LOAD_CONFIG_DIRECTORY *cfg;
++    MEMORY_BASIC_INFORMATION mbi;
++    IMAGE_NT_HEADERS *nt;
++    ULONG_PTR metadata;
++    ULONG cfg_size;
++
++    if (NtCurrentTeb()->Tib.ArbitraryUserPointer) return;  /* the loader sets them itself */
++    if (NtQueryVirtualMemory( GetCurrentProcess(), addr, MemoryBasicInformation, &mbi, sizeof(mbi), NULL )) return;
++    if (mbi.Type != MEM_IMAGE || mbi.AllocationBase != addr) return;
++    if (!(nt = RtlImageNtHeader( addr ))) return;
++    if (nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 || size < nt->OptionalHeader.SizeOfImage) return;
++    if (!(cfg = RtlImageDirectoryEntryToData( addr, TRUE, IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG, &cfg_size ))) return;
++    if (min( cfg_size, cfg->Size ) <= offsetof( IMAGE_LOAD_CONFIG_DIRECTORY, CHPEMetadataPointer )) return;
++
++    /* not relocated yet when it isn't at its preferred address */
++    metadata = cfg->CHPEMetadataPointer;
++    if (metadata - (ULONG_PTR)addr >= size) metadata += (ULONG_PTR)addr - nt->OptionalHeader.ImageBase;
++    if (metadata - (ULONG_PTR)addr >= size - sizeof(IMAGE_ARM64EC_METADATA)) return;
++    arm64ec_update_hybrid_metadata( addr, nt, (void *)metadata );
++}
++
+ static void notify_map_view_of_section( HANDLE handle, void *addr, SIZE_T size, ULONG alloc,
+                                         ULONG protect, NTSTATUS *ret_status )
+ {
+@@ -832,6 +857,7 @@ NTSTATUS SYSCALL_API NtMapViewOfSection( HANDLE handle, HANDLE process, PVOID *a
+     if (NT_SUCCESS(status) && RtlIsCurrentProcess( process ) && enter_syscall_callback())
+     {
+         notify_map_view_of_section( handle, *addr_ptr, *size_ptr, alloc_type, protect, &status );
++        if (NT_SUCCESS(status)) init_mapped_ec_image( *addr_ptr, *size_ptr );
+         leave_syscall_callback();
+     }
+     return status;
+@@ -847,6 +873,7 @@ NTSTATUS SYSCALL_API NtMapViewOfSectionEx( HANDLE handle, HANDLE process, PVOID
+     if (NT_SUCCESS(status) && RtlIsCurrentProcess( process ) && enter_syscall_callback())
+     {
+         notify_map_view_of_section( handle, *addr_ptr, *size_ptr, alloc_type, protect, &status );
++        if (NT_SUCCESS(status)) init_mapped_ec_image( *addr_ptr, *size_ptr );
+         leave_syscall_callback();
+     }
+     return status;
