@@ -17,7 +17,11 @@ flag (`setSkipScreenshot`) is not in the public SDK, so it is reached through Hi
 marker is checked at every start, and if the phone ignores the flag Brighter falls back to boosting
 one app at a time.
 
-The overlay is 80% opaque because Android blocks touches through anything more opaque.
+The overlay is about 54% opaque. Android blocks touches through anything over 80%, and since newer
+versions count the window and the picture inside it separately, two layers at 54% are the most that fit.
+
+Starting a boost runs a short self-test that records how much HDR headroom the display gives at each
+step, because some phones may turn HDR off while the screen is being captured.
 
 ## Limits
 

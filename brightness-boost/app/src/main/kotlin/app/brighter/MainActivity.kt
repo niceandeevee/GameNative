@@ -2,8 +2,11 @@ package app.brighter
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
@@ -32,6 +35,9 @@ class MainActivity : Activity() {
     private lateinit var gainBar: SeekBar
     private lateinit var button: Button
     private lateinit var modeText: TextView
+    private lateinit var reportText: TextView
+    private lateinit var copyButton: Button
+    private val tick = Runnable { tick() }
     private val onHeadroom = Consumer<Display> { refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +77,15 @@ class MainActivity : Activity() {
             setOnClickListener { onButton() }
             column.addView(this)
         }
+        reportText = text(14f)
+        copyButton = Button(this).apply {
+            text = "Copy test result"
+            setOnClickListener {
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Brighter", SelfTest.report))
+            }
+            column.addView(this)
+        }
         modeText = text(14f)
         text(14f, "Protected screens such as Netflix and banking apps go dark while boosting: pull down the notifications and tap Stop. Boosting uses more battery and heat, and long sessions raise the risk of screen burn-in.")
 
@@ -94,10 +109,20 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    private fun tick() {
+        refresh()
+        button.postDelayed(tick, 500)
+    }
+
+    override fun onPause() {
+        button.removeCallbacks(tick)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
         gainBar.progress = ((Gain.load(this) - Gain.MIN) / Gain.STEP).roundToInt()
-        refresh()
+        tick()
     }
 
     private fun refresh() {
@@ -112,7 +137,12 @@ class MainActivity : Activity() {
         gainText.text = "Boost target: %.2f×".format(gain)
         patches.gain = gain.coerceAtMost(maxOf(1f, headroom))
         modeText.setText(if (Gain.wholeScreen(this)) R.string.mode_whole_screen else R.string.pick_single_app)
+        val colorMode = if (SelfTest.wantsHdrActivity) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+        if (window.colorMode != colorMode) window.colorMode = colorMode
+        reportText.text = SelfTest.report
+        copyButton.visibility = if (SelfTest.report.isEmpty() || SelfTest.isRunning) View.GONE else View.VISIBLE
         button.text = when {
+            SelfTest.isRunning -> "Testing, stay on this screen…"
             BoostService.running -> "Stop boosting"
             !Settings.canDrawOverlays(this) -> "Allow display over other apps"
             else -> "Start boosting"
@@ -159,7 +189,6 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQUEST_CAPTURE && resultCode == RESULT_OK && data != null) {
             startForegroundService(BoostService.startIntent(this, data, Gain.wholeScreen(this)))
-            button.postDelayed(::refresh, 1000)
         }
     }
 

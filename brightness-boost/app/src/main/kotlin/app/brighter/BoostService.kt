@@ -47,6 +47,7 @@ class BoostService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var pipe: FramePipe? = null
     private var wholeScreen = false
+    private var format = PixelFormat.RGBA_8888
 
     private var overlay: SurfaceView? = null
     private var opacity = 0.8f
@@ -94,8 +95,9 @@ class BoostService : Service() {
         val windowContext = createWindowContext(display, LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         windows = windowContext.getSystemService(WindowManager::class.java)
         power = getSystemService(PowerManager::class.java)
-        // Android drops touches passing through an overlay that is more opaque than this.
-        opacity = getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch.coerceIn(0.1f, 1f)
+        // Android drops touches that pass through anything more opaque than its limit.
+        opacity = Gain.touchSafeOpacity(getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch)
+        SelfTest.begin(display)
 
         granted.registerCallback(projectionCallback, main)
         val bounds = windows.maximumWindowMetrics.bounds
@@ -147,7 +149,7 @@ class BoostService : Service() {
         captureWidth = width
         captureHeight = height
         virtualDisplay?.resize(width, height, resources.configuration.densityDpi)
-        pipe?.resize(width, height) { virtualDisplay?.surface = it }
+        pipe?.reconfigure(width, height, format) { virtualDisplay?.surface = it }
         updateVisibility()
     }
 
@@ -158,8 +160,36 @@ class BoostService : Service() {
             Toast.makeText(this, R.string.pick_single_app, Toast.LENGTH_LONG).show()
             return stopSelf()
         }
+        if (wholeScreen) main.postDelayed(::testCaptureAlone, SETTLE_MS) else show()
+    }
+
+    private fun show() {
         checkedForFeedback = true
         updateVisibility()
+    }
+
+    // --- Self-test: find out what this phone does to HDR while the screen is captured ------------
+
+    private fun testCaptureAlone() {
+        SelfTest.record("Capturing, Brighter's own HDR on", display, pipe)
+        SelfTest.wantsHdrActivity = false
+        main.postDelayed({
+            SelfTest.record("Capturing, no HDR", display, pipe)
+            show()
+            main.postDelayed({ testFormat("8-bit", PixelFormat.RGBA_1010102) }, SETTLE_MS)
+        }, SETTLE_MS)
+    }
+
+    /** Judges the format in use; if the display gave it no headroom, tries [next]. */
+    private fun testFormat(name: String, next: Int?) {
+        val works = SelfTest.record("Boosting, $name", display, pipe) > WORKING_HEADROOM
+        if (works || next == null) {
+            SelfTest.finish(if (works) "Boost is working ($name)." else "The boost got no extra brightness.")
+            return
+        }
+        format = next
+        pipe?.reconfigure(captureWidth, captureHeight, next) { virtualDisplay?.surface = it }
+        main.postDelayed({ testFormat("10-bit", null) }, SETTLE_MS)
     }
 
     // --- Overlay --------------------------------------------------------------------------------
@@ -234,6 +264,7 @@ class BoostService : Service() {
 
     override fun onDestroy() {
         running = false
+        SelfTest.stop()
         main.removeCallbacksAndMessages(null)
         Gain.prefs(this).unregisterOnSharedPreferenceChangeListener(onPrefs)
         if (overlay != null) {
@@ -258,6 +289,8 @@ class BoostService : Service() {
         private const val EXTRA_CONSENT = "consent"
         private const val EXTRA_STEP = "step"
         private const val EXTRA_WHOLE_SCREEN = "wholeScreen"
+        private const val SETTLE_MS = 3000L
+        private const val WORKING_HEADROOM = 1.1f
 
         var running = false
             private set

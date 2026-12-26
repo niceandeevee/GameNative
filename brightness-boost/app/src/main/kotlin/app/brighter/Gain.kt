@@ -2,6 +2,7 @@ package app.brighter
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlin.math.sqrt
 
 /** Brightness multipliers, in linear light, relative to normal (SDR) white. */
 object Gain {
@@ -25,6 +26,13 @@ object Gain {
         CaptureExclusion.isSupported && prefs(context).getBoolean(KEY_WHOLE_SCREEN, true)
 
     fun useSingleApp(context: Context) = prefs(context).edit().putBoolean(KEY_WHOLE_SCREEN, false).apply()
+
+    /**
+     * The most opaque each of two stacked layers can be while Android still lets touches through
+     * both. The window and the picture inside it each count, and their opacities combine.
+     */
+    fun touchSafeOpacity(limit: Float): Float =
+        (1f - sqrt(1f - limit.coerceIn(0f, 1f)) - 0.01f).coerceAtLeast(0.1f)
 
     /**
      * Gain for an overlay blended at [opacity] over the original picture so the result is [wanted]

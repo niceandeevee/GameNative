@@ -17,6 +17,7 @@ import android.view.Surface
 import android.view.SurfaceControl
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
@@ -43,7 +44,7 @@ class FramePipe(
         .setFormat(PixelFormat.RGBA_8888).build()
 
     // Used only on the frame thread, except while constructing.
-    private var reader = newReader(width, height)
+    private var reader = newReader(width, height, PixelFormat.RGBA_8888)
     private var frameSize: Size? = null
     private var target: Size? = null
     private var latest: HardwareBuffer? = null
@@ -54,6 +55,10 @@ class FramePipe(
     private var closed = false
 
     val surface: Surface = reader.surface
+
+    /** Frames shown so far, and how many of those the display has given back. */
+    val shown = AtomicInteger()
+    val returned = AtomicInteger()
 
     /** Moves the layer into a window whose surface has just been created. */
     fun attachTo(parent: SurfaceControl) = post {
@@ -85,10 +90,10 @@ class FramePipe(
         transaction.setExtendedRangeBrightness(layer, gain, maxOf(gain, wanted)).apply()
     }
 
-    /** Switches to a new capture size; [onReady] gets the surface to capture into. */
-    fun resize(width: Int, height: Int, onReady: (Surface) -> Unit) = post {
+    /** Switches to a new capture size or pixel format; [onReady] gets the surface to capture into. */
+    fun reconfigure(width: Int, height: Int, format: Int, onReady: (Surface) -> Unit) = post {
         val old = reader
-        reader = newReader(width, height)
+        reader = newReader(width, height, format)
         onReady(reader.surface)
         old.close()
     }
@@ -141,8 +146,8 @@ class FramePipe(
         handler.post { if (!closed) block() }
     }
 
-    private fun newReader(width: Int, height: Int) = ImageReader.newInstance(
-        width, height, PixelFormat.RGBA_8888, MAX_IMAGES,
+    private fun newReader(width: Int, height: Int, format: Int) = ImageReader.newInstance(
+        width, height, format, MAX_IMAGES,
         HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY,
     ).apply { setOnImageAvailableListener(::onFrame, handler) }
 
@@ -166,6 +171,7 @@ class FramePipe(
         }
         updateVisibility()
         transaction.apply()
+        shown.incrementAndGet()
         ready.close() // The transaction keeps its own reference.
         latest?.close()
         latest = buffer
@@ -179,6 +185,7 @@ class FramePipe(
                 released.awaitForever()
                 released.close()
                 image.close()
+                returned.incrementAndGet()
             }
         } catch (_: RejectedExecutionException) {
             image.close() // Already shut down.
