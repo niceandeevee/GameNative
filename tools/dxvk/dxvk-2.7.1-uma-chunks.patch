@@ -1,0 +1,48 @@
+diff --git a/src/dxvk/dxvk_memory.cpp b/src/dxvk/dxvk_memory.cpp
+index 150bb4c..d923b32 100644
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -725,7 +725,8 @@ namespace dxvk {
+       uint32_t minResourcesPerChunk = 4u;
+ 
+       if (allocationInfo.properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
+-        if (allocationInfo.properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
++        if ((allocationInfo.properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
++         && !m_device->isUnifiedMemoryArchitecture()) {
+           // For HVV allocations, it may be beneficial to ignore the chunk size
+           // limit if the resource is large. HVV is usually slow to allocate
+           // from and may be very limited in size, so we should avoid dedicated
+@@ -741,6 +742,7 @@ namespace dxvk {
+           // System memory allocations tend to be more volatile, just be lenient
+           // here and allow a single resource to fill an entire chunk. We will
+           // generally keep multiple chunks of these types around anyway.
++          // On UMA, all memory is system memory.
+           minResourcesPerChunk = 1u;
+         }
+       }
+@@ -1607,10 +1609,11 @@ namespace dxvk {
+     // Allow for one unused max-size chunk on device-local memory types.
+     // For mapped memory allocations, we need to be more lenient since
+     // applications will frequently allocate staging buffers or dynamic
+-    // resources.
++    // resources. On UMA, unused memory is taken away from the rest of the
++    // system, so only ever keep one chunk.
+     VkDeviceSize maxUnusedMemory = pool.maxChunkSize;
+ 
+-    if (&pool == &type.mappedPool)
++    if (&pool == &type.mappedPool && !m_device->isUnifiedMemoryArchitecture())
+       maxUnusedMemory *= 4u;
+ 
+     // Factor current memory allocation into the decision to free chunks
+@@ -1845,6 +1848,11 @@ namespace dxvk {
+     if (mappable)
+       size /= env::is32BitHostPlatform() ? 16u : 4u;
+ 
++    // Partially used chunks waste memory that the rest of the system
++    // needs on UMA, so use smaller chunks for device memory as well.
++    if (m_device->isUnifiedMemoryArchitecture())
++      size = std::min<VkDeviceSize>(size, DxvkMemoryPool::MaxChunkSize / 4u);
++
+     // Ensure that we can at least do 7  allocations to fill
+     // the heap. Might be useful on systems with small BAR.
+     while (MinAllocationsPerHeap * size > type.heap->properties.size)

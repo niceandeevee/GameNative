@@ -59,3 +59,7 @@ Patches:
   Limits: other threads can miss a watched access while a page's trap is lifted (a syscall or another thread's
   step); a watch on a page that is already not writable, or on a stack page touched by exception dispatch, isn't
   caught; I/O breakpoints (R/W 10) and general detect (GD) are not emulated.
+
+- `0002-lazy-code-cache-loading.patch` (WoW64 and ARM64EC, Wine only): code caches are loaded page by page as code is first
+  run, instead of copied whole into every process that loads the image. `FEX_ENABLELAZYCODECACHINGWIP=0` in a container's
+  environment turns it off. The comment in `CodeCache.cpp` explains how pages are published.

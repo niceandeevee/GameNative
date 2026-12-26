@@ -1,0 +1,48 @@
+diff --git a/src/dxvk/dxvk_adapter.cpp b/src/dxvk/dxvk_adapter.cpp
+index d890765..3570252 100644
+--- a/src/dxvk/dxvk_adapter.cpp
++++ b/src/dxvk/dxvk_adapter.cpp
+@@ -50,6 +50,25 @@ namespace dxvk {
+   }
+ 
+ 
++  // Memory in MB to keep out of the budget games see. Android ends the whole
++  // app when the phone runs low, while drivers offer nearly all of it.
++  static VkDeviceSize getMemoryReserve() {
++    std::string value = env::getEnvVar("DXVK_MEMORY_RESERVE_MB");
++    return VkDeviceSize(std::clamp(std::atoi(value.c_str()), 0, 65536)) << 20u;
++  }
++
++
++  static VkDeviceSize limitMemoryBudget(VkDeviceSize budget, VkDeviceSize usage, VkDeviceSize reserve) {
++    // The budget includes what the process already uses, so only the part above that can be held back.
++    if (!reserve || budget <= usage)
++      return budget;
++
++    VkDeviceSize headroom = budget - usage;
++    VkDeviceSize minimum = std::min<VkDeviceSize>(headroom, 256u << 20u);
++    return usage + (headroom > reserve ? std::max(headroom - reserve, minimum) : minimum);
++  }
++
++
+   DxvkAdapterMemoryInfo DxvkAdapter::getMemoryHeapInfo() const {
+     bool hasMemoryBudget = m_capabilities.getFeatures().extMemoryBudget;
+ 
+@@ -61,6 +80,8 @@ namespace dxvk {
+ 
+     vk->vkGetPhysicalDeviceMemoryProperties2(m_handle, &memProps);
+     
++    static const VkDeviceSize memoryReserve = getMemoryReserve();
++
+     DxvkAdapterMemoryInfo info = { };
+     info.heapCount = memProps.memoryProperties.memoryHeapCount;
+ 
+@@ -74,7 +95,7 @@ namespace dxvk {
+         VkDeviceSize allocated = m_memoryStats[i].allocated.load();
+         VkDeviceSize used = m_memoryStats[i].used.load();
+ 
+-        info.heaps[i].memoryBudget    = memBudget.heapBudget[i];
++        info.heaps[i].memoryBudget    = limitMemoryBudget(memBudget.heapBudget[i], memBudget.heapUsage[i], memoryReserve);
+         info.heaps[i].memoryAllocated = std::max(memBudget.heapUsage[i], allocated) - allocated + used;
+       } else {
+         info.heaps[i].memoryBudget    = memProps.memoryProperties.memoryHeaps[i].size;

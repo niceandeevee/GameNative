@@ -2,7 +2,8 @@
 # Builds the "Wrapper" Vulkan driver shim (libvulkan_wrapper.so) with RGBA swapchain support and packs it as
 # app/src/main/assets/graphics_driver/wrapper-gn.tzst, which the app unpacks over the downloaded wrapper package.
 # The commit is the one the package's own library was built from (same assert lines and build date); on top of it come
-# rgba-swapchain.patch, full LTO, -O3 and the Snapdragon 8 Gen 3 tuning from app/src/main/cpp/cpu.cmake.
+# rgba-swapchain.patch, memory-reserve.patch (keeps WRAPPER_MEMORY_RESERVE_MB, 1536 by default, out of the memory budget
+# games see; 0 turns it off), full LTO, -O3 and the Snapdragon 8 Gen 3 tuning from app/src/main/cpp/cpu.cmake.
 # Prerequisites: meson, ninja, flex, bison, glslang, python mako/yaml/packaging,
 # dpkg-deb, zstd, NDK 30.0.16248370.
 set -euo pipefail
@@ -19,6 +20,7 @@ if [ ! -d "$W/src" ]; then
     git clone -q --filter=blob:none --no-checkout https://github.com/GameNative/mesa.git "$W/src"
     git -C "$W/src" checkout -q --detach "$COMMIT"
     git -C "$W/src" apply "$HERE/rgba-swapchain.patch"
+    git -C "$W/src" apply "$HERE/memory-reserve.patch"
 fi
 
 # X11 and DRM headers and link libraries; the app's image has the libraries themselves.

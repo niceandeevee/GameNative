@@ -1,0 +1,522 @@
+Load code caches on demand on Wine (WOW64 and ARM64EC). Applies after 0001-wow64-debug-registers.patch.
+
+Without this, the Windows builds copy and relocate all code of a cache when its image is loaded, so every process holds
+a private copy of code it may never run. Now the code buffer starts out without access rights (and so without memory),
+and the frontends pass access violations in it to CodeCache::HandleOnDemandFault, which loads the pages around the fault.
+The comment above that code in CodeCache.cpp explains how a page is published safely.
+
+EnableLazyCodeCachingWIP (FEX_ENABLELAZYCODECACHINGWIP) controls it and is now on by default; 0 loads caches as a whole
+as before. That also happens with EnableCodeCacheValidation, outside Wine, in the offline compiler, and when the Linux
+kernel doesn't support the needed mremap call (5.7 or newer, 4 KiB pages).
+
+diff --git a/FEXCore/Source/Interface/Config/Config.json.in b/FEXCore/Source/Interface/Config/Config.json.in
+index 6733ae52d..118f003e1 100644
+--- a/FEXCore/Source/Interface/Config/Config.json.in
++++ b/FEXCore/Source/Interface/Config/Config.json.in
+@@ -69,10 +69,11 @@
+       },
+       "EnableLazyCodeCachingWIP": {
+         "Type": "bool",
+-        "Default": "false",
++        "Default": "true",
+         "AffectsCodeGen": "false",
+         "Desc": [
+-          "Enable lazy loading of chunks in code caches"
++          "Enable lazy loading of chunks in code caches",
++          "Without this, all code in a cache is copied to memory when its file is loaded"
+         ]
+       },
+       "EnableCodeCacheValidation": {
+diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
+index 13ac3596a..f1830d7a3 100644
+--- a/FEXCore/Source/Interface/Context/Context.h
++++ b/FEXCore/Source/Interface/Context/Context.h
+@@ -94,6 +94,30 @@ public:
+ 
+   void FinalizeCodePages(MappedCodeCacheFile&, std::span<std::byte> CodeRange) override;
+ 
++#ifdef _WIN32
++  void SetOnDemandFaultsHandled() override;
++  bool HandleOnDemandFault(uintptr_t Address) override;
++  void OtherThreadsTerminated() override {
++    OnlyThreadLeft.store(true, std::memory_order_relaxed);
++  }
++  void UnregisterOnDemandRange(MappedCodeCacheFile&) override;
++
++private:
++  bool PrepareOnDemandLoading(MappedCodeCacheFile&);
++  void LoadPagesOnDemand(MappedCodeCacheFile&, size_t Page);
++
++  // Leaf lock: no FEX lock is taken while it is held, so a fault can be handled whatever the faulting thread holds.
++  std::mutex OnDemandMutex;
++  std::atomic<OnDemandRange*> OnDemandRanges {};
++  std::atomic<bool> OnlyThreadLeft {};
++  bool OnDemandSupported {};
++  // Guarded by OnDemandMutex
++  uint32_t OnDemandLoads {};
++  uint64_t OnDemandBytes {};
++
++public:
++#endif
++
+   /**
+    * Performs expensive extra validation on the loaded code cache data.
+    *
+diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
+index 87272af9b..f38d0ed19 100644
+--- a/FEXCore/Source/Interface/Core/CodeCache.cpp
++++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
+@@ -52,6 +52,10 @@ MappedCodeCacheFile::~MappedCodeCacheFile() {
+     FEXCore::Allocator::munmap(CodeBuffer.data(), CodeBuffer.size_bytes());
+   }
+ #else
++  if (OnDemand) {
++    CacheManager->UnregisterOnDemandRange(*this);
++    FEXCore::Allocator::VirtualFree(StagingBuffer, CodeBuffer.size_bytes());
++  }
+   if (!CodeBuffer.empty()) {
+     FEXCore::Allocator::VirtualFree(CodeBuffer.data(), CodeBuffer.size_bytes());
+   }
+@@ -1415,7 +1419,6 @@ CodeCache::LoadCache(std::span<std::byte> CacheFile, const ExecutableFileInfo& F
+   }
+   auto CodeBuffer = std::span {static_cast<std::byte*>(CodeBufferAllocation), header.CodeBufferSize};
+ #else
+-  // TODO: Implement lazy mapping on Windows
+   // NOTE: The cache file is mapped read-only, so relocations must be applied to a separate buffer.
+   //       On ARM64EC, the executed code must also have MEM_EXTENDED_PARAMETER_EC_CODE set.
+   void* CodeBufferAllocation = Allocator::VirtualAlloc(header.CodeBufferSize, true);
+@@ -1427,7 +1430,7 @@ CodeCache::LoadCache(std::span<std::byte> CacheFile, const ExecutableFileInfo& F
+   {
+     MEMORY_BASIC_INFORMATION Info {};
+     ::VirtualQuery(CodeBufferAllocation, &Info, sizeof(Info));
+-    LogMan::Msg::IFmt("Cache map: file {} ({:#x} bytes); code {:#x} bytes at file offset {:#x} copied to {} (protect {:#x}); {} relocations",
++    LogMan::Msg::IFmt("Cache map: file {} ({:#x} bytes); code {:#x} bytes at file offset {:#x} for {} (protect {:#x}); {} relocations",
+                       fmt::ptr(CacheFile.data()), CacheFile.size_bytes(), header.CodeBufferSize, CodeDataInFile.data() - CacheFile.data(),
+                       CodeBufferAllocation, Info.Protect, header.NumRelocations);
+   }
+@@ -1447,9 +1450,15 @@ CodeCache::LoadCache(std::span<std::byte> CacheFile, const ExecutableFileInfo& F
+   }
+ 
+   auto Storage = FEXCore::Allocator::aligned_alloc(alignof(MappedCodeCacheFile), sizeof(MappedCodeCacheFile));
+-  return fextl::unique_ptr<MappedCodeCacheFile>(
++  auto Result = fextl::unique_ptr<MappedCodeCacheFile>(
+     new (Storage) MappedCodeCacheFile {this, CacheFile, CodeDataInFile, CodeBuffer, BlockListStart, header.NumBlocks, header.NumCodePages,
+                                        std::move(PageRelocationRanges), fextl::vector<bool>(NumPages), FileStartVA});
++#ifdef _WIN32
++  if (OnDemandSupported && EnableLazyCodeCaching && !EnableCodeCacheValidation && !PrepareOnDemandLoading(*Result)) {
++    LogMan::Msg::EFmt("Cache map: can't load on demand, loading everything");
++  }
++#endif
++  return Result;
+ }
+ 
+ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCodeCacheFile& Code, const ExecutableFileSectionInfo& BinarySection) {
+@@ -1498,7 +1507,12 @@ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCod
+                     BinarySection.BeginVA - BinarySection.FileStartVA, BinarySection.EndVA - BinarySection.FileStartVA,
+                     BinarySection.FileInfo.FileId, BinarySection.FileInfo.Filename);
+ 
+-  if (EnableLazyCodeCaching) {
++#ifndef _WIN32
++  const bool LoadOnDemand = EnableLazyCodeCaching && !EnableCodeCacheValidation;
++#else
++  const bool LoadOnDemand = Code.OnDemand != nullptr;
++#endif
++  if (LoadOnDemand) {
+     LogMan::Msg::IFmt("            lazy mapping: base={:#14x} -> host={}; cache_source={}", BinarySection.FileStartVA,
+                       fmt::ptr(Code.CodeBuffer.data()), fmt::ptr(Code.MappedFile.data()));
+   }
+@@ -1549,12 +1563,7 @@ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCod
+   LogMan::Msg::IFmt("Cache load: registered {} blocks and {} code pages; host code {}-{}", BlockList.size(), Code.NumCodePages,
+                     fmt::ptr(Code.CodeBuffer.data()), fmt::ptr(Code.CodeBuffer.data() + Code.CodeBuffer.size_bytes()));
+ 
+-#ifndef _WIN32
+-  if (!EnableLazyCodeCaching || EnableCodeCacheValidation) {
+-#else
+-  // TODO: Implement lazy mapping on Windows
+-  if (true) {
+-#endif
++  if (!LoadOnDemand) {
+     auto Range = SelectCodeRangeToFinalize(Code, 0, Code.CodeBuffer.size_bytes() / Utils::FEX_PAGE_SIZE);
+     LogMan::Msg::IFmt("Cache load: finalizing {} pages at {}", Range.size_bytes() / Utils::FEX_PAGE_SIZE, fmt::ptr(Range.data()));
+     FinalizeCodePages(Code, Range);
+@@ -1647,6 +1656,218 @@ std::span<std::byte> AbstractCodeCache::SelectCodeRangeToFinalize(MappedCodeCach
+ 
+ namespace FEXCore::Context {
+ 
++#ifdef _WIN32
++// Loading code cache pages on demand (Wine only).
++//
++// CodeBuffer starts out committed but PAGE_NOACCESS. Untouched, it takes no memory. The first access to a page, by the
++// JIT or by FEX itself, raises an access violation that the frontend passes to HandleOnDemandFault before anything else
++// sees it. A page goes through these states, all changes being made under OnDemandMutex:
++//
++//   1. No access. Every access faults, and the faulting thread waits for the mutex.
++//   2. Complete and relocated, readable and writable, but not executable. The page is prepared in StagingBuffer, which no
++//      other thread knows about, and moved into place by mremap. The kernel does this under the lock that page faults
++//      need, so other threads see either no page or the complete one. This matters because running code reads literals,
++//      block headers and block tails from neighboring pages: making the page writable in place and then filling it would
++//      let such a read see unfinished data, and there is no protection that allows writes but faults on reads.
++//   3. Executable, after the instruction cache has been cleared for the final address. A thread that jumps to the page
++//      earlier takes an instruction fault, waits for the mutex and retries. Taking the exception and returning from it
++//      also synchronizes that thread's instruction stream.
++//
++// Windows has no call that does step 2, so this uses Linux' mremap directly. Wine keeps its own record of page protections,
++// which still says "no access" after the mremap; the VirtualProtect in step 3 brings it back in line. If Wine applies
++// its recorded protection to the page in between (NtSetInformationProcess(ProcessExecuteFlags) does this to all memory),
++// the page is in state 1 again for others until step 3.
++//
++// The mutex is a leaf. While it is held, FEX only calls ntdll's memory functions, whose locks are never held by code
++// that touches a code cache. The faulting thread can't own it either: loading doesn't access any CodeBuffer page that
++// isn't loaded. Threads aren't suspended while they hold it, since they are in JIT code or in a syscall callback as far
++// as Wine is concerned and so only suspend cooperatively.
++namespace {
++  // Not in the Windows headers. These are the same on all Linux architectures, except for the syscall numbers.
++  constexpr uint64_t LINUX_NR_mremap = 216;
++  constexpr uint64_t LINUX_NR_madvise = 233;
++  constexpr uint64_t LINUX_MREMAP_MAYMOVE = 1;
++  constexpr uint64_t LINUX_MREMAP_FIXED = 2;
++  constexpr uint64_t LINUX_MREMAP_DONTUNMAP = 4;
++  constexpr uint64_t LINUX_MADV_DONTNEED = 4;
++  constexpr uint64_t LINUX_MADV_NOHUGEPAGE = 15;
++
++  uint64_t LinuxSyscall(uint64_t Number, uint64_t Arg0, uint64_t Arg1, uint64_t Arg2, uint64_t Arg3 = 0, uint64_t Arg4 = 0) {
++    register uint64_t x8 asm("x8") = Number;
++    register uint64_t x0 asm("x0") = Arg0;
++    register uint64_t x1 asm("x1") = Arg1;
++    register uint64_t x2 asm("x2") = Arg2;
++    register uint64_t x3 asm("x3") = Arg3;
++    register uint64_t x4 asm("x4") = Arg4;
++    asm volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4) : "memory", "cc");
++    return x0;
++  }
++
++  // Moves pages to an address that is already mapped, replacing what is there in one step. From stays mapped (empty).
++  // Requires Linux 5.7.
++  bool MovePages(std::byte* From, std::byte* To, size_t Size) {
++    const auto Result = LinuxSyscall(LINUX_NR_mremap, reinterpret_cast<uint64_t>(From), Size, Size,
++                                     LINUX_MREMAP_MAYMOVE | LINUX_MREMAP_FIXED | LINUX_MREMAP_DONTUNMAP, reinterpret_cast<uint64_t>(To));
++    return Result == reinterpret_cast<uint64_t>(To);
++  }
++
++  constexpr auto RWX = Allocator::ProtectOptions::Read | Allocator::ProtectOptions::Write | Allocator::ProtectOptions::Exec;
++
++  // Tries the calls on-demand loading depends on
++  bool TestMovePages() {
++    constexpr size_t Page = Utils::FEX_PAGE_SIZE;
++    auto Target = static_cast<std::byte*>(Allocator::VirtualAlloc(4 * Page, true));
++    auto Staging = static_cast<std::byte*>(Allocator::VirtualAlloc(4 * Page, false));
++    bool Result = false;
++    if (Target && Staging && Allocator::VirtualProtect(Target, 4 * Page, Allocator::ProtectOptions::None)) {
++      memset(Staging + Page, 0x5a, Page);
++      Result = MovePages(Staging + Page, Target + Page, Page) && Allocator::VirtualProtect(Target + Page, Page, RWX) &&
++               Target[Page] == std::byte {0x5a} && Target[2 * Page - 1] == std::byte {0x5a} && Staging[Page] == std::byte {0};
++    }
++    if (Target) {
++      Allocator::VirtualFree(Target, 4 * Page);
++    }
++    if (Staging) {
++      Allocator::VirtualFree(Staging, 4 * Page);
++    }
++    return Result;
++  }
++
++  void FinalizeOnDemandPages(CodeCache& Cache, MappedCodeCacheFile& Code, std::span<std::byte> CodeRange) {
++    const size_t StartOffset = CodeRange.data() - Code.CodeBuffer.data();
++    const size_t Size = CodeRange.size_bytes();
++    const auto StartPage = StartOffset / Utils::FEX_PAGE_SIZE;
++    const auto EndPage = StartPage + Size / Utils::FEX_PAGE_SIZE;
++
++    // The staging address of a page is always the same distance away from its final address. That lets the kernel merge
++    // the mappings of neighboring pages, however they were loaded.
++    const auto Staging = std::span {Code.StagingBuffer + StartOffset, Size};
++    memcpy(Staging.data(), Code.CodeBufferInFile.data() + StartOffset, Size);
++    for (size_t i = StartPage; i < EndPage; ++i) {
++      (void)Cache.ApplyCodeRelocations(Code.GuestBase, Staging, SpanPageRelocations(Code, i), false, StartOffset);
++    }
++
++    // Also clear through the staging address: with DEP disabled, Wine makes all readable memory executable, so that the
++    // moved pages are executable right away.
++    ARMEmitter::Emitter::ClearICache(Staging.data(), Size);
++    if (!MovePages(Staging.data(), CodeRange.data(), Size)) {
++      ERROR_AND_DIE_FMT("Failed to move {:#x} bytes of cached code to {}", Size, fmt::ptr(CodeRange.data()));
++    }
++    ARMEmitter::Emitter::ClearICache(CodeRange.data(), Size);
++    if (!Allocator::VirtualProtect(CodeRange.data(), Size, RWX)) {
++      ERROR_AND_DIE_FMT("Failed to make {:#x} bytes of cached code at {} executable", Size, fmt::ptr(CodeRange.data()));
++    }
++    std::fill(Code.LoadedPages.begin() + StartPage, Code.LoadedPages.begin() + EndPage, true);
++
++    // These file pages were read for the last time. The view stays mapped: the block list and relocations are still needed.
++    LinuxSyscall(LINUX_NR_madvise, reinterpret_cast<uint64_t>(Code.CodeBufferInFile.data() + StartOffset), Size, LINUX_MADV_DONTNEED);
++  }
++} // namespace
++
++void CodeCache::SetOnDemandFaultsHandled() {
++  if (!EnableCodeCaching || !EnableLazyCodeCaching) {
++    return;
++  }
++  OnDemandSupported = TestMovePages();
++  if (!OnDemandSupported) {
++    LogMan::Msg::EFmt("Code caches can't be loaded on demand on this system");
++  }
++}
++
++bool CodeCache::PrepareOnDemandLoading(MappedCodeCacheFile& Code) {
++  const size_t Size = Code.CodeBuffer.size_bytes();
++  auto Staging = static_cast<std::byte*>(Allocator::VirtualAlloc(Size, false));
++  if (!Staging) {
++    return false;
++  }
++  if (!Allocator::VirtualProtect(Code.CodeBuffer.data(), Size, Allocator::ProtectOptions::None)) {
++    Allocator::VirtualFree(Staging, Size);
++    return false;
++  }
++  // A huge page would make memory resident that isn't needed
++  LinuxSyscall(LINUX_NR_madvise, reinterpret_cast<uint64_t>(Staging), Size, LINUX_MADV_NOHUGEPAGE);
++  Code.StagingBuffer = Staging;
++
++  const auto Begin = reinterpret_cast<uintptr_t>(Code.CodeBuffer.data());
++  auto Storage = Allocator::aligned_alloc(alignof(OnDemandRange), sizeof(OnDemandRange));
++  std::scoped_lock lk(OnDemandMutex);
++  Code.OnDemand = new (Storage) OnDemandRange {Begin, Begin + Size, &Code, OnDemandRanges.load(std::memory_order_relaxed)};
++  OnDemandRanges.store(Code.OnDemand, std::memory_order_release);
++  return true;
++}
++
++void CodeCache::UnregisterOnDemandRange(MappedCodeCacheFile& Code) {
++  std::unique_lock lk(OnDemandMutex, std::defer_lock);
++  if (!OnlyThreadLeft.load(std::memory_order_relaxed)) {
++    lk.lock();
++  }
++  Code.OnDemand->File = nullptr;
++}
++
++bool CodeCache::HandleOnDemandFault(uintptr_t Address) {
++  uint32_t Loads {};
++  uint64_t Bytes {};
++  // The address range of an unloaded file can be reused by another one, so keep looking if there is no file.
++  for (auto Range = OnDemandRanges.load(std::memory_order_acquire); Range; Range = Range->Next) {
++    if (Address < Range->Begin || Address >= Range->End) {
++      continue;
++    }
++
++    std::unique_lock lk(OnDemandMutex, std::defer_lock);
++    if (!OnlyThreadLeft.load(std::memory_order_relaxed)) {
++      lk.lock();
++    }
++    if (!Range->File) {
++      continue;
++    }
++
++    const size_t Page = (Address - Range->Begin) / Utils::FEX_PAGE_SIZE;
++    if (Range->File->LoadedPages[Page]) {
++      // Another thread loaded the page after this one faulted. A fault for any other reason isn't handled here.
++      MEMORY_BASIC_INFORMATION Info {};
++      return ::VirtualQuery(reinterpret_cast<void*>(Address), &Info, sizeof(Info)) && Info.Protect == PAGE_EXECUTE_READWRITE;
++    }
++
++    LoadPagesOnDemand(*Range->File, Page);
++    Loads = OnDemandLoads;
++    Bytes = OnDemandBytes;
++    break;
++  }
++
++  if (!Loads) {
++    return false;
++  }
++  if (Loads % 2048 == 0) {
++    LogMan::Msg::IFmt("Code caches on demand: {} loads, {} KiB", Loads, Bytes / 1024);
++  }
++  return true;
++}
++
++void CodeCache::LoadPagesOnDemand(MappedCodeCacheFile& Code, size_t Page) {
++  // Load the aligned window of pages around the fault, except for pages that are already loaded. The window grows with the
++  // number of loads, since an isolated load can add two mappings to the process, and Linux allows 65530 by default.
++  const size_t WindowPages = OnDemandLoads < 8192 ? 4 : OnDemandLoads < 16384 ? 16 : 256;
++  size_t StartPage = AlignDown(Page, WindowPages);
++  size_t EndPage = std::min(StartPage + WindowPages, Code.NumPages());
++  for (size_t i = Page; i > StartPage; --i) {
++    if (Code.LoadedPages[i - 1]) {
++      StartPage = i;
++    }
++  }
++  for (size_t i = Page + 1; i < EndPage; ++i) {
++    if (Code.LoadedPages[i]) {
++      EndPage = i;
++    }
++  }
++
++  // This may add pages at both ends, but none that are loaded: pages that depend on each other are always loaded together.
++  const auto Range = SelectCodeRangeToFinalize(Code, StartPage, EndPage);
++  FinalizeCodePages(Code, Range);
++  ++OnDemandLoads;
++  OnDemandBytes += Range.size_bytes();
++}
++#endif
++
+ void CodeCache::FinalizeCodePages(MappedCodeCacheFile& Code, std::span<std::byte> CodeRange) {
+   const size_t StartOffset = CodeRange.data() - Code.CodeBuffer.data();
+   const auto StartPage = StartOffset / Utils::FEX_PAGE_SIZE;
+@@ -1703,7 +1924,11 @@ void CodeCache::FinalizeCodePages(MappedCodeCacheFile& Code, std::span<std::byte
+   // Release resident file pages that will no longer be needed. The VA range is left allocated to allow cleanup with a single VirtualFree.
+   Allocator::VirtualDontNeed(Code.CodeBufferInFile.data() + StartOffset, Size);
+ #else
+-  // TODO: Implement lazy mapping on Windows
++  if (Code.OnDemand) {
++    FinalizeOnDemandPages(*this, Code, CodeRange);
++    return;
++  }
++
+   memcpy(Code.CodeBuffer.data() + StartOffset, Code.CodeBufferInFile.data() + StartOffset, Size);
+   for (size_t i = StartPage; i < EndPage; ++i) {
+     auto PageRelocations = SpanPageRelocations(Code, i);
+diff --git a/FEXCore/include/FEXCore/Core/CodeCache.h b/FEXCore/include/FEXCore/Core/CodeCache.h
+index b8a3b7df5..4141c2ac5 100644
+--- a/FEXCore/include/FEXCore/Core/CodeCache.h
++++ b/FEXCore/include/FEXCore/Core/CodeCache.h
+@@ -546,11 +546,32 @@ struct MappedCodeCacheFile {
+   // Helper member to prevent moving/copying without disallowing aggregate-construction
+   std::atomic<int> disallow_copy_or_move;
+ 
++#ifdef _WIN32
++  // On-demand loading (see CodeCache::LoadPagesOnDemand). Address space of the same size as CodeBuffer in which pages are
++  // prepared before they are moved into CodeBuffer; nullptr if the whole file is loaded at once.
++  std::byte* StagingBuffer {};
++  struct OnDemandRange* OnDemand {};
++#endif
++
+   size_t NumPages() const {
+     return CodeBuffer.size_bytes() / FEXCore::Utils::FEX_PAGE_SIZE;
+   }
+ };
+ 
++#ifdef _WIN32
++/**
++ * Lists the host address range of a code cache whose pages are loaded on demand.
++ *
++ * Entries are never freed, so that a fault handler can walk the list without a lock.
++ */
++struct OnDemandRange {
++  uintptr_t Begin;
++  uintptr_t End;
++  MappedCodeCacheFile* File; // Guarded by the loading lock; nullptr once the file is gone
++  OnDemandRange* Next;
++};
++#endif
++
+ class AbstractCodeCache {
+   fextl::vector<std::span<std::byte>> MappedCodeBuffers;
+ 
+@@ -600,6 +621,29 @@ public:
+    */
+   virtual void FinalizeCodePages(MappedCodeCacheFile&, std::span<std::byte> CodeRange) = 0;
+ 
++#ifdef _WIN32
++  /**
++   * Called by a frontend running on Wine that passes every access violation to HandleOnDemandFault. Without this call,
++   * code caches are loaded as a whole.
++   */
++  virtual void SetOnDemandFaultsHandled() = 0;
++
++  /**
++   * Loads the code cache page at the given fault address.
++   *
++   * Returns true if the faulting access must be retried, false if the address isn't in a page loaded on demand.
++   * Safe to call with any FEX lock held.
++   */
++  virtual bool HandleOnDemandFault(uintptr_t Address) = 0;
++
++  /**
++   * Called at process exit once every other thread is terminated. One of them may have held the loading lock.
++   */
++  virtual void OtherThreadsTerminated() = 0;
++
++  virtual void UnregisterOnDemandRange(MappedCodeCacheFile&) = 0;
++#endif
++
+   void RegisterMappedCodeBuffer(MappedCodeCacheFile&);
+   void UnregisterMappedCodeBuffer(MappedCodeCacheFile&);
+   bool IsAddressInMappedCodeBuffer(uintptr_t Address) const;
+diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
+index ab4c501b0..b94c9c959 100644
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -1208,6 +1208,9 @@ NTSTATUS ProcessInit() {
+   CTX->InitCore();
+   Exception::HandlerConfig.emplace(*CTX);
+   InvalidationTracker.emplace(*CTX, Threads);
++  if (IsWine) {
++    CTX->GetCodeCache().SetOnDemandFaultsHandled();
++  }
+   ImageTracker.emplace(*CTX, false);
+ 
+   auto MainModule = reinterpret_cast<__TEB*>(NtCurrentTeb())->Peb->ImageBaseAddress;
+@@ -1312,6 +1315,9 @@ void ProcessTerm(HANDLE Handle, BOOL After, NTSTATUS Status) {
+   // and once after. The second call must not wait for a lock that a terminated thread can hold. The first flush runs
+   // before the threads are suspended below, so it can't wait on a lock held by a suspended thread either.
+   if (!Handle && CTX) {
++    if (After) {
++      CTX->GetCodeCache().OtherThreadsTerminated();
++    }
+     CTX->FlushCodeMapAtExit(!After);
+   }
+   if (After == false) {
+@@ -1441,6 +1447,18 @@ NTSTATUS ResetToConsistentState(EXCEPTION_RECORD* Exception, CONTEXT* GuestConte
+   if (Exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
+     const auto FaultAddress = static_cast<uint64_t>(Exception->ExceptionInformation[1]);
+ 
++    // GameNative: a code cache page that isn't loaded yet. This comes first: it can be hit in JIT code and by FEX itself,
++    // with any lock held, and the handlers below read JIT code and take locks.
++    if (CTX) {
++      {
++        ScopedCallbackDisable guard;
++        Cont = CTX->GetCodeCache().HandleOnDemandFault(FaultAddress);
++      }
++      if (Cont) {
++        NtContinueNative(NativeContext, false);
++      }
++    }
++
+     if (OvercommitTracker) {
+       {
+         ScopedCallbackDisable guard;
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index df5911ea7..3aca71d4c 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -1129,6 +1129,9 @@ void BTCpuProcessInit() {
+   CTX->InitCore();
+   Context::HandlerConfig.emplace(*CTX);
+   InvalidationTracker.emplace(*CTX, Threads);
++  if (IsWine) {
++    CTX->GetCodeCache().SetOnDemandFaultsHandled();
++  }
+   ImageTracker.emplace(*CTX, false);
+ 
+   auto MainModule = reinterpret_cast<__TEB*>(NtCurrentTeb())->Peb->ImageBaseAddress;
+@@ -1220,6 +1223,9 @@ void BTCpuProcessTerm(HANDLE Handle, BOOL After, ULONG Status) {
+   // and once after. The second call must not wait for a lock that a terminated thread can hold. The first flush runs
+   // before the threads are suspended below, so it can't wait on a lock held by a suspended thread either.
+   if (!Handle && CTX) {
++    if (After) {
++      CTX->GetCodeCache().OtherThreadsTerminated();
++    }
+     CTX->FlushCodeMapAtExit(!After);
+   }
+   if (After == false) {
+@@ -1648,6 +1654,14 @@ bool HandlePendingStep(FEXCore::Core::InternalThreadState* Thread, WOW64_CONTEXT
+ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   auto* Context = Ptrs->ContextRecord;
+   auto* Exception = Ptrs->ExceptionRecord;
++
++  // GameNative: a code cache page that isn't loaded yet. This comes first: it can be hit in JIT code and by FEX itself,
++  // with any lock held, and the handlers below read JIT code and take locks.
++  if (Exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && CTX &&
++      CTX->GetCodeCache().HandleOnDemandFault(static_cast<uint64_t>(Exception->ExceptionInformation[1]))) {
++    return true;
++  }
++
+   auto Thread = GetTLS().ThreadState();
+ 
+   if (!Thread) {

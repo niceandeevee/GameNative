@@ -1,0 +1,69 @@
+diff --git a/src/vulkan/wrapper/wrapper_physical_device.c b/src/vulkan/wrapper/wrapper_physical_device.c
+index 3cd5eaa6a7a..8dc113a29d7 100644
+--- a/src/vulkan/wrapper/wrapper_physical_device.c
++++ b/src/vulkan/wrapper/wrapper_physical_device.c
+@@ -740,6 +740,53 @@ wrapper_GetPhysicalDeviceMemoryProperties(VkPhysicalDevice physicalDevice,
+       pMemoryProperties->memoryHeaps[0].size = (VkDeviceSize)wrapper_vmem_max_size * 1048576;   
+ }
+ 
++/* GameNative: Android's low-memory killer ends the whole app once free memory gets low, but a driver may offer a game
++ * nearly all of it (Turnip: 90% of what is free, on top of what the process already uses). Keep part of it back.
++ * WRAPPER_MEMORY_RESERVE_MB sets how much; 0 reports the driver's budget unchanged.
++ */
++#define MEMORY_RESERVE_DEFAULT_MB 1536
++
++/* What a process may still allocate when less than the reserve is free. Never more than the driver offers. */
++#define MEMORY_MIN_HEADROOM (256ull << 20)
++
++static VkDeviceSize
++get_memory_reserve(void)
++{
++   const char *env = getenv("WRAPPER_MEMORY_RESERVE_MB");
++   long long mb = MEMORY_RESERVE_DEFAULT_MB;
++
++   if (env) {
++      char *end;
++      long long value = strtoll(env, &end, 10);
++
++      if (end != env)
++         mb = CLAMP(value, 0, 1ll << 20);
++   }
++
++   return (VkDeviceSize)mb << 20;
++}
++
++static void
++limit_memory_budget(const VkPhysicalDeviceMemoryProperties *props,
++                    VkPhysicalDeviceMemoryBudgetPropertiesEXT *budget,
++                    VkDeviceSize reserve)
++{
++   for (uint32_t i = 0; i < props->memoryHeapCount; i++) {
++      const VkDeviceSize usage = budget->heapUsage[i];
++      VkDeviceSize available = budget->heapBudget[i];
++
++      /* The budget includes what the process already uses, so only the part above that can be held back. */
++      if (available > usage) {
++         const VkDeviceSize headroom = available - usage;
++         const VkDeviceSize minimum = MIN2(headroom, MEMORY_MIN_HEADROOM);
++
++         available = usage + (headroom > reserve ? MAX2(headroom - reserve, minimum) : minimum);
++      }
++
++      budget->heapBudget[i] = MIN2(available, props->memoryHeaps[i].size);
++   }
++}
++
+ VKAPI_ATTR void VKAPI_CALL                                                                                      
+ wrapper_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice physicalDevice,
+                                            VkPhysicalDeviceMemoryProperties2 *pMemoryProperties)
+@@ -756,4 +803,10 @@ wrapper_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice physicalDevice,
+ 
+    if (wrapper_vmem_max_size > 0)
+       pMemoryProperties->memoryProperties.memoryHeaps[0].size = (VkDeviceSize)wrapper_vmem_max_size * 1048576;
++
++   VkPhysicalDeviceMemoryBudgetPropertiesEXT *budget =
++      vk_find_struct(pMemoryProperties->pNext, PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT);
++
++   if (budget)
++      limit_memory_budget(&pMemoryProperties->memoryProperties, budget, get_memory_reserve());
+ }								

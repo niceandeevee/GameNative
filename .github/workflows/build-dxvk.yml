@@ -1,6 +1,6 @@
 name: Build DXVK (tuned)
 
-# tools/dxvk/build.sh, published as the release dxvk-2.7.1-gplasync-tuned.
+# tools/dxvk/build.sh, published as the release $TAG.
 on:
   push:
     branches: [ claude/keen-albattani-qjn0l9 ]
@@ -14,8 +14,8 @@ permissions:
 
 env:
   LLVM_MINGW: llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
-  PKG: dxvk-2.7.1-gplasync-arm64ec-tuned.tzst
-  TAG: dxvk-2.7.1-gplasync-tuned
+  PKG: dxvk-2.7.1-gplasync-arm64ec-tuned-2.tzst
+  TAG: dxvk-2.7.1-gplasync-tuned-2
 
 jobs:
   build:
@@ -36,5 +36,5 @@ jobs:
         run: |
           tar --zstd -tvf "$PKG"; sha256sum "$PKG" | tee "$PKG.sha256"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --prerelease \
-            --title "DXVK 2.7.1-gplasync tuned" --notes "Native ARM64EC (64-bit) and LTO/SSE4.2 (32-bit) DXVK, built from tools/dxvk by build-dxvk.yml."
+            --title "DXVK 2.7.1-gplasync tuned (2)" --notes "Native ARM64EC (64-bit) and LTO/SSE4.2 (32-bit) DXVK, built from tools/dxvk by build-dxvk.yml."
           gh release upload "$TAG" "$PKG" "$PKG.sha256" --clobber

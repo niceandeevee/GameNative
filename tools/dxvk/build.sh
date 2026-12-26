@@ -5,6 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd) tc=$1 out=$(realpath -m "$2") work=$(mktemp -d)
 git clone -q --depth 1 -b v2.7.1 --recurse-submodules --shallow-submodules https://github.com/doitsujin/dxvk.git "$work/dxvk"
 git -C "$work/dxvk" apply --whitespace=nowarn "$here/dxvk-2.7.1-gplasync.patch"
+git -C "$work/dxvk" apply --whitespace=nowarn "$here/dxvk-2.7.1-uma-chunks.patch"
+git -C "$work/dxvk" apply --whitespace=nowarn "$here/dxvk-2.7.1-memory-reserve.patch"
 build() { # <arch> <package dir> <extra meson options>
   sed "s#@TC@#$tc#" "$here/cross-$1.txt" > "$work/cross-$1.txt"
   meson setup --cross-file "$work/cross-$1.txt" --buildtype release --strip -Db_ndebug=if-release -Dbuild_id=false "${@:3}" "$work/$1" "$work/dxvk"
