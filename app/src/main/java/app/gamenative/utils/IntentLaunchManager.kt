@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
+import app.gamenative.battlenet.BattleNetLaunch
 import app.gamenative.data.GameSource
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
@@ -210,6 +211,10 @@ object IntentLaunchManager {
         if (args == null) return null
         if (args.length > MAX_EXEC_ARGS_LENGTH || args.any { it.isISOControl() }) {
             Timber.w("[IntentLaunchManager]: Ignoring exec_args from intent (too long or has control characters)")
+            return null
+        }
+        if (BattleNetLaunch.isCommand(args)) {
+            Timber.w("[IntentLaunchManager]: Ignoring exec_args from intent (names a program to start)")
             return null
         }
         return args

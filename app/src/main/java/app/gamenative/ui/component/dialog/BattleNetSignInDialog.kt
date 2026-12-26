@@ -51,6 +51,7 @@ fun BattleNetSignInDialog(onSignedIn: () -> Unit, onDismiss: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var isSyncing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<Int?>(null) }
 
     fun loadGames() {
         if (isSyncing) return
@@ -64,8 +65,8 @@ fun BattleNetSignInDialog(onSignedIn: () -> Unit, onDismiss: () -> Unit) {
                     )
                     onSignedIn()
                 }
-                BattleNetAccount.SyncResult.FAILED -> SnackbarManager.show(context.getString(R.string.battle_net_sync_failed))
-                BattleNetAccount.SyncResult.NOT_SIGNED_IN -> Unit
+                BattleNetAccount.SyncResult.FAILED -> notice = R.string.battle_net_sync_failed
+                BattleNetAccount.SyncResult.NOT_SIGNED_IN -> notice = R.string.battle_net_not_signed_in
             }
             isSyncing = false
         }
@@ -92,6 +93,14 @@ fun BattleNetSignInDialog(onSignedIn: () -> Unit, onDismiss: () -> Unit) {
                     }
                 }
                 if (isLoading || isSyncing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                notice?.let { message ->
+                    Text(
+                        text = stringResource(message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = {
@@ -110,6 +119,7 @@ fun BattleNetSignInDialog(onSignedIn: () -> Unit, onDismiss: () -> Unit) {
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                     isLoading = true
+                                    notice = null
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {

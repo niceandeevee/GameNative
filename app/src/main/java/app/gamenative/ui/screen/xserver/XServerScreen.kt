@@ -3860,11 +3860,9 @@ private fun setupXEnvironment(
     guestProgramLauncherComponent.setWineInfo(xServerState.value.wineInfo);
 
     var finalExecArgs: String
-    val battleNetCommand = BattleNetLaunch.parse(execArgs)
+    val battleNetCommand = BattleNetLaunch.commandFor(container, execArgs)
     if (battleNetCommand != null) {
-        // The launcher keeps the arguments set for it in the container; a game started directly has its own.
-        val launcherArgs = container.execArgs.takeIf { battleNetCommand.exe == BattleNetHost.LAUNCHER }.orEmpty()
-        finalExecArgs = "$launcherArgs ${battleNetCommand.args}".trim()
+        finalExecArgs = BattleNetLaunch.arguments(container, battleNetCommand)
     } else if (execArgs.isNullOrEmpty()) {
         finalExecArgs = container.execArgs
     } else {
@@ -4224,7 +4222,9 @@ private fun setupXEnvironment(
     try {
         environment.startEnvironmentComponents()
         if (!bootToContainer) {
-            BattleNetLaunch.parse(execArgs)?.let { BattleNetLaunch.startWatch(container, xServer.winHandler, it) }
+            BattleNetLaunch.commandFor(container, execArgs)?.let { BattleNetLaunch.startWatch(container, xServer.winHandler, it) }
+            // exit() may have run since the check above
+            if (isExiting.get() || session != guestSession.get()) BattleNetLaunch.stopWatch()
             CoroutineScope(Dispatchers.IO).launch { GameFileDetection.ensure(context, container) }
         }
     } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package app.gamenative.battlenet
 
+import app.gamenative.utils.IntentLaunchManager
 import com.winlator.container.Container
 import com.winlator.core.ProcessHelper
 import org.junit.Assert.assertEquals
@@ -60,6 +61,40 @@ class BattleNetLaunchTest {
         }
         assertNull(BattleNetLaunch.parse(null))
         assertNull(BattleNetLaunch.parse("-windowed"))
+    }
+
+    @Test
+    fun `links and other containers can't name a program to start`() {
+        val cmd = "battlenet-exe=\"C:\\windows\\system32\\cmd.exe\" /c dir"
+        assertNull(IntentLaunchManager.sanitizeExecArgs(cmd))
+        assertNull(IntentLaunchManager.sanitizeExecArgs(" BattleNet-exe=\"x\""))
+        assertEquals("-windowed", IntentLaunchManager.sanitizeExecArgs("-windowed"))
+
+        val launch = BattleNetLaunch.format(BattleNetLaunch.Command(BattleNetHost.LAUNCHER, ""))
+        val root = tmp.newFolder("container")
+        host.rootDir = root
+        assertNull(BattleNetLaunch.commandFor(host, launch)) // no launcher in it
+        root.resolve(".wine/drive_c/Program Files (x86)/Battle.net").apply { mkdirs() }.resolve("Battle.net.exe").writeText("MZ")
+        assertEquals(BattleNetHost.LAUNCHER, BattleNetLaunch.commandFor(host, launch)?.exe)
+        assertNull(BattleNetLaunch.commandFor(host, cmd))
+        assertNull(BattleNetLaunch.commandFor(Container("STEAM_1").apply { rootDir = root }, launch))
+        assertTrue(BattleNetLaunch.commandFor(host, "battlenet-exe=\"D:\\WoW\\_retail_\\Wow.exe\" -launch") != null)
+    }
+
+    @Test
+    fun `arguments set for the launcher stay, without a request of their own`() {
+        host.execArgs = "--disable-gpu --exec=\"launch WoW\""
+        val command = BattleNetLaunch.Command(BattleNetHost.LAUNCHER, "--exec=\"launch WTCG\"")
+        assertEquals("--disable-gpu --exec=\"launch WTCG\"", BattleNetLaunch.arguments(host, command))
+        assertEquals("-launch", BattleNetLaunch.arguments(host, BattleNetLaunch.Command("C:\\Wow.exe", "-launch")))
+    }
+
+    @Test
+    fun `a launcher with few processes is ready after a minute`() {
+        val retry = BattleNetLaunch.Retry()
+        assertFalse(retry.update(0, 2, false))
+        assertFalse(retry.update(60_000, 2, false))
+        assertTrue(retry.update(90_000, 2, false))
     }
 
     @Test

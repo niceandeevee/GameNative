@@ -389,6 +389,8 @@ object AppFilesInventory {
         val used: Map<String, List<com.winlator.container.Container>>,
         val moving: Map<String, List<com.winlator.container.Container>>,
         val defaults: Set<String>,
+        /** Containers set to another build that isn't on the phone: they still need this one's files. */
+        val stuck: Map<String, List<com.winlator.container.Container>>,
     )
 
     private fun protonUsage(context: Context): ProtonUsage {
@@ -400,24 +402,27 @@ object AppFilesInventory {
         }
         val used = HashMap<String, MutableList<com.winlator.container.Container>>()
         val moving = HashMap<String, MutableList<com.winlator.container.Container>>()
+        val stuck = HashMap<String, MutableList<com.winlator.container.Container>>()
         val builds = File(context.filesDir, "imagefs_shared/proton").listFiles().orEmpty().map { canonical(it.path) }
         com.winlator.container.ContainerManager(context).containers.forEach { c ->
             val base = c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)
                 ?.let { base -> builds.firstOrNull { base == it || base.startsWith("$it/") } }
+            val set = pathOf(c.wineVersion)
             val (needed, left) = protonRoles(
-                set = pathOf(c.wineVersion),
+                set = set,
                 planned = pathOf(SpeedDefaultsUpdate.plannedWine(c)),
                 base = base,
                 isInstalled = { File(it, "bin").isDirectory },
             )
             needed.forEach { used.getOrPut(it) { mutableListOf() }.add(c) }
+            if (base != null && base != set && base in needed) stuck.getOrPut(base) { mutableListOf() }.add(c)
             left.forEach { moving.getOrPut(it) { mutableListOf() }.add(c) }
         }
         val defaults = listOfNotNull(
             pathOf(com.winlator.core.DefaultVersion.WINE_VERSION),
             pathOf(runCatching { app.gamenative.PrefManager.wineVersion }.getOrNull()),
         ).toSet()
-        return ProtonUsage(used, moving, defaults)
+        return ProtonUsage(used, moving, defaults, stuck)
     }
 
     /**
@@ -467,7 +472,9 @@ object AppFilesInventory {
      */
     fun moveContainersOff(context: Context, dir: File): Boolean {
         val build = canonical(dir.path)
-        val containers = protonUsage(context).moving[build].orEmpty()
+        val usage = protonUsage(context)
+        if (usage.stuck[build].orEmpty().isNotEmpty()) return false
+        val containers = usage.moving[build].orEmpty()
         if (containers.isEmpty()) return true
         if (app.gamenative.PluviaApp.xEnvironment != null) return false // a running game has these files open
         val cm = com.winlator.contents.ContentsManager(context)
@@ -475,6 +482,9 @@ object AppFilesInventory {
         return containers.all { c ->
             val planned = com.winlator.core.WineInfo.fromIdentifier(context, cm, SpeedDefaultsUpdate.plannedWine(c)).path
             if (!planned.isNullOrEmpty() && File(planned, "bin").isDirectory) SpeedDefaultsUpdate.moveToPlannedWine(c)
+            // A container with a full prefix of its own has none of this build's files. Its next launch puts the new
+            // build's files into it first; sharing before that would leave the old ones on top.
+            if (c.basePrefix.isBlank()) return@all true
             com.winlator.container.ContainerOverlayMigrator.migrateIfNeeded(context, cm, c)
             val base = c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)
             val moved = base == null || !(base == build || base.startsWith("$build/"))

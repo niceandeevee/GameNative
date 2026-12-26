@@ -3,6 +3,7 @@ package app.gamenative.battlenet
 import android.content.Context
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
+import com.winlator.container.Container
 import java.io.File
 
 data class BattleNetGame(
@@ -26,8 +27,7 @@ object BattleNetLibrary {
 
     fun appId(product: BattleNetProduct): String = "$PREFIX${product.id}"
 
-    fun games(context: Context): List<BattleNetGame> {
-        val host = BattleNetHost.find(context)
+    fun games(context: Context, host: Container? = BattleNetHost.find(context)): List<BattleNetGame> {
         val entries = host?.let { BattleNetProductDb.read(File(BattleNetHost.winePrefix(it), BattleNetProductDb.PATH)) }.orEmpty()
         return merge(entries, BattleNetAccount.ownedGames(context)) { path -> host?.let { BattleNetHost.toFile(it, path) } }
     }
@@ -57,7 +57,7 @@ object BattleNetLibrary {
         for (game in owned) {
             val code = BattleNetCatalog.codeOf(game.titleId) ?: continue
             val product = BattleNetCatalog.find(BattleNetCatalog.idOf(code)) ?: BattleNetCatalog.unknown(code, game.name)
-            games.getOrPut(product.id) { BattleNetGame(product) }
+            if (product.id !in games) games[product.id] = BattleNetGame(product)
         }
         return games.values.toList()
     }

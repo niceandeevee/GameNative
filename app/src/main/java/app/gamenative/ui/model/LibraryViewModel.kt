@@ -292,6 +292,8 @@ class LibraryViewModel @Inject constructor(
                 tabChanged = true
                 LibraryTab.ALL
             }
+            // the All tab lists Battle.net games only while their tab is on
+            if ((LibraryTab.BATTLE_NET in currentState.visibleLibraryTabs) != (LibraryTab.BATTLE_NET in visibleTabs)) tabChanged = true
             currentState.copy(
                 currentTab = currentTab,
                 visibleLibraryTabs = visibleTabs,
@@ -360,6 +362,19 @@ class LibraryViewModel @Inject constructor(
         onFilterApps(toPage)
     }
 
+    /** Beside the refresh, which doesn't wait for a site that may be slow. */
+    private fun syncBattleNet() {
+        if (!BattleNetAccount.isSignedIn(context)) return
+        viewModelScope.launch {
+            when (BattleNetAccount.sync(context)) {
+                BattleNetAccount.SyncResult.SYNCED -> onFilterApps(paginationCurrentPage)
+                BattleNetAccount.SyncResult.NOT_SIGNED_IN ->
+                    SnackbarManager.show(context.getString(R.string.battle_net_sign_in_again))
+                BattleNetAccount.SyncResult.FAILED -> Unit // logged; the list from before stays
+            }
+        }
+    }
+
     fun onRefresh() {
         viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true) }
@@ -376,7 +391,7 @@ class LibraryViewModel @Inject constructor(
             } finally {
                 // Manual refresh rescans Custom Game folders too.
                 CustomGameScanner.invalidateCache()
-                if (BattleNetAccount.isSignedIn(context)) BattleNetAccount.sync(context)
+                syncBattleNet()
                 onFilterApps(0).join()
                 _state.update { it.copy(isRefreshing = false) }
             }
@@ -630,7 +645,7 @@ class LibraryViewModel @Inject constructor(
             val battleNetEntries = if (currentState.appInfoSortType.contains(AppFilter.GAME)) {
                 val installedOnly = currentState.currentTab.installedOnly ||
                     currentState.appInfoSortType.contains(AppFilter.INSTALLED)
-                BattleNetLibrary.games(context)
+                BattleNetLibrary.games(context, battleNetHost)
                     .filter { it.isInstalled || !installedOnly }
                     .map(BattleNetLibrary::toLibraryItem)
                     .filter { currentState.searchQuery.isEmpty() || matches(it.name, currentState.searchQuery) }
@@ -660,6 +675,9 @@ class LibraryViewModel @Inject constructor(
             } else {
                 currentTab.showSteam
             }
+            // Turning its tab off is the way to hide this source.
+            val battleNetVisible = LibraryTab.BATTLE_NET in currentState.visibleLibraryTabs
+            val includeBattleNet = currentTab.showBattleNet && (battleNetVisible || currentTab != LibraryTab.ALL)
             val includeOpen = if (currentTab == app.gamenative.ui.enums.LibraryTab.ALL) {
                 currentState.showCustomGamesInLibrary
             } else {
@@ -699,10 +717,10 @@ class LibraryViewModel @Inject constructor(
             val combined = buildList {
                 if (includeSteam) addAll(steamEntries)
                 if (includeOpen && !steamListFilterSelected) addAll(customEntries)
-                if (currentTab.showBattleNet && !steamListFilterSelected) {
+                if (includeBattleNet && !steamListFilterSelected) {
                     addAll(battleNetEntries)
                     // the launcher itself, which the other tabs list as a custom game
-                    if (!includeOpen) addAll(customEntries.filter { it.item.appId == battleNetHost?.id })
+                    if (currentTab == LibraryTab.BATTLE_NET) addAll(customEntries.filter { it.item.appId == battleNetHost?.id })
                 }
             }.let { entries ->
                 if (currentTab == app.gamenative.ui.enums.LibraryTab.FAVORITES) {
@@ -763,7 +781,8 @@ class LibraryViewModel @Inject constructor(
                     // Per-source counts for tab badges
                     // Use user prefs + auth state only (not current tab) so badges stay stable across tab switches
                     allCount = (if (currentState.showSteamInLibrary) steamEntries.size else 0) +
-                        (if (currentState.showCustomGamesInLibrary) customEntries.size else 0) + battleNetEntries.size,
+                        (if (currentState.showCustomGamesInLibrary) customEntries.size else 0) +
+                        (if (battleNetVisible) battleNetEntries.size else 0),
                     battleNetCount = battleNetEntries.size + customEntries.count { entry -> entry.item.appId == battleNetHost?.id },
                     battleNetInstalledCount = battleNetEntries.count { entry -> entry.isInstalled },
                     hasBattleNetLauncher = battleNetHost != null,

@@ -3,8 +3,10 @@ package app.gamenative.battlenet
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import app.gamenative.utils.Net
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,16 +53,27 @@ object BattleNetAccount {
         }.also { cached = it }
     }
 
-    private fun save(context: Context, games: List<OwnedGame>) = synchronized(this) {
+    /** The site asks for a new sign-in; the games found before stay in the library. */
+    @Volatile
+    var needsSignIn = false
+        private set
+
+    /** Counts sign-outs, so a list still loading then isn't kept. */
+    private var session = 0
+
+    private fun save(context: Context, games: List<OwnedGame>, from: Int) = synchronized(this) {
+        if (from != session) return@synchronized
         val target = file(context)
         target.parentFile?.mkdirs()
         val temp = File(target.path + ".tmp")
         temp.writeText(JSONArray(games.map { JSONObject().put("id", it.titleId).put("name", it.name) }).toString())
         check(temp.renameTo(target)) { "Could not save ${target.path}" }
         cached = games
+        needsSignIn = false
     }
 
     suspend fun sync(context: Context): SyncResult = withContext(Dispatchers.IO) {
+        val from = synchronized(BattleNetAccount) { session }
         try {
             val browser = userAgent(context)
             // Signs the site back in from the longer-lived cookies when its own session has ended.
@@ -68,13 +81,13 @@ object BattleNetAccount {
             http.newCall(request(GAMES_URL, browser)).execute().use { response ->
                 val body = response.body.string()
                 when {
-                    response.code == 401 || response.code == 403 -> SyncResult.NOT_SIGNED_IN
+                    response.code == 401 || response.code == 403 -> notSignedIn()
                     !response.isSuccessful -> SyncResult.FAILED.also { Timber.tag("BattleNet").w("Game list: HTTP ${response.code}") }
-                    !body.trimStart().startsWith("{") -> SyncResult.NOT_SIGNED_IN
+                    !body.trimStart().startsWith("{") -> notSignedIn()
                     else -> {
-                        val games = parseGames(body)
+                        val games = parseGames(body) ?: throw IOException("The reply has no game list")
                         Timber.tag("BattleNet").i("The account has ${games.size} games")
-                        save(context, games)
+                        save(context, games, from)
                         SyncResult.SYNCED
                     }
                 }
@@ -85,30 +98,29 @@ object BattleNetAccount {
         }
     }
 
-    fun signOut(context: Context) {
-        synchronized(this) {
-            file(context).delete()
-            cached = null
-        }
-        val cookies = CookieManager.getInstance()
-        for (url in listOf("https://$HOST/", SIGN_IN_URL, GAMES_URL, "https://battle.net/", "https://us.battle.net/login/", "https://eu.battle.net/login/")) {
-            cookies.getCookie(url)?.split(';')?.forEach { pair ->
-                val name = pair.substringBefore('=').trim()
-                val path = url.toCookiePath()
-                for (domain in listOf("", "; Domain=.battle.net")) {
-                    cookies.setCookie(url, "$name=; Max-Age=0; Path=/$domain")
-                    cookies.setCookie(url, "$name=; Max-Age=0; Path=$path$domain")
-                }
-            }
-        }
-        cookies.flush()
+    private fun notSignedIn(): SyncResult {
+        needsSignIn = true
+        return SyncResult.NOT_SIGNED_IN
     }
 
-    private fun String.toCookiePath() = "/" + substringAfter("://").substringAfter('/', "").substringBeforeLast('/', "")
+    fun signOut(context: Context) {
+        synchronized(this) {
+            session++
+            file(context).delete()
+            cached = null
+            needsSignIn = false
+        }
+        // No other page in the app keeps a sign-in in the WebView.
+        CookieManager.getInstance().run {
+            removeAllCookies(null)
+            flush()
+        }
+        WebStorage.getInstance().deleteAllData()
+    }
 
-    /** `gameAccounts[]` has one entry per game licence; a game with more than one is listed once. */
-    internal fun parseGames(json: String): List<OwnedGame> {
-        val accounts = JSONObject(json).optJSONArray("gameAccounts") ?: return emptyList()
+    /** `gameAccounts[]` has one entry per game licence; a game with more than one is listed once. Null without that list. */
+    internal fun parseGames(json: String): List<OwnedGame>? {
+        val accounts = JSONObject(json).optJSONArray("gameAccounts") ?: return null
         return (0 until accounts.length()).mapNotNull { i ->
             val account = accounts.optJSONObject(i) ?: return@mapNotNull null
             val standard = account.optJSONObject("standardGame")

@@ -106,7 +106,8 @@ class BattleNetLibraryTest {
             listOf(BattleNetAccount.OwnedGame(1465140039, "Hearthstone"), BattleNetAccount.OwnedGame(5730135, "World of Warcraft")),
             BattleNetAccount.parseGames(json),
         )
-        assertEquals(emptyList<BattleNetAccount.OwnedGame>(), BattleNetAccount.parseGames(JSONObject().toString()))
+        assertNull(BattleNetAccount.parseGames(JSONObject().toString()))
+        assertEquals(emptyList<BattleNetAccount.OwnedGame>(), BattleNetAccount.parseGames("""{"gameAccounts":[]}"""))
     }
 
     @Test

@@ -321,7 +321,8 @@ fun PluviaMain(
         viewModel.setLoadingDialogMessage(context.getString(R.string.battle_net_preparing))
         viewModel.setLoadingDialogProgress(-1f)
         viewModel.setLoadingDialogVisible(true)
-        scope.launch {
+        // the view model's scope: leaving this screen must not leave the dialog open with nothing behind it
+        viewModel.viewModelScope.launch {
             val plan = try {
                 withContext(Dispatchers.IO) {
                     BattleNetLaunch.plan(context, battleNetAppId) { progress ->
@@ -341,6 +342,14 @@ fun PluviaMain(
                     message = context.getString(R.string.battle_net_download_failed_message, e.message ?: e.toString()),
                     dismissBtnText = context.getString(R.string.ok),
                 )
+                return@launch
+            }
+            if (SteamService.keepAlive && PluviaApp.xEnvironment != null && viewModel.state.value.launchedAppId == plan.hostAppId) {
+                Timber.i("[PluviaMain]: Battle.net already running; bringing XServer screen forward")
+                viewModel.setLoadingDialogVisible(false)
+                if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
+                    navController.navigate(PluviaScreen.XServer.route)
+                }
                 return@launch
             }
             viewModel.setLaunchedAppId(plan.hostAppId)
@@ -368,15 +377,10 @@ fun PluviaMain(
     val launchIntentApp: (resolvedAppId: String, hasTemporaryOverride: Boolean, execArgs: String?) -> Unit = { resolvedAppId, hasTemporaryOverride, execArgs ->
         val requestedGameId = runCatching { ContainerUtils.extractGameIdFromContainerId(resolvedAppId) }.getOrNull()
         if (BattleNetLibrary.isBattleNet(resolvedAppId)) {
-            if (SteamService.keepAlive && PluviaApp.xEnvironment != null) {
-                viewModel.setLoadingDialogVisible(false)
-                if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
-                    navController.navigate(PluviaScreen.XServer.route)
-                }
-            } else {
-                MainActivity.wasLaunchedViaExternalIntent = true
-                playBattleNet(resolvedAppId)
-            }
+            // its settings are the launcher's, shared by all its games: a link can't change them for one
+            IntentLaunchManager.clearTemporaryOverride(resolvedAppId)
+            MainActivity.wasLaunchedViaExternalIntent = true
+            playBattleNet(resolvedAppId)
         } else if (SteamService.keepAlive && requestedGameId != null && ActiveGameRegistry.get()?.appId == requestedGameId) {
             Timber.i("[PluviaMain]: Game $resolvedAppId already running; bringing XServer screen forward")
             viewModel.setLoadingDialogVisible(false)
@@ -1532,6 +1536,11 @@ fun preLaunchApp(
         SpeedDefaultsUpdate.applyBeforeLaunch(context, appId, setLoadingMessage, setLoadingProgress)
         setLoadingProgress(-1f)
 
+        if (ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.CUSTOM_GAME) {
+            // on the stored container, like the update above
+            ContainerManager(context).getContainerById(appId)?.let(BattleNetHost::startLauncherInsteadOfSetup)
+        }
+
         // create container if it does not already exist
         // TODO: combine somehow with container creation in HomeLibraryAppScreen
         val containerManager = ContainerManager(context)
@@ -1565,8 +1574,6 @@ fun preLaunchApp(
 
         // Clear session metadata on every launch to ensure fresh values
         container.clearSessionMetadata()
-
-        BattleNetHost.startLauncherInsteadOfSetup(container)
 
         // Apply game-specific fixes before anything reads the container config. Some fixes
         // change launch-mode flags (e.g. bionic Steam) that the download/dependency steps

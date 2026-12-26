@@ -624,7 +624,7 @@ fun SystemMenu(
                             },
                         )
 
-                        val battleNetSignedIn = remember(isOpen) { BattleNetAccount.isSignedIn(context) }
+                        val battleNetSignedIn = remember(isOpen) { BattleNetAccount.isSignedIn(context) && !BattleNetAccount.needsSignIn }
                         SystemMenuItem(
                             text = stringResource(if (battleNetSignedIn) R.string.battle_net_sign_out else R.string.battle_net_sign_in),
                             icon = if (battleNetSignedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,

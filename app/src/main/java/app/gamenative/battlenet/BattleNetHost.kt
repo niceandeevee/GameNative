@@ -18,11 +18,14 @@ object BattleNetHost {
 
     fun hasLauncher(container: Container): Boolean = File(winePrefix(container), LAUNCHER_FILE).isFile
 
+    fun isHost(container: Container): Boolean =
+        container.id.startsWith("${GameSource.CUSTOM_GAME.name}_") && hasLauncher(container)
+
     fun find(context: Context): Container? = pick(ContainerManager(context).containers)
 
     /** With more than one Battle.net, the one used last. */
     internal fun pick(containers: List<Container>): Container? = containers
-        .filter { it.id.startsWith("${GameSource.CUSTOM_GAME.name}_") && hasLauncher(it) }
+        .filter(::isHost)
         .maxByOrNull { File(winePrefix(it), BattleNetProductDb.PATH).lastModified() }
 
     fun isSetup(exe: String): Boolean =

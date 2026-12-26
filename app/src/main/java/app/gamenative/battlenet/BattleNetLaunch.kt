@@ -1,6 +1,7 @@
 package app.gamenative.battlenet
 
 import android.content.Context
+import android.os.SystemClock
 import app.gamenative.R
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.Net
@@ -42,6 +43,9 @@ object BattleNetLaunch {
     private const val SETUP_URL =
         "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
 
+    /** Updates can take the launcher long before it is ready; past this the player has it open for something else. */
+    private const val WATCH_LIMIT_MS = 30 * 60_000L
+
     private val requested = ConcurrentHashMap<String, Mode>()
 
     /** How the next launch of [appId] starts it; without this it is [Mode.PLAY]. */
@@ -56,6 +60,11 @@ object BattleNetLaunch {
     fun plan(context: Context, appId: String, onDownload: (Float) -> Unit): Plan {
         val mode = requested.remove(appId) ?: Mode.PLAY
         val host = BattleNetHost.find(context) ?: return Plan(downloadSetup(context, onDownload), null)
+        // The launcher may have been installed from a file that is gone; the launch checks for a program.
+        if (CustomGameScanner.getLaunchExecutable(host).isBlank()) {
+            host.executablePath = BattleNetHost.LAUNCHER
+            host.saveData()
+        }
         val command = command(host, BattleNetLibrary.game(context, appId), mode)
         Timber.tag("BattleNet").i("$appId ($mode) in ${host.id}: $command")
         return Plan(host.id, format(command))
@@ -94,6 +103,26 @@ object BattleNetLaunch {
         val exe = rest.substringBefore('"', "")
         return if (exe.isEmpty()) null else Command(exe, rest.substringAfter('"').trim())
     }
+
+    /** True for arguments that name a program, which only [plan] may write: links and other apps send arguments too. */
+    fun isCommand(execArgs: String): Boolean = execArgs.contains(EXE_KEY, ignoreCase = true)
+
+    /** The command in [execArgs] when it is one [container] may run: the launcher in it, or a game that starts without it. */
+    fun commandFor(container: Container, execArgs: String?): Command? = parse(execArgs)?.takeIf { command ->
+        val exe = command.exe.replace('\\', '/')
+        BattleNetHost.isHost(container) && (
+            command.exe == BattleNetHost.LAUNCHER ||
+                BattleNetCatalog.products.any { product -> product.directExes.any { exe.endsWith("/$it", ignoreCase = true) } }
+            )
+    }
+
+    /** [command]'s arguments behind the ones set for the launcher in the container, minus requests of its own there. */
+    fun arguments(container: Container, command: Command): String {
+        val own = container.execArgs.takeIf { command.exe == BattleNetHost.LAUNCHER }.orEmpty()
+        return "${own.replace(REQUEST, "").trim()} ${command.args}".trim()
+    }
+
+    private val REQUEST = Regex("--(exec|game)=(\"[^\"]*\"|\\S+)")
 
     private fun downloadSetup(context: Context, onProgress: (Float) -> Unit): String {
         val folder = File(CustomGameScanner.importRootPath, "Battle.net")
@@ -143,16 +172,20 @@ object BattleNetLaunch {
      * asked again once it has been up for a while, until the game runs.
      */
     internal class Retry {
+        private var seenSince = -1L
         private var readySince = -1L
         private var asked = 0
 
         /** @return true when the launcher should be asked again now */
         fun update(now: Long, launcherProcesses: Int, gameRunning: Boolean): Boolean {
             if (gameRunning) asked = DELAYS.size
-            if (launcherProcesses < READY_PROCESSES) {
+            if (launcherProcesses == 0) {
+                seenSince = -1
                 readySince = -1
                 return false
             }
+            if (seenSince < 0) seenSince = now
+            if (readySince < 0 && launcherProcesses < READY_PROCESSES && now - seenSince < SEEN_LONG_MS) return false
             if (readySince < 0) readySince = now
             if (isDone || now - readySince < DELAYS[asked]) return false
             asked++
@@ -164,6 +197,9 @@ object BattleNetLaunch {
         private companion object {
             /** The launcher is a main process plus its browser processes. */
             const val READY_PROCESSES = 5
+
+            /** Ready by then with fewer processes too. */
+            const val SEEN_LONG_MS = 60_000L
             val DELAYS = longArrayOf(30_000, 90_000, 180_000)
         }
     }
@@ -176,38 +212,39 @@ object BattleNetLaunch {
     fun startWatch(container: Container, winHandler: WinHandler, command: Command) {
         stopWatch()
         if (!command.args.startsWith("--exec=")) return
-        val code = command.args.substringAfter("launch ").trimEnd('"')
-        val programs = BattleNetProductDb.read(File(BattleNetHost.winePrefix(container), BattleNetProductDb.PATH))
-            .firstOrNull { (BattleNetCatalog.find(it.productCode, it.uid)?.code ?: it.productCode.uppercase()) == code }
-            ?.let { BattleNetHost.toFile(container, it.installPath) }
-            ?.let(::programsIn).orEmpty()
-        if (programs.isEmpty()) return // no way to tell whether it runs
-        val script = File(BattleNetHost.winePrefix(container), "drive_c/windows/$RETRY_FILE")
-        try {
-            script.writeText("@start \"\" \"${command.exe}\" ${command.args}\r\n")
-        } catch (e: IOException) {
-            Timber.tag("BattleNet").w(e, "Could not write $RETRY_FILE")
-            return
-        }
         val thread = thread(name = "battlenet-launch", start = false, isDaemon = true) {
-            val retry = Retry()
             try {
-                while (!retry.isDone) {
-                    Thread.sleep(5_000)
-                    val names = WineProcessSnapshotHelper.readFromProc().map { it.name.lowercase() }
-                    val launcher = names.count { it == "battle.net.exe" }
-                    val running = names.any { it in programs }
-                    if (retry.update(android.os.SystemClock.elapsedRealtime(), launcher, running)) {
-                        Timber.tag("BattleNet").i("$code isn't running yet, asking the launcher again")
-                        winHandler.exec("cmd.exe /c C:\\windows\\$RETRY_FILE")
-                    }
-                }
+                watchLauncher(container, winHandler, command)
             } catch (_: InterruptedException) {
                 // the session ended
+            } catch (e: IOException) {
+                Timber.tag("BattleNet").w(e, "Can't ask the launcher again")
             }
         }
         watch.set(thread)
         thread.start()
+    }
+
+    private fun watchLauncher(container: Container, winHandler: WinHandler, command: Command) {
+        val prefix = BattleNetHost.winePrefix(container)
+        // Any game counts: the player may have picked another one in the launcher meanwhile.
+        val programs = BattleNetProductDb.read(File(prefix, BattleNetProductDb.PATH))
+            .mapNotNull { BattleNetHost.toFile(container, it.installPath) }
+            .flatMapTo(HashSet(), ::programsIn)
+        if (programs.isEmpty()) return // no way to tell whether it runs
+        File(prefix, "drive_c/windows/$RETRY_FILE").writeText("@start \"\" \"${command.exe}\" ${command.args}\r\n")
+        val started = SystemClock.elapsedRealtime()
+        val retry = Retry()
+        while (!retry.isDone && SystemClock.elapsedRealtime() - started < WATCH_LIMIT_MS) {
+            Thread.sleep(5_000)
+            val names = WineProcessSnapshotHelper.readFromProc().map { it.name.lowercase() }
+            val launcher = names.count { it == "battle.net.exe" }
+            val running = names.any { it in programs }
+            if (retry.update(SystemClock.elapsedRealtime(), launcher, running)) {
+                Timber.tag("BattleNet").i("No game runs yet ($launcher launcher processes), asking again: ${command.args}")
+                winHandler.exec("cmd.exe /c C:\\windows\\$RETRY_FILE")
+            }
+        }
     }
 
     fun stopWatch() {

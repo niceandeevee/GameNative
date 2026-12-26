@@ -6,7 +6,7 @@ package app.gamenative.battlenet
  * @param code what `Battle.net.exe --exec="launch <code>"` takes
  * @param uid what `Battle.net.exe --game=<uid>` takes, and the uid Battle.net's product.db uses
  * @param dbCodes other product codes product.db uses for it
- * @param directExes programs, relative to the install folder, that have their own sign-in and run without the launcher
+ * @param directExes programs, relative to the install folder, that players report running without the launcher
  * @param blocksWine its online anti-cheat turns Wine away
  */
 data class BattleNetProduct(
@@ -119,7 +119,6 @@ object BattleNetCatalog {
             iconUrl = "https://blznav.akamaized.net/img/games/logo-scr-fef4f892c20f584c.png",
             heroUrl = "https://bnetproduct-a.akamaihd.net/fb2/eb1b3feb5cc03da2d05f3e9e88aaec2a-prod-mobile-bg.jpg",
             publisher = BLIZZARD,
-            directExes = listOf("x86_64/StarCraft.exe", "x86/StarCraft.exe", "StarCraft.exe"),
         ),
         BattleNetProduct(
             code = "S2",
@@ -139,7 +138,6 @@ object BattleNetCatalog {
             iconUrl = "https://blznav.akamaized.net/img/games/logo-heroes-78cae505b7a524fb.png",
             heroUrl = "https://bnetproduct-a.akamaihd.net/f88/9eaac80f3496502843198b092eb35b84-prod-mobile-bg.jpg",
             publisher = BLIZZARD,
-            directExes = listOf("Support64/HeroesSwitcher_x64.exe", "Support/HeroesSwitcher.exe"),
         ),
         BattleNetProduct(
             code = "WTCG",

@@ -164,7 +164,10 @@ Short state so a lost conversation context costs one file read, not a transcript
   `C:\windows\bnetplay.cmd`, because WinHandler messages hold 64 bytes.
 - Checked under qemu with the real winhandler: the `--exec` argument arrives whole. The retry, the sign-in page and the
   games themselves have not been tried on the phone.
-- Without the launcher: World of Warcraft has its own sign-in ("Play without Battle.net").
+- Without the launcher ("Play without Battle.net"): World of Warcraft has its own sign-in. Diablo III, StarCraft II and
+  Warcraft III only go by player reports, untested here.
+- Only `BattleNetLaunch.plan` may write `battlenet-exe=` arguments: links and other apps can send `exec_args`, so
+  `IntentLaunchManager` refuses that key and `commandFor` accepts only the launcher or a catalog program.
 
 ## Old Proton builds that could not be deleted (2026-12-26)
 
