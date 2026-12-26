@@ -803,12 +803,26 @@ object PrefManager {
             setPref(SPEED_DEFAULTS_UPDATE, value)
         }
 
-    /** The tuned Proton build the saved defaults were last moved to. */
+    /** The tuned Proton, DXVK and FEX builds the saved defaults were last moved to. */
     private val TUNED_PROTON_UPDATE = stringPreferencesKey("tuned_proton_update")
     var tunedProtonUpdate: String
         get() = getPref(TUNED_PROTON_UPDATE, "")
         set(value) {
             setPref(TUNED_PROTON_UPDATE, value)
+        }
+
+    private val TUNED_DXVK_UPDATE = stringPreferencesKey("tuned_dxvk_update")
+    var tunedDxvkUpdate: String
+        get() = getPref(TUNED_DXVK_UPDATE, "")
+        set(value) {
+            setPref(TUNED_DXVK_UPDATE, value)
+        }
+
+    private val TUNED_FEX_UPDATE = stringPreferencesKey("tuned_fex_update")
+    var tunedFexUpdate: String
+        get() = getPref(TUNED_FEX_UPDATE, "")
+        set(value) {
+            setPref(TUNED_FEX_UPDATE, value)
         }
 
     /** The video memory limit the saved defaults were last given. */

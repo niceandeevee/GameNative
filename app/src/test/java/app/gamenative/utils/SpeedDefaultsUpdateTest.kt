@@ -115,6 +115,47 @@ class SpeedDefaultsUpdateTest {
     }
 
     @Test
+    fun theNewerTunedDxvkAndFexReplaceThePreviousOnesOnce() {
+        val oldDxvk = ContainerUtils.DXVK_TUNED_PREVIOUS
+        val oldFex = ContainerUtils.FEXCORE_TUNED_PREVIOUS
+        fun dxvk(c: Container) = KeyValueSet(c.dxWrapperConfig).get("version")
+        fun old() = container().apply {
+            dxWrapperConfig = "version=$oldDxvk,async=1"
+            fexCoreVersion = oldFex
+        }
+        val defaults = DefaultVersion.DXVK to DefaultVersion.FEXCORE
+        try {
+            DefaultVersion.DXVK = "2.7.1-gplasync"
+            DefaultVersion.FEXCORE = ContainerUtils.FEXCORE_GENERIC
+            val otherCpu = old()
+            SpeedDefaultsUpdate.apply(otherCpu)
+            assertEquals(oldDxvk to oldFex, dxvk(otherCpu) to otherCpu.fexCoreVersion)
+
+            DefaultVersion.DXVK = ContainerUtils.DXVK_TUNED
+            DefaultVersion.FEXCORE = ContainerUtils.FEXCORE_TUNED
+            val c = old()
+            SpeedDefaultsUpdate.apply(c)
+            assertEquals(ContainerUtils.DXVK_TUNED to ContainerUtils.FEXCORE_TUNED, dxvk(c) to c.fexCoreVersion)
+            assertEquals("1", KeyValueSet(c.dxWrapperConfig).get("async"))
+            c.dxWrapperConfig = "version=$oldDxvk"
+            c.fexCoreVersion = oldFex
+            SpeedDefaultsUpdate.apply(c)
+            assertEquals(oldDxvk to oldFex, dxvk(c) to c.fexCoreVersion)
+
+            val chosen = container().apply { fexCoreVersion = "2611-gn-9" }
+            val before = SpeedDefaultsUpdate.settings(chosen)
+            chosen.dxWrapperConfig = "version=$oldDxvk"
+            chosen.fexCoreVersion = oldFex
+            SpeedDefaultsUpdate.keepChanges(chosen, before)
+            SpeedDefaultsUpdate.apply(chosen)
+            assertEquals(oldDxvk to oldFex, dxvk(chosen) to chosen.fexCoreVersion)
+        } finally {
+            DefaultVersion.DXVK = defaults.first
+            DefaultVersion.FEXCORE = defaults.second
+        }
+    }
+
+    @Test
     fun gamesWithoutAVideoMemoryLimitGetOneOnce() {
         fun limit(c: Container) = KeyValueSet(c.dxWrapperConfig).get("maxDeviceMemory")
         val c = container().apply { dxWrapperConfig = "version=2.7.1,maxDeviceMemory=0" }

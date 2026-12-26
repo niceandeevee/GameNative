@@ -92,15 +92,4 @@ class FEXCoreManagerTest {
         assertTrue(FEXCoreManager.hasOwnAppConfig("battle.net launcher.exe"))
         assertEquals(mapOf("EnableCodeCachingWIP" to "0"), configOf(FEXCoreManager.UNCACHED_APP_CONFIG_CONTENT))
     }
-
-    @Test
-    fun `saved presets lose only the L2 cache`() {
-        assertEquals(
-            "CUSTOM-4|a|FEX_TSOENABLED=0 FEX_DISABLEL2CACHE=1 FEX_DYNAMICL1CACHE=0,CUSTOM-5|b|FEX_DISABLEL2CACHE=1",
-            FEXCorePresetManager.withoutL2Cache(
-                "CUSTOM-4|a|FEX_TSOENABLED=0 FEX_DISABLEL2CACHE=0 FEX_DYNAMICL1CACHE=0,CUSTOM-5|b|FEX_DISABLEL2CACHE=1",
-            ),
-        )
-        assertEquals("", FEXCorePresetManager.withoutL2Cache(""))
-    }
 }

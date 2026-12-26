@@ -457,6 +457,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         if (gamescopeMode) {
             applyGamescopeEnv(context, envVars, rootDir);
+            // Keep 1.5 GB of the memory budget back from games, as the Vulkan wrapper does by default. A driver
+            // package runs without the wrapper here, so DXVK does it; one of the two is enough.
+            if (!envVars.has("DXVK_MEMORY_RESERVE_MB")) envVars.put("DXVK_MEMORY_RESERVE_MB", "1536");
+            if (!envVars.has("WRAPPER_MEMORY_RESERVE_MB")) envVars.put("WRAPPER_MEMORY_RESERVE_MB", "0");
         }
         else if (!LinuxFexHybrid.isEnabled(container)) {
             app.gamenative.display.DirectDisplay.applyLaunchEnv(container, context.getFilesDir(),

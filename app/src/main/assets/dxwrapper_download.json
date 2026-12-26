@@ -58,6 +58,11 @@
       "url": "https://github.com/niceandeevee/GameNative/releases/download/components-2026-12/dxvk-2.7.1-gplasync.tzst"
     },
     {
+      "id": "dxvk-2.7.1-gplasync-arm64ec-tuned-2",
+      "name": "dxvk-2.7.1-gplasync-arm64ec-tuned-2.tzst",
+      "url": "https://github.com/niceandeevee/GameNative/releases/download/dxvk-2.7.1-gplasync-tuned-2/dxvk-2.7.1-gplasync-arm64ec-tuned-2.tzst"
+    },
+    {
       "id": "dxvk-2.7.1-gplasync-arm64ec-tuned",
       "name": "dxvk-2.7.1-gplasync-arm64ec-tuned.tzst",
       "url": "https://github.com/niceandeevee/GameNative/releases/download/dxvk-2.7.1-gplasync-tuned/dxvk-2.7.1-gplasync-arm64ec-tuned.tzst"

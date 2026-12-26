@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-8` (containers on tuned-7 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-8` (containers on tuned-7 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -139,5 +139,13 @@ Short state so a lost conversation context costs one file read, not a transcript
 - The preset editor filled in `FEX_DISABLEL2CACHE=0` and `FEX_DYNAMICL1CACHE=0`; FEX's own defaults are 1 and 1, the ones
   that use less memory. Saved custom presets keep their values.
 - `GameFileLog` records private memory (RssAnon + swap) and writes a line at 1200 MB free, before Android ends the app.
-- Not done, they can change textures or speed: a lower GPU memory budget in the wrapper, smaller DXVK memory chunks on
-  unified memory, a default video memory cap.
+- FEX now loads code cache pages when they are first used (`tools/fex/patches/0002`, `2612-full-lto-2`). Tested with a
+  stress harness under qemu and on x86, not in Wine or on the phone. Off: `FEX_ENABLELAZYCODECACHINGWIP=0`. Battle.net's
+  three launcher programs run without caches.
+- Memory reserve of 1.5 GB in the budget games see: `WRAPPER_MEMORY_RESERVE_MB` (`tools/wrapper`), and under gamescope,
+  where a driver package bypasses the wrapper, `DXVK_MEMORY_RESERVE_MB` (`tools/dxvk`). 0 turns either off.
+- DXVK `2.7.1-gplasync-arm64ec-tuned-2`: 64 MB chunks and fewer spare ones on unified memory.
+- Video memory limit 4096 MB where none was set. Large x86 DLLs share their read-only sections between processes
+  (`WINE_IMAGE_CACHE_DIR`, Proton patch 0024; `WineImageCache.java` prunes it).
+- One-time moves in `SpeedDefaultsUpdate`: `tunedProtonUpdate`, `tunedDxvkUpdate`, `tunedFexUpdate`, `videoMemoryUpdate`.
+- The user did not want saved custom presets changed (L2 cache off): leave them alone.

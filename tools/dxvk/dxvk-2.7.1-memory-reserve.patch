@@ -10,7 +10,7 @@ index d890765..3570252 100644
 +  // app when the phone runs low, while drivers offer nearly all of it.
 +  static VkDeviceSize getMemoryReserve() {
 +    std::string value = env::getEnvVar("DXVK_MEMORY_RESERVE_MB");
-+    return VkDeviceSize(std::clamp(std::atoi(value.c_str()), 0, 65536)) << 20u;
++    return VkDeviceSize(clamp(std::atoi(value.c_str()), 0, 65536)) << 20u;
 +  }
 +
 +

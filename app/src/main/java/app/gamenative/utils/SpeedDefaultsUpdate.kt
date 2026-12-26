@@ -23,7 +23,7 @@ import timber.log.Timber
  * chosen afterwards stays.
  *
  * - Proton: the current tuned build. A later tuned build that only adds fixes replaces the previous one, also once.
- * - DXVK 2.6/2.7: the native ARM64EC build with the tuned 32-bit DLLs.
+ * - DXVK 2.6/2.7: the native ARM64EC build with the tuned 32-bit DLLs. DXVK and FEX get later tuned builds as Proton does.
  * - FEX: the Performance preset (x86 memory ordering not emulated). Game fixes that need the ordering set it
  *   in the environment, which wins over the preset. Custom presets stay.
  * - CPU list: "every core", the default of older builds, becomes the cores outside the slowest cluster.
@@ -32,11 +32,14 @@ object SpeedDefaultsUpdate {
     private const val APPLIED_EXTRA = "speedDefaultsUpdate"
     private const val KEPT_EXTRA = "speedDefaultsKept"
     private const val PROTON_EXTRA = "tunedProtonUpdate"
+    private const val DXVK_EXTRA = "tunedDxvkUpdate"
+    private const val FEX_EXTRA = "tunedFexUpdate"
     private const val VIDEO_MEMORY_EXTRA = "videoMemoryUpdate"
     private const val VIDEO_MEMORY = "videoMemory"
     private const val WINE = "wine"
     private const val MAX_DEVICE_MEMORY = "maxDeviceMemory"
     private const val DXVK = "dxvk"
+    private const val FEX = "fex"
     private const val PRESET = "preset"
     private const val CORES = "cores"
     internal const val CURRENT = 1
@@ -49,6 +52,14 @@ object SpeedDefaultsUpdate {
         if (PrefManager.tunedProtonUpdate != ContainerUtils.PROTON_TUNED) {
             PrefManager.wineVersion = newerTunedWine(PrefManager.wineVersion)
             PrefManager.tunedProtonUpdate = ContainerUtils.PROTON_TUNED
+        }
+        if (PrefManager.tunedDxvkUpdate != ContainerUtils.DXVK_TUNED) {
+            PrefManager.dxWrapperConfig = newerTunedDxvk(PrefManager.dxWrapperConfig)
+            PrefManager.tunedDxvkUpdate = ContainerUtils.DXVK_TUNED
+        }
+        if (PrefManager.tunedFexUpdate != ContainerUtils.FEXCORE_TUNED) {
+            PrefManager.fexcoreVersion = newerTunedFex(PrefManager.fexcoreVersion)
+            PrefManager.tunedFexUpdate = ContainerUtils.FEXCORE_TUNED
         }
         if (PrefManager.videoMemoryUpdate != Container.DEFAULT_VIDEO_MEMORY) {
             PrefManager.dxWrapperConfig = limitedVideoMemory(PrefManager.dxWrapperConfig)
@@ -90,7 +101,7 @@ object SpeedDefaultsUpdate {
         }
     }
 
-    /** Fetches the Proton and DXVK that [container] is about to be moved to. False when one is still missing. */
+    /** Fetches the Proton, FEX and DXVK that [container] is about to be moved to. False when one is still missing. */
     private suspend fun installComponents(
         context: Context,
         container: Container,
@@ -116,11 +127,29 @@ object SpeedDefaultsUpdate {
             }
         }
 
+        val fex = targetFex(container)
+        if (fex != container.fexCoreVersion && !isInstalled(context, "fexcore-$fex")) {
+            if (!NetworkMonitor.hasInternet.value) return false
+            val entry = ManifestComponentHelper.findManifestEntryForVersion(
+                fex,
+                ManifestRepository.loadManifest(context).items[ManifestContentTypes.FEXCORE].orEmpty(),
+            ) ?: return false
+            setLoadingMessage(context.getString(R.string.main_downloading_entry, entry.name))
+            val result = ManifestInstaller.installManifestEntry(
+                context, entry, isDriver = false, ContentProfile.ContentType.CONTENT_TYPE_FEXCORE,
+            ) { setLoadingProgress(it.coerceIn(0f, 1f)) }
+            if (!isInstalled(context, "fexcore-$fex")) {
+                Timber.w("Could not install FEX $fex: ${result.message}")
+                return false
+            }
+        }
+
         val oldDxvk = dxvkVersion(container.dxWrapperConfig.orEmpty())
         var dxConfig = container.dxWrapperConfig.orEmpty()
         val driverConfig = container.graphicsDriverConfig.orEmpty()
         if (!GraphicsDefaultsUpdate.isApplied(container)) dxConfig = GraphicsDefaultsUpdate.updatedDxConfig(dxConfig, driverConfig)
         if (!isApplied(container) && DXVK !in kept) dxConfig = updatedDxConfig(dxConfig, driverConfig)
+        if (!isDxvkApplied(container)) dxConfig = newerTunedDxvk(dxConfig)
         val dxvk = dxvkVersion(dxConfig)
         if (dxvk != oldDxvk) {
             // Returns the file it already has without going online; throws when the download fails.
@@ -130,8 +159,8 @@ object SpeedDefaultsUpdate {
         return true
     }
 
-    private fun isInstalled(context: Context, wineVersion: String): Boolean {
-        val profile = ContentsManager(context).getProfileByEntryName(wineVersion) ?: return false
+    private fun isInstalled(context: Context, entryName: String): Boolean {
+        val profile = ContentsManager(context).getProfileByEntryName(entryName) ?: return false
         return profile.remoteUrl == null && ContentsManager.getInstallDir(context, profile).isDirectory
     }
 
@@ -139,11 +168,16 @@ object SpeedDefaultsUpdate {
 
     private fun isProtonApplied(container: Container) = container.getExtra(PROTON_EXTRA) == ContainerUtils.PROTON_TUNED
 
+    private fun isDxvkApplied(container: Container) = container.getExtra(DXVK_EXTRA) == ContainerUtils.DXVK_TUNED
+
+    private fun isFexApplied(container: Container) = container.getExtra(FEX_EXTRA) == ContainerUtils.FEXCORE_TUNED
+
     private fun isVideoMemoryApplied(container: Container) =
         container.getExtra(VIDEO_MEMORY_EXTRA) == Container.DEFAULT_VIDEO_MEMORY
 
     private fun isUpToDate(container: Container) =
-        isApplied(container) && isProtonApplied(container) && isVideoMemoryApplied(container)
+        isApplied(container) && isProtonApplied(container) && isDxvkApplied(container) &&
+            isFexApplied(container) && isVideoMemoryApplied(container)
 
     /** The Proton [container] is on once both updates have run. */
     private fun targetWine(container: Container): String {
@@ -153,15 +187,30 @@ object SpeedDefaultsUpdate {
         return if (isProtonApplied(container)) wine else newerTunedWine(wine)
     }
 
+    private fun targetFex(container: Container): String {
+        val current = container.fexCoreVersion.orEmpty()
+        return if (isFexApplied(container)) current else newerTunedFex(current)
+    }
+
     fun apply(container: Container) {
         if (isUpToDate(container)) return
         val wine = targetWine(container)
+        val fex = targetFex(container)
         applySettings(container)
         if (container.wineVersion != wine) {
             Timber.i("Proton for ${container.id}: ${container.wineVersion} -> $wine")
             container.wineVersion = wine
         }
         container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        if (container.fexCoreVersion != fex) {
+            Timber.i("FEX for ${container.id}: ${container.fexCoreVersion} -> $fex")
+            container.fexCoreVersion = fex
+        }
+        container.putExtra(FEX_EXTRA, ContainerUtils.FEXCORE_TUNED)
+        if (!isDxvkApplied(container)) {
+            container.dxWrapperConfig = newerTunedDxvk(container.dxWrapperConfig.orEmpty())
+            container.putExtra(DXVK_EXTRA, ContainerUtils.DXVK_TUNED)
+        }
         if (!isVideoMemoryApplied(container)) {
             container.dxWrapperConfig = limitedVideoMemory(container.dxWrapperConfig.orEmpty())
             container.putExtra(VIDEO_MEMORY_EXTRA, Container.DEFAULT_VIDEO_MEMORY)
@@ -193,6 +242,7 @@ object SpeedDefaultsUpdate {
     internal fun settings(container: Container): Map<String, String> = mapOf(
         WINE to container.wineVersion.orEmpty(),
         DXVK to dxvkVersion(container.dxWrapperConfig.orEmpty()),
+        FEX to container.fexCoreVersion.orEmpty(),
         PRESET to container.fexCorePreset.orEmpty(),
         CORES to container.getCPUList(false).orEmpty(),
         VIDEO_MEMORY to KeyValueSet(container.dxWrapperConfig.orEmpty()).get(MAX_DEVICE_MEMORY),
@@ -200,8 +250,10 @@ object SpeedDefaultsUpdate {
 
     /** Settings chosen while the update is still waiting are the user's: the update leaves those alone. */
     internal fun keepChanges(container: Container, before: Map<String, String>) {
-        // A Proton picked before the newer build arrived is a choice too.
+        // A version picked before the newer build arrived is a choice too.
         if (before[WINE] != container.wineVersion.orEmpty()) container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        if (before[DXVK] != settings(container)[DXVK]) container.putExtra(DXVK_EXTRA, ContainerUtils.DXVK_TUNED)
+        if (before[FEX] != container.fexCoreVersion.orEmpty()) container.putExtra(FEX_EXTRA, ContainerUtils.FEXCORE_TUNED)
         if (before[VIDEO_MEMORY] != settings(container)[VIDEO_MEMORY]) {
             container.putExtra(VIDEO_MEMORY_EXTRA, Container.DEFAULT_VIDEO_MEMORY)
         }
@@ -226,6 +278,14 @@ object SpeedDefaultsUpdate {
     /** The previous tuned build becomes the current one; any other Proton stays. */
     internal fun newerTunedWine(wineVersion: String, default: String = DefaultVersion.WINE_VERSION): String =
         if (wineVersion == ContainerUtils.PROTON_TUNED_PREVIOUS) updatedWine(wineVersion, default) else wineVersion
+
+    internal fun newerTunedFex(version: String, default: String = DefaultVersion.FEXCORE): String =
+        if (version == ContainerUtils.FEXCORE_TUNED_PREVIOUS && default == ContainerUtils.FEXCORE_TUNED) default else version
+
+    internal fun newerTunedDxvk(dxConfig: String, default: String = DefaultVersion.DXVK): String {
+        if (dxvkVersion(dxConfig) != ContainerUtils.DXVK_TUNED_PREVIOUS || default != ContainerUtils.DXVK_TUNED) return dxConfig
+        return KeyValueSet(dxConfig).apply { put("version", default) }.toString()
+    }
 
     internal fun updatedDxConfig(dxConfig: String, driverConfig: String, default: String = DefaultVersion.DXVK): String {
         val config = KeyValueSet(dxConfig)
