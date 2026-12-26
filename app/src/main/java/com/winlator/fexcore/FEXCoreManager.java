@@ -107,16 +107,38 @@ public final class FEXCoreManager {
         "  }\n}\n";
 
     /**
-     * Battle.net's launcher runs its browser in several processes at once. FEX loads code caches into the memory of
-     * each one, which ended the whole app; it only runs without them, all other options stay the container's.
+     * Battle.net's own programs. The browser runs in several processes at once and FEX loads code caches into the
+     * memory of each one, which ended the whole app, so they run without them. They keep the full x86 memory ordering
+     * of the Compatibility preset, which the games started from the launcher do without ({@link #relaxForBattleNetGames}).
      */
-    private static final String[] UNCACHED_APP_CONFIG_EXE_NAMES = {
+    private static final String[] BATTLE_NET_APP_CONFIG_EXE_NAMES = {
         "Battle.net.exe",
         "Battle.net Launcher.exe",
         "Battle.net Helper.exe",
+        "Agent.exe",
     };
 
-    static final String UNCACHED_APP_CONFIG_CONTENT = "{\n  \"Config\": {\n    \"EnableCodeCachingWIP\": \"0\"\n  }\n}\n";
+    static final String BATTLE_NET_APP_CONFIG_CONTENT =
+        "{\n  \"Config\": {\n" +
+        "    \"Multiblock\": \"1\",\n" +
+        "    \"X87ReducedPrecision\": \"0\",\n" +
+        "    \"TSOEnabled\": \"1\",\n" +
+        "    \"VectorTSOEnabled\": \"1\",\n" +
+        "    \"MemcpySetTSOEnabled\": \"1\",\n" +
+        "    \"HalfBarrierTSOEnabled\": \"1\",\n" +
+        "    \"EnableCodeCachingWIP\": \"0\"\n" +
+        "  }\n}\n";
+
+    /**
+     * The container of Battle.net is on the Compatibility preset for the launcher, and every game it starts got the
+     * same: ordering on vector and block copies costs the most and games hardly ever rely on it. Ordinary memory
+     * accesses stay ordered. Any other preset is the user's choice and stays.
+     */
+    public static void relaxForBattleNetGames(String preset, EnvVars options) {
+        if (!FEXCorePreset.COMPATIBILITY.equals(preset)) return;
+        options.put("FEX_VECTORTSOENABLED", "0");
+        options.put("FEX_MEMCPYSETTSOENABLED", "0");
+    }
 
     private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
 
@@ -190,8 +212,8 @@ public final class FEXCoreManager {
             for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
                 FileUtils.writeString(new File(appConfigDir, exeName + ".json"), PROTECTED_APP_CONFIG_CONTENT);
             }
-            for (String exeName : UNCACHED_APP_CONFIG_EXE_NAMES) {
-                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), UNCACHED_APP_CONFIG_CONTENT);
+            for (String exeName : BATTLE_NET_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), BATTLE_NET_APP_CONFIG_CONTENT);
             }
 
             return baseDir;
@@ -219,7 +241,7 @@ public final class FEXCoreManager {
                 return exeName;
             }
         }
-        for (String exeName : UNCACHED_APP_CONFIG_EXE_NAMES) {
+        for (String exeName : BATTLE_NET_APP_CONFIG_EXE_NAMES) {
             if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
                 return exeName;
             }
@@ -230,7 +252,7 @@ public final class FEXCoreManager {
     /** Whether an image file name (no directory) runs with its own FEX app config, which turns code caching off. */
     public static boolean hasOwnAppConfig(String fileName) {
         if (fileName == null) return false;
-        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES, UNCACHED_APP_CONFIG_EXE_NAMES}) {
+        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES, BATTLE_NET_APP_CONFIG_EXE_NAMES}) {
             for (String exeName : names) {
                 if (exeName.equalsIgnoreCase(fileName)) return true;
             }

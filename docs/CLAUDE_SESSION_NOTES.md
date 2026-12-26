@@ -157,6 +157,17 @@ Short state so a lost conversation context costs one file read, not a transcript
   out again. `DXVKHelper.LAUNCHER_OPTIONS` limits Battle.net.exe alone to 60 frames a second.
 - "Last Wine log" in a saved log can be from an earlier session: look at its date and the session's WINEDEBUG.
 
+## Black Ops 4 (2026-12-26, never run here: no copy of the game)
+
+- It maps gdi32.dll itself and calls into the copy (wine bug 47320). In our Proton that jumped to address 0: a copy the
+  loader didn't load never got its ARM64EC dispatcher pointers. Fixed by Proton patch 0025, which is in no build yet
+  (published is tuned-8). Checked under qemu with `tools/proton/tests/self-mapped-images.c`: tests 1, 2, 14 and 15 crash
+  without it and pass with it. The build workflow overwrites its release: raise VERSION_CODE before pushing tools/proton.
+- Still open: reading a DLL as a plain file shows an ARM64 one (the same on Windows on ARM), and hooks written over an
+  ARM64EC method found through a vtable (mmdevapi, d3d11) end in c000001d. The second is what stops the Shield client on
+  another app. `hybrid_patchable` on those methods would fix it, at a small cost for every D3D call.
+- `FEXCoreManager.relaxForBattleNetGames`: games started from the launcher no longer get its full Compatibility ordering.
+
 ## Battle.net in the library (2026-12-26, after upstream PR #1750)
 
 - Code: `battlenet/`. A Battle.net game is a library item `BATTLE_NET_<id>` (id = its launch code as a number, 0 = the

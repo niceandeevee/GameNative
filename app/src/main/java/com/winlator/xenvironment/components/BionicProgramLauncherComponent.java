@@ -281,6 +281,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         EnvVars fexPreset = FEXCorePresetManager.getEnvVars(context, fexcorePreset, container);
         boolean fexContainerConfig = wineInfo.isArm64EC() && container != null;
         EnvVars fexConfig = fexContainerConfig ? FEXCoreManager.takeAppConfigOptions(fexPreset) : new EnvVars();
+        if (fexContainerConfig && app.gamenative.battlenet.BattleNetHost.INSTANCE.isHost(container)) {
+            FEXCoreManager.relaxForBattleNetGames(fexcorePreset, fexConfig);
+        }
         envVars.putAll(fexPreset);
 
 

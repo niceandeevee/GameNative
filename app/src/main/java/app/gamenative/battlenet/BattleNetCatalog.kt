@@ -215,7 +215,6 @@ object BattleNetCatalog {
             iconUrl = "https://blznav.akamaized.net/img/games/logo-codbo4-7794ee86f3e8be3e.png",
             heroUrl = "https://bnetproduct-a.akamaihd.net/5d/411c53766cdf6155fcc952f79f304b4a-prod-mobile-bg.jpg",
             publisher = ACTIVISION,
-            blocksWine = true,
         ),
         BattleNetProduct(
             code = "ODIN",
@@ -243,7 +242,6 @@ object BattleNetCatalog {
             coverUrl = steamCover(1985810),
             heroUrl = steamHero(1985810),
             publisher = ACTIVISION,
-            blocksWine = true,
         ),
         BattleNetProduct(
             code = "FORE",

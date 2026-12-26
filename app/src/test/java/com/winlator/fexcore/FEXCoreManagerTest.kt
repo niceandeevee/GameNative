@@ -90,6 +90,20 @@ class FEXCoreManagerTest {
     fun `battle net runs without code caches and keeps every other option`() {
         assertTrue(FEXCoreManager.hasOwnAppConfig("Battle.net.exe"))
         assertTrue(FEXCoreManager.hasOwnAppConfig("battle.net launcher.exe"))
-        assertEquals(mapOf("EnableCodeCachingWIP" to "0"), configOf(FEXCoreManager.UNCACHED_APP_CONFIG_CONTENT))
+        val launcher = configOf(FEXCoreManager.BATTLE_NET_APP_CONFIG_CONTENT)
+        assertEquals("0", launcher["EnableCodeCachingWIP"])
+        assertEquals("1", launcher["VectorTSOEnabled"])
+        assertEquals("1", launcher["MemcpySetTSOEnabled"])
+    }
+
+    @Test
+    fun `games started from Battle_net only lose the ordering that costs the most`() {
+        val options = EnvVars("FEX_TSOENABLED=1 FEX_VECTORTSOENABLED=1 FEX_MEMCPYSETTSOENABLED=1")
+        FEXCoreManager.relaxForBattleNetGames(FEXCorePreset.INTERMEDIATE, options)
+        assertEquals("1", options.get("FEX_VECTORTSOENABLED"))
+        FEXCoreManager.relaxForBattleNetGames(FEXCorePreset.COMPATIBILITY, options)
+        assertEquals("1", options.get("FEX_TSOENABLED"))
+        assertEquals("0", options.get("FEX_VECTORTSOENABLED"))
+        assertEquals("0", options.get("FEX_MEMCPYSETTSOENABLED"))
     }
 }
