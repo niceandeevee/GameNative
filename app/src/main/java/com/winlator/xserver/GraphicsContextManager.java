@@ -114,4 +114,8 @@ public class GraphicsContextManager extends XResourceManager {
             }
         }
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < graphicsContexts.size(); i++) action.accept(graphicsContexts.keyAt(i));
+    }
 }

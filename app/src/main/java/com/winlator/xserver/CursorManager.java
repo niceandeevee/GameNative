@@ -49,4 +49,8 @@ public class CursorManager extends XResourceManager {
             if (visible) cursor.cursorImage.drawAlphaMaskedBitmap(foreRed, foreGreen, foreBlue, backRed, backGreen, backBlue, cursor.sourceImage, cursor.maskImage);
         }
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < cursors.size(); i++) action.accept(cursors.keyAt(i));
+    }
 }

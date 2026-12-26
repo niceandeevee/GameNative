@@ -152,6 +152,11 @@ Short state so a lost conversation context costs one file read, not a transcript
 - One-time moves in `SpeedDefaultsUpdate`: `tunedProtonUpdate`, `tunedDxvkUpdate`, `tunedFexUpdate`, `videoMemoryUpdate`.
 - The user did not want saved custom presets changed (L2 cache off): leave them alone.
 
+- Its window stopped after 15 minutes of downloading, with every process alive: Wine takes 5 X ids per frame drawn
+  through a device context, the launcher drew 839000 frames, and a client has 2^22 ids. `XCMiscExtension` hands freed ids
+  out again. `DXVKHelper.LAUNCHER_OPTIONS` limits Battle.net.exe alone to 60 frames a second.
+- "Last Wine log" in a saved log can be from an earlier session: look at its date and the session's WINEDEBUG.
+
 ## Battle.net in the library (2026-12-26, after upstream PR #1750)
 
 - Code: `battlenet/`. A Battle.net game is a library item `BATTLE_NET_<id>` (id = its launch code as a number, 0 = the

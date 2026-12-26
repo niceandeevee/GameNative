@@ -387,4 +387,8 @@ public class WindowManager extends XResourceManager {
             onWindowModificationListeners.get(i).onModifyWindowProperty(window, property);
         }
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < windows.size(); i++) action.accept(windows.keyAt(i));
+    }
 }

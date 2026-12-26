@@ -151,6 +151,7 @@ import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineComputerName
 import app.gamenative.utils.WineFonts
+import app.gamenative.utils.WineLog
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -3771,7 +3772,6 @@ private fun setupXEnvironment(
         )
     }
     // capture debug output to file if Wine logging is enabled
-    var logFile: File? = null
     val captureLogs = enableWineDebug
     ProcessHelper.echoToLogcat = captureLogs || diagnostics
     if (!captureLogs && !diagnostics) {
@@ -3781,28 +3781,8 @@ private fun setupXEnvironment(
             if (!envVars.has(name)) envVars.put(name, value)
         }
     }
-    if (captureLogs) {
-        val wineLogDir = File(context.getExternalFilesDir(null), "wine_logs")
-        wineLogDir.mkdirs()
-        logFile = File(wineLogDir, "wine_debug.log")
-        if (logFile.exists()) logFile.delete()
-    }
-
-    // One stream for the session: appendText opened and closed the file for every line, tens of
-    // thousands of times with +loaddll, slowing the pump that drains Wine's output while it boots.
-    // Unbuffered, so nothing is lost if the process dies.
-    val logStream = if (captureLogs) logFile?.let { f ->
-        runCatching { java.io.FileOutputStream(f, true) }.getOrNull()
-    } else null
-    ProcessHelper.addDebugCallback { line ->
-        if (logStream != null) {
-            try {
-                logStream.write((line + "\n").toByteArray())
-            } catch (e: java.io.IOException) {
-                // Disk full or the file was removed: keep the session going.
-            }
-        }
-    }
+    val wineLog = WineLog.start(context, captureLogs)
+    ProcessHelper.addDebugCallback { line -> wineLog?.write(line) }
 
     val rootPath = imageFs.getRootDir().getPath()
     FileUtils.clear(imageFs.getTmpDir())

@@ -165,7 +165,7 @@ fun SettingsGroupDebug() {
                         SteamContainerLogs.writeTo(outputStream, File(com.winlator.xenvironment.ImageFs.find(context).rootDir, "home"))
                     }.onFailure { outputStream.write("\n\n===== Steam logs: could not read ($it) =====\n".toByteArray()) }
                     wineLog?.let { file ->
-                        outputStream.write("\n\n===== Last Wine log (${file.length()} bytes) =====\n".toByteArray())
+                        outputStream.write("\n\n===== Last Wine log (${file.length()} bytes, written until ${java.util.Date(file.lastModified())}) =====\n".toByteArray())
                         java.io.RandomAccessFile(file, "r").use { raf ->
                             val start = (raf.length() - WINE_LOG_TAIL_BYTES).coerceAtLeast(0L)
                             raf.seek(start)

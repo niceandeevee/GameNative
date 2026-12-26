@@ -60,4 +60,8 @@ public class PixmapManager extends XResourceManager {
         Pixmap maskPixmap = maskPixmapId != 0 ? getPixmap(maskPixmapId) : null;
         return colorPixmap != null ? colorPixmap.toBitmap(maskPixmap) : null;
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < pixmaps.size(); i++) action.accept(pixmaps.keyAt(i));
+    }
 }

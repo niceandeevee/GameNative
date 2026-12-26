@@ -174,6 +174,39 @@ class ContainerStorageManagerUiState internal constructor(
         }
     }
 
+    val logBytes: Long
+        get() = appFiles?.items?.find { it.kind == app.gamenative.utils.AppFilesInventory.Kind.LOGS }?.bytes ?: 0L
+
+    var confirmLogRemoval by mutableStateOf(false)
+        private set
+
+    fun requestLogRemoval() {
+        if (!isCleaningAppFiles && logBytes > 0L) confirmLogRemoval = true
+    }
+
+    fun dismissLogRemoval() {
+        confirmLogRemoval = false
+    }
+
+    fun confirmLogRemoval() {
+        confirmLogRemoval = false
+        scope.launch {
+            isCleaningAppFiles = true
+            try {
+                val freed = withContext(Dispatchers.IO) { app.gamenative.utils.AppFilesInventory.deleteLogs(appContext) }
+                SnackbarManager.show(appContext.getString(R.string.app_files_cleaned, StorageUtils.formatBinarySize(freed)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Deleting the logs failed")
+                SnackbarManager.show(e.message ?: appContext.getString(R.string.container_storage_unknown_error))
+            } finally {
+                isCleaningAppFiles = false
+                refresh()
+            }
+        }
+    }
+
     /** A Proton build or game folder waiting for the user to confirm its removal (isProton tells which). */
     var pendingFolderRemoval by mutableStateOf<Pair<Boolean, app.gamenative.utils.AppFilesInventory.Folder>?>(null)
         private set
@@ -603,6 +636,22 @@ fun ContainerStorageManagerTransientUi(
             },
             dismissButton = {
                 RingTextButton(onClick = state::dismissRemovedFeatureCleanup) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    if (state.confirmLogRemoval) {
+        FocusAlertDialog(
+            onDismissRequest = state::dismissLogRemoval,
+            title = { Text(stringResource(R.string.app_files_logs_title)) },
+            text = { Text(stringResource(R.string.app_files_logs_message, StorageUtils.formatBinarySize(state.logBytes))) },
+            confirmButton = {
+                RingTextButton(onClick = state::confirmLogRemoval) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                RingTextButton(onClick = state::dismissLogRemoval) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -1191,6 +1240,17 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
+            if (state.logBytes >= MIN_LOG_BYTES && !state.isCleaningAppFiles) {
+                Spacer(modifier = Modifier.height(6.dp))
+                StorageActionButton(
+                    text = stringResource(R.string.app_files_logs_action, StorageUtils.formatBinarySize(state.logBytes)),
+                    icon = Icons.Default.Delete,
+                    onClick = state::requestLogRemoval,
+                    enabled = !state.isMoving && !state.isLoading,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
             if (report.cleanableBytes > 0L || state.isCleaningAppFiles) {
                 Spacer(modifier = Modifier.height(6.dp))
                 StorageActionButton(
@@ -1209,6 +1269,9 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
         }
     }
 }
+
+/** Folders alone take a few KB. */
+private const val MIN_LOG_BYTES = 64 * 1024L
 
 @Composable
 private fun FolderSection(

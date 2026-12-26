@@ -28,6 +28,28 @@ public class ResourceIDs {
         return (value | idMask) == (idBase | idMask);
     }
 
+    /**
+     * The longest run of ids of the client at [idBase] not in [used], which must be sorted: {first, count}. Count is
+     * 0 when none is free. The base itself is never handed out.
+     */
+    static int[] longestFree(int idBase, int idMask, int[] used) {
+        int start = idBase + 1, end = idBase + idMask;
+        int bestStart = 0, bestCount = 0;
+        for (int id : used) {
+            if (id < start || id > end) continue;
+            if (id - start > bestCount) {
+                bestStart = start;
+                bestCount = id - start;
+            }
+            start = id + 1;
+        }
+        if (end - start + 1 > bestCount) {
+            bestStart = start;
+            bestCount = end - start + 1;
+        }
+        return new int[]{bestStart, bestCount};
+    }
+
     public synchronized void free(Integer idBase) {
         idBases.add(idBase);
     }

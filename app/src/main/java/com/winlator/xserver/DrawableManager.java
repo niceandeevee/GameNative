@@ -56,4 +56,8 @@ public class DrawableManager extends XResourceManager implements XResourceManage
     public SparseArray<Drawable> all(){
         return drawables;
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < drawables.size(); i++) action.accept(drawables.keyAt(i));
+    }
 }

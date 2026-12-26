@@ -97,11 +97,18 @@ public class DXVKHelper {
         // resolves a bare "/data/..." against the current drive (C:), so the path goes through z: (/).
         // Without this, Black Ops on async-1.10.3 saw ~4 GB of texture memory instead of the 1 GB cap,
         // loaded full-resolution textures and ran its 32-bit address space out in the intro movie.
-        writeConfigFile(dxvkConfigFile, content.toString());
+        writeConfigFile(dxvkConfigFile, content + LAUNCHER_OPTIONS);
         envVars.put("DXVK_CONFIG_FILE", toWinePath(imageFs.getRootDir(), dxvkConfigFile));
         if (content.length() > 0) envVars.put("DXVK_CONFIG", content.toString());
         else envVars.remove("DXVK_CONFIG");
     }
+
+    /**
+     * Battle.net redraws its window as fast as it can, 900 times a second while it downloads. The section holds for
+     * that program alone and must stay last in the file; games it starts keep their own frame rate. Options in
+     * DXVK_CONFIG are read after the file, so a limit set there wins.
+     */
+    static final String LAUNCHER_OPTIONS = "; [Battle.net.exe]; dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60";
 
     static int defaultCompilerThreads(int cores) {
         return Math.max(1, cores - 2);

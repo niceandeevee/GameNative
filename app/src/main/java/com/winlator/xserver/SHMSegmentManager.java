@@ -31,4 +31,8 @@ public class SHMSegmentManager {
     public ByteBuffer getData(int xid) {
         return shmSegments.get(xid);
     }
+
+    void forEachId(java.util.function.IntConsumer action) {
+        for (int i = 0; i < shmSegments.size(); i++) action.accept(shmSegments.keyAt(i));
+    }
 }

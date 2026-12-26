@@ -137,6 +137,24 @@ object AppFilesInventory {
         }
     }
 
+    /** Folders with nothing but logs, under the app's external files folder. */
+    private val LOG_DIRS = setOf("wine_logs", "crash_logs")
+
+    /** Deletes the logs; returns the bytes freed. The Wine log of a game that is running stays. */
+    fun deleteLogs(context: Context): Long {
+        val root = context.getExternalFilesDir(null) ?: return 0L
+        val inUse = if (app.gamenative.PluviaApp.xEnvironment != null) WineLog.file(context) else null
+        if (inUse == null) WineLog.closeCurrent()
+        var freed = 0L
+        LOG_DIRS.flatMap { File(root, it).listFiles().orEmpty().toList() }.forEach { f ->
+            if (f == inUse) return@forEach
+            val size = if (f.isDirectory) dirSize(f) else (defaultStatter.stat(f.path)?.allocated ?: f.length())
+            if (com.winlator.core.FileUtils.delete(f)) freed += size
+        }
+        Timber.i("Deleted %d bytes of logs", freed)
+        return freed
+    }
+
     /** Bucket for a path under the app's external folder (Android/data/<package>, [rel] uses '/'). */
     internal fun classifyExternal(rel: String): Kind {
         val parts = rel.split('/')
@@ -144,7 +162,7 @@ object AppFilesInventory {
             if (parts[1] == "GOG" || parts[1] == "Epic" || parts[1] == "Amazon" || parts[1] == "debug_reports") return Kind.REMOVED_FEATURES
             if (parts.size >= 3 && parts[1] == "wine_logs" && parts[2].startsWith("debug_run_")) return Kind.REMOVED_FEATURES
         }
-        return if (rel.contains("log")) Kind.LOGS else Kind.OTHER
+        return if (parts.size >= 2 && parts[0] == "files" && parts[1] in LOG_DIRS) Kind.LOGS else Kind.OTHER
     }
 
     /** Store ids whose containers belong to the removed GOG / Epic / Amazon support. */

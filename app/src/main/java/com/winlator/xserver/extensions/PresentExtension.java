@@ -270,6 +270,12 @@ public class PresentExtension implements Extension {
     @Override
     public byte getFirstErrorId() { return firstErrorId; }
 
+    public void forEachId(java.util.function.IntConsumer action) {
+        synchronized (events) {
+            for (int i = 0; i < events.size(); i++) action.accept(events.keyAt(i));
+        }
+    }
+
     /** Drops the event selections of a closed connection; their event ids can be handed out again. */
     public void onClientDisconnected(XClient client) {
         synchronized (events) {

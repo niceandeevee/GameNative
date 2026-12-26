@@ -18,6 +18,15 @@ class DXVKHelperTest {
         )
     }
 
+    /** The section must come last: every option after it would hold for Battle.net alone. */
+    @Test
+    fun launcherLimitIsASectionAfterTheGamesOptions() {
+        assertEquals(
+            "dxgi.maxDeviceMemory = 1024\n[Battle.net.exe]\ndxgi.maxFrameRate = 60\nd3d9.maxFrameRate = 60\n",
+            DXVKHelper.toConfigFileContent("dxgi.maxDeviceMemory = 1024" + DXVKHelper.LAUNCHER_OPTIONS),
+        )
+    }
+
     @Test
     fun winePathIsRelativeToTheImagefsDrive() {
         val root = Files.createTempDirectory("imagefs").toFile()

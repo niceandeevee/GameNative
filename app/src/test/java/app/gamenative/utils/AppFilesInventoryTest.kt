@@ -118,6 +118,7 @@ class AppFilesInventoryTest {
         assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classifyExternal("files/debug_reports/r.zip"))
         assertEquals(AppFilesInventory.Kind.REMOVED_FEATURES, AppFilesInventory.classifyExternal("files/wine_logs/debug_run_24240.log"))
         assertEquals(AppFilesInventory.Kind.LOGS, AppFilesInventory.classifyExternal("files/wine_logs/wine_24240.log"))
+        assertEquals(AppFilesInventory.Kind.OTHER, AppFilesInventory.classifyExternal("files/Steam/common/x/dialogue.pak"))
     }
 
     @Test

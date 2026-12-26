@@ -78,6 +78,12 @@ public class SyncExtension implements Extension {
         }
     }
 
+    public void forEachId(java.util.function.IntConsumer action) {
+        synchronized (fences) {
+            for (int i = 0; i < fences.size(); i++) action.accept(fences.keyAt(i));
+        }
+    }
+
     /** Destroys the fences of a closed connection; their ids can be handed out again. */
     public void onClientDisconnected(XClient client) {
         synchronized (fences) {

@@ -1083,6 +1083,9 @@
     <string name="app_files_leftovers_message">Deletes %1$s left by features this version no longer has: GOG, Epic and Amazon games (including copies on any storage), logins, manifests and containers; EA and Rockstar launcher files, cloud-save backups and the Rockstar Social Club runtime; Box64, WoWBox64, glibc and x86_64 Wine/Proton; the removed Steam client modes, Steam Controller, boot ads, analytics, in-app updater and AI support files; and graphics driver downloads this version no longer lists. This version can\'t use any of it. Steam games, their containers and saves are not touched. This can\'t be undone.</string>
     <string name="app_files_leftovers_button">Remove</string>
     <string name="app_files_kind_app_cache">App cache</string>
+    <string name="app_files_logs_action">Delete logs (%1$s)</string>
+    <string name="app_files_logs_title">Delete logs?</string>
+    <string name="app_files_logs_message">Frees %1$s: the Wine debug log and crash reports. Save any you still want to send first, under Settings, Debug.</string>
     <string name="app_files_kind_logs">Logs</string>
     <string name="app_files_kind_other">Other (settings, databases, misc.)</string>
     <string name="container_storage_leftovers_button">Remove %1$d leftover containers (%2$s)</string>

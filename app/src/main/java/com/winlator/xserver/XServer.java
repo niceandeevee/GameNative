@@ -15,6 +15,7 @@ import com.winlator.xserver.extensions.GenericEventExtension;
 import com.winlator.xserver.extensions.MITSHMExtension;
 import com.winlator.xserver.extensions.PresentExtension;
 import com.winlator.xserver.extensions.SyncExtension;
+import com.winlator.xserver.extensions.XCMiscExtension;
 import com.winlator.xserver.extensions.XInput2Extension;
 
 import java.nio.charset.Charset;
@@ -501,6 +502,27 @@ public class XServer {
         return true;
     }
 
+    /** Free resource ids of the client at [idBase]: {first, count}, count 0 when there are none. */
+    public int[] findFreeResourceIds(int idBase) {
+        java.util.TreeSet<Integer> used = new java.util.TreeSet<>();
+        java.util.function.IntConsumer add = id -> {
+            if (resourceIDs.isInInterval(id, idBase)) used.add(id);
+        };
+        try (XLock lock = lockAll()) {
+            windowManager.forEachId(add);
+            pixmapManager.forEachId(add);
+            drawableManager.forEachId(add);
+            graphicsContextManager.forEachId(add);
+            cursorManager.forEachId(add);
+            if (shmSegmentManager != null) shmSegmentManager.forEachId(add);
+        }
+        PresentExtension present = getExtension(PresentExtension.MAJOR_OPCODE);
+        if (present != null) present.forEachId(add);
+        SyncExtension sync = getExtension(SyncExtension.MAJOR_OPCODE);
+        if (sync != null) sync.forEachId(add);
+        return ResourceIDs.longestFree(idBase, resourceIDs.idMask, used.stream().mapToInt(Integer::intValue).toArray());
+    }
+
     private void registerExtension(Extension ext, int[] nextEventId, int[] nextErrorId) {
         if (ext.getNumEvents() > 0) {
             ext.setFirstEventId((byte) nextEventId[0]);
@@ -518,6 +540,7 @@ public class XServer {
         int[] nextErrorId = {128};
 
         registerExtension(new BigReqExtension(),    nextEventId, nextErrorId);
+        registerExtension(new XCMiscExtension(),    nextEventId, nextErrorId);
         registerExtension(new MITSHMExtension(),    nextEventId, nextErrorId);
         registerExtension(new DRI3Extension(),      nextEventId, nextErrorId);
         registerExtension(new PresentExtension(),   nextEventId, nextErrorId);
