@@ -9,7 +9,8 @@ object Gain {
     const val MAX = 4f
     const val DEFAULT = 2f
     const val STEP = 0.25f
-    const val KEY = "gain"
+    private const val KEY = "gain"
+    private const val KEY_WHOLE_SCREEN = "wholeScreen"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences("brighter", Context.MODE_PRIVATE)
@@ -18,6 +19,12 @@ object Gain {
 
     fun save(context: Context, gain: Float) =
         prefs(context).edit().putFloat(KEY, gain.coerceIn(MIN, MAX)).apply()
+
+    /** Whether to boost the whole phone; false once this phone has turned out not to allow it. */
+    fun wholeScreen(context: Context) =
+        CaptureExclusion.isSupported && prefs(context).getBoolean(KEY_WHOLE_SCREEN, true)
+
+    fun useSingleApp(context: Context) = prefs(context).edit().putBoolean(KEY_WHOLE_SCREEN, false).apply()
 
     /**
      * Gain for an overlay blended at [opacity] over the original picture so the result is [wanted]

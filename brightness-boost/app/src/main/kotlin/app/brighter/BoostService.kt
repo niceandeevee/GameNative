@@ -34,7 +34,7 @@ import android.widget.Toast
 import java.util.function.Consumer
 
 /**
- * Captures one app and shows it, brightened, in an HDR layer on top of itself. Frames stay in graphics
+ * Captures the screen, or one app, and shows it, brightened, in an HDR layer on top of itself. Frames stay in graphics
  * memory and are never saved or sent anywhere.
  */
 class BoostService : Service() {
@@ -46,10 +46,9 @@ class BoostService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var pipe: FramePipe? = null
-    private var hasFrame = false
+    private var wholeScreen = false
 
     private var overlay: SurfaceView? = null
-    private var marker: MarkerView? = null
     private var opacity = 0.8f
     private var captureWidth = 0
     private var captureHeight = 0
@@ -89,6 +88,7 @@ class BoostService : Service() {
             getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, it)
         } ?: return stopSelf()
         projection = granted
+        wholeScreen = intent.getBooleanExtra(EXTRA_WHOLE_SCREEN, false)
 
         display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val windowContext = createWindowContext(display, LayoutParams.TYPE_APPLICATION_OVERLAY, null)
@@ -101,8 +101,8 @@ class BoostService : Service() {
         val bounds = windows.maximumWindowMetrics.bounds
         captureWidth = bounds.width()
         captureHeight = bounds.height()
-        val frames = FramePipe(captureWidth, captureHeight, fastestRefreshRate()) {
-            main.post { hasFrame = true }
+        val frames = FramePipe(captureWidth, captureHeight, fastestRefreshRate()) { capturesItself ->
+            main.post { onChecked(capturesItself) }
         }
         pipe = frames
         virtualDisplay = granted.createVirtualDisplay(
@@ -129,20 +129,12 @@ class BoostService : Service() {
         Gain.prefs(this).registerOnSharedPreferenceChangeListener(onPrefs)
         running = true
         updateGain()
-        showMarker(windowContext)
     }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() = stopSelf()
 
-        override fun onCapturedContentResize(width: Int, height: Int) {
-            if (width <= 0 || height <= 0 || (width == captureWidth && height == captureHeight)) return
-            captureWidth = width
-            captureHeight = height
-            virtualDisplay?.resize(width, height, resources.configuration.densityDpi)
-            pipe?.resize(width, height) { virtualDisplay?.surface = it }
-            updateVisibility()
-        }
+        override fun onCapturedContentResize(width: Int, height: Int) = resizeCapture(width, height)
 
         override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
             contentVisible = isVisible
@@ -150,37 +142,24 @@ class BoostService : Service() {
         }
     }
 
-    // --- Feedback check -------------------------------------------------------------------------
-
-    private fun showMarker(context: Context) {
-        val view = MarkerView(context)
-        marker = view
-        windows.addView(view, params(MarkerView.SIZE, MarkerView.SIZE).apply { gravity = Gravity.CENTER })
-        view.viewTreeObserver.registerFrameCommitCallback { main.postDelayed(::checkMarker, MARKER_WAIT_MS) }
-        view.invalidate()
+    private fun resizeCapture(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || (width == captureWidth && height == captureHeight)) return
+        captureWidth = width
+        captureHeight = height
+        virtualDisplay?.resize(width, height, resources.configuration.densityDpi)
+        pipe?.resize(width, height) { virtualDisplay?.surface = it }
+        updateVisibility()
     }
 
-    private fun checkMarker() {
-        if (!hasFrame || !contentVisible) {
-            main.postDelayed(::checkMarker, MARKER_WAIT_MS)
-            return
+    private fun onChecked(capturesItself: Boolean) {
+        Log.i(TAG, "wholeScreen=$wholeScreen capturesItself=$capturesItself")
+        if (capturesItself) {
+            if (wholeScreen) Gain.useSingleApp(this)
+            Toast.makeText(this, R.string.pick_single_app, Toast.LENGTH_LONG).show()
+            return stopSelf()
         }
-        pipe?.snapshot { capture -> main.post { finishCheck(capture) } }
-    }
-
-    private fun finishCheck(capture: Bitmap?) {
-        val view = marker ?: return
-        if (capture == null) return stopSelf()
-        val feedback = view.isVisibleIn(capture)
-        windows.removeView(view)
-        marker = null
-        if (feedback) {
-            Toast.makeText(this, "Choose \"A single app\" instead of the entire screen", Toast.LENGTH_LONG).show()
-            stopSelf()
-        } else {
-            checkedForFeedback = true
-            updateVisibility()
-        }
+        checkedForFeedback = true
+        updateVisibility()
     }
 
     // --- Overlay --------------------------------------------------------------------------------
@@ -226,6 +205,8 @@ class BoostService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (overlay == null) return
+        if (wholeScreen) windows.maximumWindowMetrics.bounds.let { resizeCapture(it.width(), it.height()) }
         updateVisibility()
     }
 
@@ -259,7 +240,6 @@ class BoostService : Service() {
             if (display.isHdrSdrRatioAvailable) display.unregisterHdrSdrRatioChangedListener(onHeadroom)
             power.removeThermalStatusListener(onThermal)
         }
-        marker?.let(windows::removeView)
         overlay?.let(windows::removeView)
         virtualDisplay?.release()
         projection?.unregisterCallback(projectionCallback)
@@ -277,13 +257,14 @@ class BoostService : Service() {
         private const val ACTION_STOP = "stop"
         private const val EXTRA_CONSENT = "consent"
         private const val EXTRA_STEP = "step"
-        private const val MARKER_WAIT_MS = 500L
+        private const val EXTRA_WHOLE_SCREEN = "wholeScreen"
 
         var running = false
             private set
 
-        fun startIntent(context: Context, consent: Intent): Intent =
-            Intent(context, BoostService::class.java).setAction(ACTION_START).putExtra(EXTRA_CONSENT, consent)
+        fun startIntent(context: Context, consent: Intent, wholeScreen: Boolean): Intent =
+            Intent(context, BoostService::class.java).setAction(ACTION_START)
+                .putExtra(EXTRA_CONSENT, consent).putExtra(EXTRA_WHOLE_SCREEN, wholeScreen)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, BoostService::class.java).setAction(ACTION_STOP)

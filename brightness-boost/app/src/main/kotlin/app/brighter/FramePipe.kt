@@ -27,39 +27,56 @@ import kotlin.math.abs
  * A layer whose data space is RANGE_EXTENDED is shown at its declared HDR/SDR ratio times normal
  * brightness, so declaring a ratio of 2 on an ordinary frame makes it twice as bright.
  */
-class FramePipe(width: Int, height: Int, private val refreshRate: Float, private val onFirstFrame: () -> Unit) {
+class FramePipe(
+    width: Int,
+    height: Int,
+    private val refreshRate: Float,
+    /** Told once, on the frame thread, whether the capture includes this overlay. */
+    private val onChecked: (capturesItself: Boolean) -> Unit,
+) {
     private val thread = HandlerThread("frames", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
     private val releaser = Executors.newSingleThreadExecutor()
     private val transaction = SurfaceControl.Transaction()
-    private val layer = SurfaceControl.Builder().setName("Brighter frames").setFormat(PixelFormat.RGBA_8888).build()
+    private val root = SurfaceControl.Builder().setName("Brighter").build()
+    private val layer = SurfaceControl.Builder().setName("Brighter frames").setParent(root)
+        .setFormat(PixelFormat.RGBA_8888).build()
 
     // Used only on the frame thread, except while constructing.
     private var reader = newReader(width, height)
     private var frameSize: Size? = null
     private var target: Size? = null
     private var latest: HardwareBuffer? = null
+    private var dataSpace: Int? = null
+    private var visible: Boolean? = null
+    private var attached = false
+    private var checkStarted = false
     private var closed = false
 
     val surface: Surface = reader.surface
 
     /** Moves the layer into a window whose surface has just been created. */
     fun attachTo(parent: SurfaceControl) = post {
-        transaction.reparent(layer, parent)
-            .setLayer(layer, 1)
+        CaptureExclusion.apply(transaction, root)
+        transaction.reparent(root, parent)
+            .setLayer(root, 1)
+            .setVisibility(root, true)
             .setOpaque(layer, true)
             .setFrameRate(layer, refreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
             .apply()
+        attached = true
+        checkIfReady()
     }
 
     /** Detaches before the window's surface goes away. */
-    fun detach() = post { transaction.reparent(layer, null).apply() }
+    fun detach() = post { transaction.reparent(root, null).apply() }
 
     /** Shows frames that exactly fill a screen of [size]; null hides them. */
     fun showOn(size: Size?) = post {
         if (target != size) {
             target = size
-            transaction.setVisibility(layer, isVisible()).apply()
+            updateVisibility()
+            transaction.apply()
         }
     }
 
@@ -76,19 +93,43 @@ class FramePipe(width: Int, height: Int, private val refreshRate: Float, private
         old.close()
     }
 
-    /** Copies the most recent frame to memory, or gives null if there has not been one. */
-    fun snapshot(onResult: (Bitmap?) -> Unit) = post {
-        onResult(
-            latest?.let { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) }
-                ?.copy(Bitmap.Config.ARGB_8888, false),
-        )
+    /** Briefly shows [Marker] and looks for it in the capture. */
+    private fun checkIfReady() {
+        val size = frameSize ?: return
+        if (!attached || checkStarted) return
+        checkStarted = true
+        val left = (size.width - Marker.SIZE) / 2
+        val top = (size.height - Marker.SIZE) / 2
+        val marker = SurfaceControl.Builder().setName("Brighter marker").setParent(root).build()
+        val pattern = Marker.bitmap().copy(Bitmap.Config.HARDWARE, false).hardwareBuffer
+        transaction.setBuffer(marker, pattern)
+            .setPosition(marker, left.toFloat(), top.toFloat())
+            .setLayer(marker, 2)
+            .setVisibility(marker, true)
+            .addTransactionCommittedListener(handler::post) {
+                handler.postDelayed({
+                    if (!closed) {
+                        val seen = snapshot()?.let { Marker.isVisibleIn(it, left, top) } ?: true
+                        onChecked(seen)
+                        transaction.reparent(marker, null).apply()
+                    }
+                    marker.release()
+                    pattern.close()
+                }, CHECK_WAIT_MS)
+            }
+            .apply()
     }
+
+    private fun snapshot(): Bitmap? =
+        latest?.let { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) }
+            ?.copy(Bitmap.Config.ARGB_8888, false)
 
     fun close() {
         post {
             closed = true
-            transaction.reparent(layer, null).apply()
+            transaction.reparent(root, null).apply()
             layer.release()
+            root.release()
             reader.close()
             latest?.close()
             releaser.shutdown()
@@ -116,17 +157,19 @@ class FramePipe(width: Int, height: Int, private val refreshRate: Float, private
         val buffer = image.hardwareBuffer ?: return image.close()
 
         val ready = image.fence
-        val first = frameSize == null
         frameSize = Size(image.width, image.height)
-        transaction
-            .setBuffer(layer, buffer, ready) { released -> recycle(image, released) }
-            .setDataSpace(layer, extended(image.dataSpace))
-            .setVisibility(layer, isVisible())
-            .apply()
+        transaction.setBuffer(layer, buffer, ready) { released -> recycle(image, released) }
+        val space = extended(image.dataSpace)
+        if (space != dataSpace) {
+            dataSpace = space
+            transaction.setDataSpace(layer, space)
+        }
+        updateVisibility()
+        transaction.apply()
         ready.close() // The transaction keeps its own reference.
         latest?.close()
         latest = buffer
-        if (first) onFirstFrame()
+        checkIfReady()
     }
 
     /** Returns a buffer for reuse once the display has finished reading it. */
@@ -142,7 +185,19 @@ class FramePipe(width: Int, height: Int, private val refreshRate: Float, private
         }
     }
 
-    private fun isVisible(): Boolean {
+    /**
+     * Sends only real changes. Repeating a property with every frame makes the compositor refresh
+     * everything, including the capture, which would then produce frames forever on a still screen.
+     */
+    private fun updateVisibility() {
+        val show = shouldShow()
+        if (show != visible) {
+            visible = show
+            transaction.setVisibility(layer, show)
+        }
+    }
+
+    private fun shouldShow(): Boolean {
         val screen = target ?: return false
         val frame = frameSize ?: return false
         return abs(screen.width - frame.width) <= 2 && abs(screen.height - frame.height) <= 2
@@ -161,5 +216,6 @@ class FramePipe(width: Int, height: Int, private val refreshRate: Float, private
     private companion object {
         const val TAG = "Brighter"
         const val MAX_IMAGES = 6
+        const val CHECK_WAIT_MS = 500L
     }
 }

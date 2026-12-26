@@ -1,22 +1,29 @@
 # Brighter
 
-A small standalone Android app (Android 14+) that shows another app brighter than the brightness
+A small standalone Android app (Android 14+) that shows the whole phone brighter than the brightness
 slider allows. It is not part of the GameNative build.
 
 ## How it works
 
 Android has no public way to raise the panel limit, but it does let HDR content go above normal
-white. Brighter captures one app, multiplies its brightness and redraws it in an HDR window on top.
-The multiplier never exceeds the headroom the display reports (`Display.getHdrSdrRatio()`), so the
-panel's own brightness and heat limits still apply. No root, and no network permission.
+white. Brighter captures the screen and hands each frame straight back to the display compositor as
+an extended-range layer with a declared brightness ratio, so the compositor does the brightening.
+Nothing is redrawn or copied, which keeps lag and GPU use low. The ratio never exceeds what the
+display reports (`Display.getHdrSdrRatio()`), so the panel's own brightness and heat limits still
+apply. No root, and no network permission.
+
+The layer is flagged to stay out of captures; otherwise it would capture itself and turn white. That
+flag (`setSkipScreenshot`) is not in the public SDK, so it is reached through HiddenApiBypass. A
+marker is checked at every start, and if the phone ignores the flag Brighter falls back to boosting
+one app at a time.
 
 The overlay is 80% opaque because Android blocks touches through anything more opaque.
 
 ## Limits
 
-- Only the chosen app is boosted, and only while it is full screen.
 - Protected content (Netflix, banking apps) is captured as black, so it gets darker.
-- The boosted picture trails the original slightly, which can show as faint ghosting in motion.
+- The boosted picture is at least one frame behind the original, which can show in fast motion.
+- The keyboard, notification shade and status bar sit above the overlay and are not boosted.
 - There is little or no headroom left when the phone is already at sunlight brightness or hot.
 - Boosting pauses when Android reports severe overheating.
 

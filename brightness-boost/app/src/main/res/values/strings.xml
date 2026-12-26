@@ -1,1 +1,5 @@
-<resources><string name="app_name">Brighter</string></resources>
+<resources>
+    <string name="app_name">Brighter</string>
+    <string name="mode_whole_screen">Boosts the whole phone. Android asks for permission to share the screen; nothing is saved or sent anywhere.</string>
+    <string name="pick_single_app">This phone can only boost one app at a time. When Android asks, choose \"A single app\", not the entire screen.</string>
+</resources>

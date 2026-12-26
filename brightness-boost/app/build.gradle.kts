@@ -20,4 +20,11 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
+    testImplementation("junit:junit:4.13.2")
+}
+
+// hiddenapibypass 6.2 supports the newest Android releases but asks for compileSdk 37, which this
+// Android Gradle plugin does not support. Nothing here uses its SDK 37 parts.
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }

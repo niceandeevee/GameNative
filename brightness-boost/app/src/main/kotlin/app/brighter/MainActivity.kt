@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var patches: PatchView
     private lateinit var gainBar: SeekBar
     private lateinit var button: Button
+    private lateinit var modeText: TextView
     private val onHeadroom = Consumer<Display> { refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,7 +71,8 @@ class MainActivity : Activity() {
             setOnClickListener { onButton() }
             column.addView(this)
         }
-        text(14f, "When Android asks, choose \"A single app\" and pick the app to brighten. It only works while that app is full screen, and protected video such as Netflix will go dark. Boosting uses more battery and heat, and long sessions raise the risk of screen burn-in.")
+        modeText = text(14f)
+        text(14f, "Protected screens such as Netflix and banking apps go dark while boosting: pull down the notifications and tap Stop. Boosting uses more battery and heat, and long sessions raise the risk of screen burn-in.")
 
         setContentView(ScrollView(this).apply {
             addView(column)
@@ -109,6 +111,7 @@ class MainActivity : Activity() {
         }
         gainText.text = "Boost target: %.2f×".format(gain)
         patches.gain = gain.coerceAtMost(maxOf(1f, headroom))
+        modeText.setText(if (Gain.wholeScreen(this)) R.string.mode_whole_screen else R.string.pick_single_app)
         button.text = when {
             BoostService.running -> "Stop boosting"
             !Settings.canDrawOverlays(this) -> "Allow display over other apps"
@@ -143,16 +146,20 @@ class MainActivity : Activity() {
 
     private fun requestCapture() {
         val manager = getSystemService(MediaProjectionManager::class.java)
+        val config = if (Gain.wholeScreen(this)) {
+            MediaProjectionConfig.createConfigForDefaultDisplay()
+        } else {
+            MediaProjectionConfig.createConfigForUserChoice()
+        }
         @Suppress("DEPRECATION")
-        startActivityForResult(
-            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice()), REQUEST_CAPTURE,
-        )
+        startActivityForResult(manager.createScreenCaptureIntent(config), REQUEST_CAPTURE)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQUEST_CAPTURE && resultCode == RESULT_OK && data != null) {
-            startForegroundService(BoostService.startIntent(this, data))
+            startForegroundService(BoostService.startIntent(this, data, Gain.wholeScreen(this)))
+            button.postDelayed(::refresh, 1000)
         }
     }
 
