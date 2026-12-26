@@ -85,6 +85,8 @@ import app.gamenative.display.GamescopeInputSink
 import app.gamenative.display.GamescopePayload
 import app.gamenative.neuralscale.NeuralScalePayload
 import app.gamenative.neuralscale.NeuralscaleSettings
+import app.gamenative.battlenet.BattleNetHost
+import app.gamenative.battlenet.BattleNetLaunch
 import app.gamenative.data.GameSource
 import app.gamenative.gamefixes.GameFixesRegistry
 import app.gamenative.gamefixes.GameInputCompatibility
@@ -1756,6 +1758,7 @@ fun XServerScreen(
     val onGuestProgramTerminated: (AndroidEvent.GuestProgramTerminated) -> Unit = {
         Timber.i("onGuestProgramTerminated")
         SteamHostStatusWatch.stop()
+        BattleNetLaunch.stopWatch()
         // steamhost quits right after reporting a failure; the session ends when its dialog is closed.
         if (steamHostFailure == null) {
             exit(ui.xServerView?.getxServer()?.winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "guest_terminated")
@@ -3857,7 +3860,12 @@ private fun setupXEnvironment(
     guestProgramLauncherComponent.setWineInfo(xServerState.value.wineInfo);
 
     var finalExecArgs: String
-    if (execArgs.isNullOrEmpty()) {
+    val battleNetCommand = BattleNetLaunch.parse(execArgs)
+    if (battleNetCommand != null) {
+        // The launcher keeps the arguments set for it in the container; a game started directly has its own.
+        val launcherArgs = container.execArgs.takeIf { battleNetCommand.exe == BattleNetHost.LAUNCHER }.orEmpty()
+        finalExecArgs = "$launcherArgs ${battleNetCommand.args}".trim()
+    } else if (execArgs.isNullOrEmpty()) {
         finalExecArgs = container.execArgs
     } else {
         finalExecArgs = execArgs
@@ -3871,7 +3879,7 @@ private fun setupXEnvironment(
     execArgsPassedToGame = false
     val startCommand = getWineStartCommand(
         context, appId, container, bootToContainer, testGraphics, appLaunchInfo, envVars,
-        guestProgramLauncherComponent, gameSource, offline, finalExecArgs,
+        guestProgramLauncherComponent, gameSource, offline, finalExecArgs, battleNetCommand,
     )
     // "explorer.exe", not "explorer": Wine's loader only finds a program without its extension through
     // start.exe /exec, an extra process whose search for "explorer.*" listed all of system32 on every launch.
@@ -4216,6 +4224,7 @@ private fun setupXEnvironment(
     try {
         environment.startEnvironmentComponents()
         if (!bootToContainer) {
+            BattleNetLaunch.parse(execArgs)?.let { BattleNetLaunch.startWatch(container, xServer.winHandler, it) }
             CoroutineScope(Dispatchers.IO).launch { GameFileDetection.ensure(context, container) }
         }
     } catch (e: Exception) {
@@ -4282,6 +4291,7 @@ private fun getWineStartCommand(
     offline: Boolean,
     /** The container's (or launch request's) extra arguments, meant for the game. */
     gameArgs: String = "",
+    battleNetCommand: BattleNetLaunch.Command? = null,
 ): String {
     val tempDir = File(container.getRootDir(), ".wine/drive_c/windows/temp")
     FileUtils.clear(tempDir)
@@ -4309,6 +4319,11 @@ private fun getWineStartCommand(
         "\"Z:/opt/apps/TestD3D.exe\""
     } else if (bootToContainer) {
         "\"wfm.exe\""
+    } else if (battleNetCommand != null) {
+        if (battleNetCommand.exe != BattleNetHost.LAUNCHER) {
+            BattleNetHost.toFile(container, battleNetCommand.exe)?.parentFile?.let { guestProgramLauncherComponent.workingDir = it }
+        }
+        return "winhandler.exe \"${battleNetCommand.exe}\""
     } else if (isCustomGame) {
         // For Custom Games, we can launch even without appLaunchInfo
         // Use the executable path from container config. If missing, try to auto-detect
@@ -4485,6 +4500,7 @@ private fun exit(
 ) {
     Timber.i("Exit called: $reason")
     ContainerAffinity.disarm()
+    BattleNetLaunch.stopWatch()
 
     if (!isExiting.compareAndSet(false, true)) {
         Timber.i("Exit already in progress, ignoring duplicate request")

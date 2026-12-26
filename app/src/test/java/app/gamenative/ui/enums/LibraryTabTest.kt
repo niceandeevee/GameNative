@@ -10,6 +10,7 @@ class LibraryTabTest {
         LibraryTab.ALL,
         LibraryTab.FAVORITES,
         LibraryTab.STEAM,
+        LibraryTab.BATTLE_NET,
         LibraryTab.LOCAL,
     )
 
@@ -28,7 +29,7 @@ class LibraryTabTest {
     @Test
     fun normalizeVisibleTabs_keepsFixedTabsVisibleAndDropsInvalidValues() {
         // GOG / RECOMMENDED were tabs in older builds: saved selections naming them are ignored
-        val result = LibraryTab.normalizeVisibleTabs("v2:UNKNOWN,GOG,RECOMMENDED", supported)
+        val result = LibraryTab.normalizeVisibleTabs("v3:UNKNOWN,GOG,RECOMMENDED", supported)
 
         assertEquals(
             listOf(
@@ -43,7 +44,7 @@ class LibraryTabTest {
     @Test
     fun normalizeVisibleTabs_migratesHiddenPreferenceFormat() {
         val result = LibraryTab.normalizeVisibleTabs(
-            "!RECOMMENDED,!ALL,!FAVORITES,!EPIC,!STEAM,!LOCAL",
+            "!RECOMMENDED,!ALL,!FAVORITES,!EPIC,!STEAM,!BATTLE_NET,!LOCAL",
             supported,
         )
 
@@ -81,8 +82,13 @@ class LibraryTabTest {
     }
 
     @Test
-    fun configurableEntries_containsOnlySteam() {
-        assertEquals(listOf(LibraryTab.STEAM), LibraryTab.configurableEntries)
+    fun configurableEntries_areTheStores() {
+        assertEquals(listOf(LibraryTab.STEAM, LibraryTab.BATTLE_NET), LibraryTab.configurableEntries)
+    }
+
+    @Test
+    fun normalizeVisibleTabs_addsBattleNetToSelectionsSavedBeforeIt() {
+        assertEquals(supported - LibraryTab.STEAM, LibraryTab.normalizeVisibleTabs("v2:ALL,FAVORITES,LOCAL", supported))
     }
 
     @Test

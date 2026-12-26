@@ -187,6 +187,20 @@ object SpeedDefaultsUpdate {
         return if (isProtonApplied(container)) wine else newerTunedWine(wine)
     }
 
+    /** The Proton the next launch of [container] uses, this update included. */
+    fun plannedWine(container: Container): String = targetWine(container)
+
+    /** Only the Proton part of the update, for a container whose old Proton is about to be removed. */
+    fun moveToPlannedWine(container: Container) {
+        val wine = targetWine(container)
+        if (container.wineVersion != wine) {
+            Timber.i("Proton for ${container.id}: ${container.wineVersion} -> $wine")
+            container.wineVersion = wine
+        }
+        container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        container.saveData()
+    }
+
     private fun targetFex(container: Container): String {
         val current = container.fexCoreVersion.orEmpty()
         return if (isFexApplied(container)) current else newerTunedFex(current)

@@ -289,7 +289,7 @@ object ContainerStorageManager {
 
 
 
-            GameSource.CUSTOM_GAME -> {
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> {
                 return@withContext Result.failure(UnsupportedOperationException("Custom games are not supported"))
             }
         }
@@ -396,7 +396,8 @@ object ContainerStorageManager {
 
 
 
-                GameSource.CUSTOM_GAME -> Result.failure(UnsupportedOperationException("Custom games are not supported"))
+                GameSource.CUSTOM_GAME, GameSource.BATTLE_NET ->
+                    Result.failure(UnsupportedOperationException("Custom games are not supported"))
             }
 
             if (result.isSuccess) {
@@ -667,7 +668,7 @@ object ContainerStorageManager {
 
 
 
-            GameSource.CUSTOM_GAME -> null
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> null
         }
     }
 
@@ -684,7 +685,7 @@ object ContainerStorageManager {
 
         val internalRoots = when (gameSource) {
             GameSource.STEAM -> listOf(SteamService.internalAppInstallPath)
-            GameSource.CUSTOM_GAME -> emptyList()
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> emptyList()
         }
 
         if (internalRoots.any { root -> isPathWithin(normalizedPath, root) }) {
@@ -704,7 +705,7 @@ object ContainerStorageManager {
                     )
                 }
 
-                GameSource.CUSTOM_GAME -> Unit
+                GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> Unit
             }
 
             inferExternalInstallRoot(gameSource, normalizedPath)?.let(::add)
@@ -722,7 +723,7 @@ object ContainerStorageManager {
     private fun inferExternalInstallRoot(gameSource: GameSource, installPath: String): String? {
         val expectedRootSegments = when (gameSource) {
             GameSource.STEAM -> listOf("Steam", "steamapps", "common")
-            GameSource.CUSTOM_GAME -> emptyList()
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> emptyList()
         }
         if (expectedRootSegments.isEmpty()) return null
 
@@ -832,6 +833,9 @@ object ContainerStorageManager {
                     known = app != null,
                 )
             }
+
+            // never has a container: its games run in the launcher's
+            GameSource.BATTLE_NET -> ResolvedGame(name = null, installPath = null, iconUrl = "", known = false)
 
             GameSource.CUSTOM_GAME -> {
                 val folderPath = CustomGameScanner.getFolderPathFromAppId(normalizedContainerId)

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.data.GameProcessInfo
+import app.gamenative.battlenet.BattleNetCatalog
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryPlayHistory
 import app.gamenative.db.dao.LibraryPlayHistoryDao
@@ -497,6 +498,13 @@ class MainViewModel @Inject constructor(
         launchAppWithArgs(context, appId, null)
     }
 
+    /** A Battle.net game runs in the launcher's container; this puts the game itself into "recently played". */
+    fun recordPlayed(appId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            libraryPlayHistoryDao.upsert(LibraryPlayHistory(appId = appId, lastPlayed = System.currentTimeMillis()))
+        }
+    }
+
     fun launchAppWithArgs(context: Context, appId: String, execArgs: String?) {
         gameSessionStartTime = System.currentTimeMillis()
         gameWindowSeen = false
@@ -540,6 +548,7 @@ class MainViewModel @Inject constructor(
                         }
                         heroFile?.let { android.net.Uri.fromFile(it).toString() } ?: ""
                     }
+                    GameSource.BATTLE_NET -> BattleNetCatalog.find(gameId)?.heroUrl.orEmpty()
                 }
             }
             setBootingSplashHeroImageUrl(heroUrl)
@@ -600,6 +609,10 @@ class MainViewModel @Inject constructor(
                 app.gamenative.ui.screen.xserver.SteamHostStatusWatch.takeFailure()
                 handleExitCloudSync(context, appId)
                 closeSync.complete()
+                if (gameSourceIsCustom(appId)) {
+                    // Battle.net may have installed or removed games
+                    PluviaApp.events.emit(AndroidEvent.LibraryInstallStatusChanged(BattleNetCatalog.LAUNCHER_ID, GameSource.BATTLE_NET))
+                }
 
                 // Prompt user to save temporary container configuration if one was applied
                 if (hadTemporaryOverride) {
@@ -620,6 +633,9 @@ class MainViewModel @Inject constructor(
             CoroutineScope(Dispatchers.IO).launch { WarpVpn.stop() }
         }
     }
+
+    private fun gameSourceIsCustom(appId: String) =
+        ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.CUSTOM_GAME
 
     private suspend fun handleExitCloudSync(context: Context, appId: String) {
         if (ContainerUtils.isLocalSavesOnly(context, appId)) {

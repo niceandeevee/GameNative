@@ -139,6 +139,7 @@ object GameFixesRegistry {
                     .firstOrNull { it[1] == path }?.get(0) ?: GAME_DRIVE_LETTER
                 path to "$letter:\\"
             }
+            GameSource.BATTLE_NET -> null // runs under its launcher's custom game id
         }
     }
 

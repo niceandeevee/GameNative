@@ -85,7 +85,7 @@ private fun calculateInstalledCount(context: android.content.Context, state: Lib
         0
     }
 
-    return steamCount + customGameCount
+    return steamCount + customGameCount + state.battleNetInstalledCount
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +110,7 @@ internal fun LibraryListPane(
         state.appInfoSortType,
         state.showSteamInLibrary,
         state.showCustomGamesInLibrary,
+        state.battleNetInstalledCount,
         state.totalAppsInFilter,
     ) {
         calculateInstalledCount(context, state)

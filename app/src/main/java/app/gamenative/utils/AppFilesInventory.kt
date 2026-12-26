@@ -40,9 +40,17 @@ object AppFilesInventory {
 
     /**
      * A Proton build or a game folder. [usedBy] names the containers using the build, or the installed game
-     * owning the folder; empty means nothing uses it. [isDefault] marks the build new containers get.
+     * owning the folder; empty means nothing uses it. [isDefault] marks the build new containers get. [movesOff]
+     * names the containers set to another build that still share this one's files; removing it moves them first.
      */
-    data class Folder(val name: String, val path: String, val bytes: Long, val usedBy: List<String>, val isDefault: Boolean = false) {
+    data class Folder(
+        val name: String,
+        val path: String,
+        val bytes: Long,
+        val usedBy: List<String>,
+        val isDefault: Boolean = false,
+        val movesOff: List<String> = emptyList(),
+    ) {
         val removable: Boolean get() = usedBy.isEmpty() && !isDefault
     }
 
@@ -370,46 +378,109 @@ object AppFilesInventory {
     private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
 
     /**
-     * Which containers use each Proton build (canonical path -> container names), and the canonical paths
-     * of the builds new containers get (the default and the one picked in settings).
+     * Which containers need each Proton build (canonical path -> containers).
+     *
+     * @param used containers set to the build
+     * @param moving containers set to another installed build whose prefix still shares this one's files: the move
+     *   to the new build's files otherwise happens at their next launch
+     * @param defaults the builds new containers get (the default and the one picked in settings)
      */
-    private fun protonUsage(context: Context): Pair<Map<String, List<String>>, Set<String>> {
+    private class ProtonUsage(
+        val used: Map<String, List<com.winlator.container.Container>>,
+        val moving: Map<String, List<com.winlator.container.Container>>,
+        val defaults: Set<String>,
+    )
+
+    private fun protonUsage(context: Context): ProtonUsage {
         val cm = com.winlator.contents.ContentsManager(context)
         cm.syncContents()
         fun pathOf(version: String?): String? = version?.takeIf { it.isNotBlank() }?.let { v ->
             runCatching { com.winlator.core.WineInfo.fromIdentifier(context, cm, v).path }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }?.let(::canonical)
         }
-        val used = HashMap<String, MutableList<String>>()
+        val used = HashMap<String, MutableList<com.winlator.container.Container>>()
+        val moving = HashMap<String, MutableList<com.winlator.container.Container>>()
         val builds = File(context.filesDir, "imagefs_shared/proton").listFiles().orEmpty().map { canonical(it.path) }
         com.winlator.container.ContainerManager(context).containers.forEach { c ->
-            val label = c.name.ifBlank { c.id }
-            val paths = linkedSetOf<String>()
-            pathOf(c.wineVersion)?.let { paths.add(it) }
-            // a container layers on the base prefix inside a build's folder; it may still be an older build's
-            c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)?.let { base ->
-                builds.firstOrNull { base == it || base.startsWith("$it/") }?.let { paths.add(it) }
-            }
-            paths.forEach { used.getOrPut(it) { mutableListOf() }.add(label) }
+            val base = c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)
+                ?.let { base -> builds.firstOrNull { base == it || base.startsWith("$it/") } }
+            val (needed, left) = protonRoles(
+                set = pathOf(c.wineVersion),
+                planned = pathOf(SpeedDefaultsUpdate.plannedWine(c)),
+                base = base,
+                isInstalled = { File(it, "bin").isDirectory },
+            )
+            needed.forEach { used.getOrPut(it) { mutableListOf() }.add(c) }
+            left.forEach { moving.getOrPut(it) { mutableListOf() }.add(c) }
         }
         val defaults = listOfNotNull(
             pathOf(com.winlator.core.DefaultVersion.WINE_VERSION),
             pathOf(runCatching { app.gamenative.PrefManager.wineVersion }.getOrNull()),
         ).toSet()
-        return used to defaults
+        return ProtonUsage(used, moving, defaults)
     }
+
+    /**
+     * The builds a container needs, and those it only has to be moved off. [set] is the build in its settings,
+     * [planned] the one its next launch moves it to by itself, [base] the one its prefix shares files with. A build
+     * is only left for one that is on the phone.
+     */
+    internal fun protonRoles(
+        set: String?,
+        planned: String?,
+        base: String?,
+        isInstalled: (String) -> Boolean,
+    ): Pair<Set<String>, Set<String>> {
+        val all = setOfNotNull(set, base)
+        val target = listOfNotNull(planned, set).firstOrNull(isInstalled) ?: return all to emptySet()
+        return setOf(target) to all - target
+    }
+
+    private fun label(container: com.winlator.container.Container): String =
+        runCatching { ContainerUtils.resolveGameName(container.id) }.getOrNull()?.takeIf { it.isNotBlank() && it != "Unknown" }
+            ?: container.name.ifBlank { container.id }
 
     /** Proton builds in the shared folder, with their size and the containers that use them. */
     private fun protonBuilds(context: Context, folderBytes: Map<String, Long>): List<Folder> {
         val dir = File(context.filesDir, "imagefs_shared/proton")
-        val (used, defaults) = runCatching { protonUsage(context) }.getOrElse {
+        val usage = runCatching { protonUsage(context) }.getOrElse {
             Timber.w(it, "Could not work out which containers use which Proton build")
             return emptyList() // without usage data nothing may be offered for removal
         }
         return dir.listFiles().orEmpty().filter { it.isDirectory && !isLink(it) }.map { f ->
             val c = canonical(f.path)
-            Folder(f.name, f.path, folderBytes["files/imagefs_shared/proton/${f.name}"] ?: 0L, used[c].orEmpty(), c in defaults)
+            Folder(
+                f.name,
+                f.path,
+                folderBytes["files/imagefs_shared/proton/${f.name}"] ?: 0L,
+                usage.used[c].orEmpty().map(::label),
+                c in usage.defaults,
+                usage.moving[c].orEmpty().map(::label),
+            )
         }.sortedByDescending { it.bytes }
+    }
+
+    /**
+     * Moves the containers that are set to another Proton but still share the files of the build at [dir] to their
+     * own build's files, which their next launch would otherwise do. Without this, removing the build costs them the
+     * registry entries of what is installed in them. False when one could not be moved.
+     */
+    fun moveContainersOff(context: Context, dir: File): Boolean {
+        val build = canonical(dir.path)
+        val containers = protonUsage(context).moving[build].orEmpty()
+        if (containers.isEmpty()) return true
+        if (app.gamenative.PluviaApp.xEnvironment != null) return false // a running game has these files open
+        val cm = com.winlator.contents.ContentsManager(context)
+        cm.syncContents()
+        return containers.all { c ->
+            val planned = com.winlator.core.WineInfo.fromIdentifier(context, cm, SpeedDefaultsUpdate.plannedWine(c)).path
+            if (!planned.isNullOrEmpty() && File(planned, "bin").isDirectory) SpeedDefaultsUpdate.moveToPlannedWine(c)
+            com.winlator.container.ContainerOverlayMigrator.migrateIfNeeded(context, cm, c)
+            val base = c.basePrefix.takeIf { it.isNotBlank() }?.let(::canonical)
+            val moved = base == null || !(base == build || base.startsWith("$build/"))
+            Timber.i("Container %s moved from %s to %s: %s", c.id, dir.name, c.wineVersion, moved)
+            moved
+        }
     }
 
     /** Folders in the internal Steam games folder, with the installed game that owns each (by install path). */
@@ -428,9 +499,10 @@ object AppFilesInventory {
     fun removeProtonBuild(context: Context, name: String): Boolean {
         val dir = File(context.filesDir, "imagefs_shared/proton/$name")
         if (name.contains('/') || !dir.isDirectory || isLink(dir)) return false
-        val (used, defaults) = protonUsage(context)
+        val usage = protonUsage(context)
         val c = canonical(dir.path)
-        if (used.containsKey(c) || c in defaults) return false
+        if (usage.used.containsKey(c) || c in usage.defaults) return false
+        if (!moveContainersOff(context, dir)) return false
         val cm = com.winlator.contents.ContentsManager(context)
         cm.syncContents()
         val profile = listOf(com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_PROTON, com.winlator.contents.ContentProfile.ContentType.CONTENT_TYPE_WINE)

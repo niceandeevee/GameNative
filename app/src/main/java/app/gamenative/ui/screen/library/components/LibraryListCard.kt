@@ -209,7 +209,8 @@ private fun InstallStatusBadge(
     val isDownloading = downloadInfo != null && downloadProgress < 1f
     // Install state comes from the view model's filter pass (refreshed on install changes and
     // refresh), so rows do no DB or file IO while composing. Custom Games are always installed.
-    val isInstalled = !isSteam || appInfo.isInstallComplete
+    val isCustomGame = appInfo.gameSource == GameSource.CUSTOM_GAME
+    val isInstalled = isCustomGame || appInfo.isInstallComplete
 
     DisposableEffect(downloadInfo) {
         val onProgress: (Float) -> Unit = { downloadProgress = it }
@@ -218,7 +219,7 @@ private fun InstallStatusBadge(
     }
 
     val (text, color) = when {
-        !isSteam -> stringResource(R.string.library_status_ready) to MaterialTheme.colorScheme.tertiary
+        isCustomGame -> stringResource(R.string.library_status_ready) to MaterialTheme.colorScheme.tertiary
 
         isDownloading -> "${(downloadProgress * 100).toInt()}%" to MaterialTheme.colorScheme.primary
 

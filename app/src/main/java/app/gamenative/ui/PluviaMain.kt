@@ -55,6 +55,10 @@ import app.gamenative.NetworkMonitor
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
+import app.gamenative.battlenet.BattleNetCatalog
+import app.gamenative.battlenet.BattleNetHost
+import app.gamenative.battlenet.BattleNetLaunch
+import app.gamenative.battlenet.BattleNetLibrary
 import app.gamenative.data.GameSource
 import app.gamenative.enums.AppTheme
 import app.gamenative.enums.LoginResult
@@ -115,6 +119,7 @@ import java.util.Locale
 import java.util.Date
 import java.util.EnumSet
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -195,6 +200,8 @@ private suspend fun resolveGameAppId(context: Context, appId: String): GameResol
         GameSource.CUSTOM_GAME -> {
             CustomGameScanner.isGameInstalled(gameId)
         }
+
+        GameSource.BATTLE_NET -> gameId == BattleNetCatalog.LAUNCHER_ID || BattleNetLibrary.game(context, appId)?.isInstalled == true
     } }
 
     if (!isInstalled) {
@@ -309,11 +316,68 @@ fun PluviaMain(
         }
     }
 
+    // A Battle.net game is started by its launcher: this launches the launcher's container, told what to start.
+    val playBattleNet: (String) -> Unit = { battleNetAppId ->
+        viewModel.setLoadingDialogMessage(context.getString(R.string.battle_net_preparing))
+        viewModel.setLoadingDialogProgress(-1f)
+        viewModel.setLoadingDialogVisible(true)
+        scope.launch {
+            val plan = try {
+                withContext(Dispatchers.IO) {
+                    BattleNetLaunch.plan(context, battleNetAppId) { progress ->
+                        viewModel.setLoadingDialogMessage(context.getString(R.string.main_downloading_entry, "Battle.net"))
+                        viewModel.setLoadingDialogProgress(progress.coerceIn(0f, 1f))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("BattleNet").e(e, "Could not prepare $battleNetAppId")
+                viewModel.setLoadingDialogVisible(false)
+                msgDialogState = MessageDialogState(
+                    visible = true,
+                    type = DialogType.SYNC_FAIL,
+                    title = context.getString(R.string.battle_net_download_failed_title),
+                    message = context.getString(R.string.battle_net_download_failed_message, e.message ?: e.toString()),
+                    dismissBtnText = context.getString(R.string.ok),
+                )
+                return@launch
+            }
+            viewModel.setLaunchedAppId(plan.hostAppId)
+            viewModel.setBootToContainer(false)
+            viewModel.setTestGraphics(false)
+            viewModel.setDiagnostics(false)
+            viewModel.setOffline(false)
+            preLaunchApp(
+                context = context,
+                appId = plan.hostAppId,
+                setLoadingDialogVisible = viewModel::setLoadingDialogVisible,
+                setLoadingProgress = viewModel::setLoadingDialogProgress,
+                setLoadingMessage = viewModel::setLoadingDialogMessage,
+                setMessageDialogState = setMessageDialogState,
+                onSuccess = { launchContext, hostAppId ->
+                    if (battleNetAppId != BattleNetLibrary.launcherAppId) viewModel.recordPlayed(battleNetAppId)
+                    viewModel.launchAppWithArgs(launchContext, hostAppId, plan.execArgs)
+                },
+            )
+        }
+    }
+
     // shared intent-launch path. resolves isOffline at the call site because intent launches can
     // arrive pre-login (cold-boot via stored creds) and downstream cloud-sync needs a settled answer.
     val launchIntentApp: (resolvedAppId: String, hasTemporaryOverride: Boolean, execArgs: String?) -> Unit = { resolvedAppId, hasTemporaryOverride, execArgs ->
         val requestedGameId = runCatching { ContainerUtils.extractGameIdFromContainerId(resolvedAppId) }.getOrNull()
-        if (SteamService.keepAlive && requestedGameId != null && ActiveGameRegistry.get()?.appId == requestedGameId) {
+        if (BattleNetLibrary.isBattleNet(resolvedAppId)) {
+            if (SteamService.keepAlive && PluviaApp.xEnvironment != null) {
+                viewModel.setLoadingDialogVisible(false)
+                if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
+                    navController.navigate(PluviaScreen.XServer.route)
+                }
+            } else {
+                MainActivity.wasLaunchedViaExternalIntent = true
+                playBattleNet(resolvedAppId)
+            }
+        } else if (SteamService.keepAlive && requestedGameId != null && ActiveGameRegistry.get()?.appId == requestedGameId) {
             Timber.i("[PluviaMain]: Game $resolvedAppId already running; bringing XServer screen forward")
             viewModel.setLoadingDialogVisible(false)
             if (navController.currentDestination?.route != PluviaScreen.XServer.route) {
@@ -1163,7 +1227,11 @@ fun PluviaMain(
                     }
 
                     HomeScreen(
-                        onClickPlay = { appId, asContainer ->
+                        onClickPlay = onClickPlay@{ appId, asContainer ->
+                            if (BattleNetLibrary.isBattleNet(appId)) {
+                                playBattleNet(appId)
+                                return@onClickPlay
+                            }
                             viewModel.setLaunchedAppId(appId)
                             viewModel.setBootToContainer(asContainer)
                             viewModel.setTestGraphics(false)
@@ -1498,6 +1566,8 @@ fun preLaunchApp(
         // Clear session metadata on every launch to ensure fresh values
         container.clearSessionMetadata()
 
+        BattleNetHost.startLauncherInsteadOfSetup(container)
+
         // Apply game-specific fixes before anything reads the container config. Some fixes
         // change launch-mode flags (e.g. bionic Steam) that the download/dependency steps
         // below and MainViewModel.launchApp consume, so this must run first.
@@ -1541,6 +1611,7 @@ fun preLaunchApp(
             val effectiveExe = when (gameSource) {
                 GameSource.STEAM -> SteamService.getLaunchExecutable(appId, container)
                 GameSource.CUSTOM_GAME -> CustomGameScanner.getLaunchExecutable(container)
+                GameSource.BATTLE_NET -> "" // launched under its launcher's custom game id
             }
             if (effectiveExe.isBlank()) {
                 Timber.tag("preLaunchApp").w("Cannot launch $appId: no executable found (game source: $gameSource)")

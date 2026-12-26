@@ -1199,8 +1199,8 @@ object GameDownloadService {
                     appId = nextEntry.gameId.toInt(),
                     mode = SteamService.resumeModeFor(nextEntry.gameId.toInt()),
                 )
-                // Do Nothing for Custom Game
-                GameSource.CUSTOM_GAME -> {}
+                // These have no downloads of their own
+                GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> {}
             }
         }
     }

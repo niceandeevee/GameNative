@@ -10,6 +10,7 @@ enum class LibraryTab(
     @get:StringRes val labelResId: Int,
     val showCustom: Boolean,
     val showSteam: Boolean,
+    val showBattleNet: Boolean,
     val installedOnly: Boolean,
     val icon: ImageVector? = null,
 ) {
@@ -17,12 +18,14 @@ enum class LibraryTab(
         labelResId = R.string.tab_all,
         showCustom = true,
         showSteam = true,
+        showBattleNet = true,
         installedOnly = false,
     ),
     FAVORITES(
         labelResId = R.string.tab_favorites,
         showCustom = true,
         showSteam = true,
+        showBattleNet = true,
         installedOnly = false,
         icon = Icons.Rounded.Star,
     ),
@@ -30,18 +33,27 @@ enum class LibraryTab(
         labelResId = R.string.tab_steam,
         showCustom = false,
         showSteam = true,
+        showBattleNet = false,
+        installedOnly = false,
+    ),
+    BATTLE_NET(
+        labelResId = R.string.tab_battle_net,
+        showCustom = false,
+        showSteam = false,
+        showBattleNet = true,
         installedOnly = false,
     ),
     LOCAL(
         labelResId = R.string.tab_local,
         showCustom = true,
         showSteam = false,
+        showBattleNet = false,
         installedOnly = false,
     ),
     ;
 
     companion object {
-        val configurableEntries = listOf(STEAM)
+        val configurableEntries = listOf(STEAM, BATTLE_NET)
 
         /**
          * Tabs shown in the UI. Custom (LOCAL) games work on all flavors: legacy maps folders
@@ -57,7 +69,8 @@ enum class LibraryTab(
             val supported = supportedTabs.distinct()
             if (serialized.isBlank()) return supported
 
-            if (!serialized.startsWith(VISIBLE_TABS_PREFIX)) {
+            val beforeBattleNet = serialized.startsWith(TABS_BEFORE_BATTLE_NET_PREFIX)
+            if (!beforeBattleNet && !serialized.startsWith(VISIBLE_TABS_PREFIX)) {
                 val hiddenTabs = serialized
                     .split(',')
                     .map { it.trim() }
@@ -68,13 +81,13 @@ enum class LibraryTab(
             }
 
             val selected = serialized
-                .removePrefix(VISIBLE_TABS_PREFIX)
+                .substringAfter(':')
                 .split(',')
                 .mapNotNull { token ->
                     val value = token.trim()
                     entries.firstOrNull { it.name == value }
                 }
-                .toSet()
+                .toSet() + if (beforeBattleNet) setOf(BATTLE_NET) else emptySet()
 
             return supported.filter { it !in configurableEntries || it in selected }
         }
@@ -95,6 +108,9 @@ enum class LibraryTab(
         }
 
         private const val HIDDEN_PREFIX = "!"
-        private const val VISIBLE_TABS_PREFIX = "v2:"
+        private const val VISIBLE_TABS_PREFIX = "v3:"
+
+        /** Saved before the Battle.net tab: it can't have been turned off there. */
+        private const val TABS_BEFORE_BATTLE_NET_PREFIX = "v2:"
     }
 }

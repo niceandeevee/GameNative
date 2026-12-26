@@ -14,6 +14,9 @@ import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.data.FavoritesManager
 import app.gamenative.data.FavoritesUtils
+import app.gamenative.battlenet.BattleNetAccount
+import app.gamenative.battlenet.BattleNetHost
+import app.gamenative.battlenet.BattleNetLibrary
 import app.gamenative.data.GameSource
 import app.gamenative.data.HiddenGameFilter
 import app.gamenative.data.LibraryItem
@@ -240,6 +243,8 @@ class LibraryViewModel @Inject constructor(
                 PrefManager.showCustomGamesInLibrary = newValue
                 _state.update { it.copy(showCustomGamesInLibrary = newValue) }
             }
+
+            GameSource.BATTLE_NET -> Unit // its tab is turned on and off in the settings
         }
         onFilterApps(paginationCurrentPage)
     }
@@ -371,6 +376,7 @@ class LibraryViewModel @Inject constructor(
             } finally {
                 // Manual refresh rescans Custom Game folders too.
                 CustomGameScanner.invalidateCache()
+                if (BattleNetAccount.isSignedIn(context)) BattleNetAccount.sync(context)
                 onFilterApps(0).join()
                 _state.update { it.copy(isRefreshing = false) }
             }
@@ -620,6 +626,19 @@ class LibraryViewModel @Inject constructor(
                 .filter { !steamEntriesAppIds.contains(it.appId) } // Filter out imported steam appId
                 .map { LibraryEntry(it, true, lastPlayed = lastPlayedFor(it.appId)) }
 
+            val battleNetHost = BattleNetHost.find(context)
+            val battleNetEntries = if (currentState.appInfoSortType.contains(AppFilter.GAME)) {
+                val installedOnly = currentState.currentTab.installedOnly ||
+                    currentState.appInfoSortType.contains(AppFilter.INSTALLED)
+                BattleNetLibrary.games(context)
+                    .filter { it.isInstalled || !installedOnly }
+                    .map(BattleNetLibrary::toLibraryItem)
+                    .filter { currentState.searchQuery.isEmpty() || matches(it.name, currentState.searchQuery) }
+                    .map { LibraryEntry(it, it.isInstalled, lastPlayed = lastPlayedFor(it.appId)) }
+            } else {
+                emptyList()
+            }
+
             // Save game counts for skeleton loaders (only when not searching, to get accurate counts)
             // This needs to happen before filtering by source, so we save the total counts
             if (currentState.searchQuery.isEmpty()) {
@@ -680,6 +699,11 @@ class LibraryViewModel @Inject constructor(
             val combined = buildList {
                 if (includeSteam) addAll(steamEntries)
                 if (includeOpen && !steamListFilterSelected) addAll(customEntries)
+                if (currentTab.showBattleNet && !steamListFilterSelected) {
+                    addAll(battleNetEntries)
+                    // the launcher itself, which the other tabs list as a custom game
+                    if (!includeOpen) addAll(customEntries.filter { it.item.appId == battleNetHost?.id })
+                }
             }.let { entries ->
                 if (currentTab == app.gamenative.ui.enums.LibraryTab.FAVORITES) {
                     FavoritesUtils.filter(entries, favoriteIds) { it.item.appId }
@@ -724,6 +748,7 @@ class LibraryViewModel @Inject constructor(
             val favoriteEligible = buildList {
                 addAll(steamEntries)
                 addAll(customEntries)
+                addAll(battleNetEntries)
             }.mapTo(mutableSetOf()) { it.item.appId }
             if (generation != filterGeneration.get()) return@launch
             favoriteEligibleAppIds = favoriteEligible
@@ -738,7 +763,10 @@ class LibraryViewModel @Inject constructor(
                     // Per-source counts for tab badges
                     // Use user prefs + auth state only (not current tab) so badges stay stable across tab switches
                     allCount = (if (currentState.showSteamInLibrary) steamEntries.size else 0) +
-                        (if (currentState.showCustomGamesInLibrary) customEntries.size else 0),
+                        (if (currentState.showCustomGamesInLibrary) customEntries.size else 0) + battleNetEntries.size,
+                    battleNetCount = battleNetEntries.size + customEntries.count { entry -> entry.item.appId == battleNetHost?.id },
+                    battleNetInstalledCount = battleNetEntries.count { entry -> entry.isInstalled },
+                    hasBattleNetLauncher = battleNetHost != null,
                     steamCount = if (currentState.showSteamInLibrary) steamEntries.size else 0,
                     localCount = if (currentState.showCustomGamesInLibrary) customEntries.size else 0,
                     steamCollectionCounts = steamCollectionCounts,

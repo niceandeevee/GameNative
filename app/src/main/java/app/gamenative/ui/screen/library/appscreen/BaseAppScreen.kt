@@ -862,7 +862,7 @@ abstract class BaseAppScreen {
     }
 
     @Composable
-    private fun getFavoriteOption(libraryItem: LibraryItem): AppMenuOption {
+    protected fun getFavoriteOption(libraryItem: LibraryItem): AppMenuOption {
         val context = LocalContext.current
         val favorites by FavoritesManager.favorites.collectAsStateWithLifecycle()
         val isFavorite = favorites.contains(libraryItem.appId)
@@ -975,7 +975,7 @@ abstract class BaseAppScreen {
      * Get the options menu items specific to this game source
      */
     @Composable
-    fun getOptionsMenu(
+    open fun getOptionsMenu(
         context: Context,
         libraryItem: LibraryItem,
         onEditContainer: () -> Unit,
@@ -1043,6 +1043,9 @@ abstract class BaseAppScreen {
 
         return menuOptions
     }
+
+    /** The game whose container [libraryItem] runs in. */
+    protected open fun containerAppId(context: Context, libraryItem: LibraryItem): String = libraryItem.appId
 
     /**
      * Load container data for editing
@@ -1193,7 +1196,7 @@ abstract class BaseAppScreen {
             uiScope.launch {
                 containerData = try {
                     withContext(Dispatchers.IO) {
-                        val container = ContainerUtils.getOrCreateContainer(context, libraryItem.appId)
+                        val container = ContainerUtils.getOrCreateContainer(context, containerAppId(context, libraryItem))
                         GameFileDetection.ensure(context, container)
                         NeuralScalePayload.ensureForContainer(context, container)
                         loadContainerData(context, libraryItem)
@@ -1488,7 +1491,9 @@ abstract class BaseAppScreen {
         // Get download info based on game source for progress tracking
         val downloadInfo = when (libraryItem.gameSource) {
             app.gamenative.data.GameSource.STEAM -> app.gamenative.service.SteamService.getAppDownloadInfo(displayInfo.gameId)
-            app.gamenative.data.GameSource.CUSTOM_GAME -> null // Custom games don't support downloads yet
+            app.gamenative.data.GameSource.CUSTOM_GAME, // Custom games don't support downloads yet
+            app.gamenative.data.GameSource.BATTLE_NET, // the launcher downloads its games
+            -> null
         }
 
         DisposableEffect(libraryItem.appId) {

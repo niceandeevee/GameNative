@@ -30,6 +30,7 @@ object XAudioUtils {
                     SteamService.getAppDirPath(gameId)
                 }
                 GameSource.CUSTOM_GAME -> CustomGameScanner.getFolderPathFromAppId(appId)
+                GameSource.BATTLE_NET -> null // runs under its launcher's custom game id
             }
         } catch (e: Exception) {
             Timber.tag("XAudioUtils")

@@ -151,3 +151,24 @@ Short state so a lost conversation context costs one file read, not a transcript
   (`WINE_IMAGE_CACHE_DIR`, Proton patch 0024; `WineImageCache.java` prunes it).
 - One-time moves in `SpeedDefaultsUpdate`: `tunedProtonUpdate`, `tunedDxvkUpdate`, `tunedFexUpdate`, `videoMemoryUpdate`.
 - The user did not want saved custom presets changed (L2 cache off): leave them alone.
+
+## Battle.net in the library (2026-12-26, after upstream PR #1750)
+
+- Code: `battlenet/`. A Battle.net game is a library item `BATTLE_NET_<id>` (id = its launch code as a number, 0 = the
+  launcher). It never has a container: `BattleNetLaunch.plan` turns it into the custom game container that has
+  Battle.net.exe (`BattleNetHost`) plus arguments, and that is what is launched.
+- Installed games: the launcher's own `ProgramData/Battle.net/Agent/product.db`. Owned games: `account.battle.net`'s own
+  page data, after signing in there in a WebView (`BattleNetAccount`; only cookies and the list are kept).
+- Start: `--exec="launch <CODE>"`; install page: `--game=<uid>`. The launcher drops the request while it still signs in or
+  updates, so `startWatch` asks again after 30/90/180 s until a program from the game's folder runs. The retry goes through
+  `C:\windows\bnetplay.cmd`, because WinHandler messages hold 64 bytes.
+- Checked under qemu with the real winhandler: the `--exec` argument arrives whole. The retry, the sign-in page and the
+  games themselves have not been tried on the phone.
+- Without the launcher: World of Warcraft has its own sign-in ("Play without Battle.net").
+
+## Old Proton builds that could not be deleted (2026-12-26)
+
+- `Container.basePrefix` still pointed into the old build after its game was set to a new one: that only moved at the next
+  launch. The storage list now calls such a build removable, and removing it moves those containers first
+  (`AppFilesInventory.moveContainersOff`), which keeps the registry merge of `refreshSkeleton`. Deleting in the Proton
+  manager does the same.

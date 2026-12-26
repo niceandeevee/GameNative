@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +83,9 @@ import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
+import app.gamenative.battlenet.BattleNetAccount
+import app.gamenative.battlenet.BattleNetCatalog
+import app.gamenative.data.GameSource
 import app.gamenative.data.SteamFriend
 import app.gamenative.events.AndroidEvent
 import app.gamenative.events.SteamEvent
@@ -265,8 +269,11 @@ fun SystemMenu(
     onLogout: () -> Unit,
     onGoOnline: () -> Unit,
     isOffline: Boolean = false,
+    onOpenBattleNet: () -> Unit = {},
+    onBattleNetSignIn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val firstItemFocusRequester = remember { FocusRequester() }
@@ -607,6 +614,33 @@ fun SystemMenu(
                                 isDestructive = true,
                             )
                         }
+
+                        SystemMenuItem(
+                            text = stringResource(R.string.battle_net_open),
+                            icon = Icons.Default.SportsEsports,
+                            onClick = {
+                                onOpenBattleNet()
+                                onDismiss()
+                            },
+                        )
+
+                        val battleNetSignedIn = remember(isOpen) { BattleNetAccount.isSignedIn(context) }
+                        SystemMenuItem(
+                            text = stringResource(if (battleNetSignedIn) R.string.battle_net_sign_out else R.string.battle_net_sign_in),
+                            icon = if (battleNetSignedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,
+                            onClick = {
+                                if (battleNetSignedIn) {
+                                    BattleNetAccount.signOut(context)
+                                    PluviaApp.events.emit(
+                                        AndroidEvent.LibraryInstallStatusChanged(BattleNetCatalog.LAUNCHER_ID, GameSource.BATTLE_NET),
+                                    )
+                                } else {
+                                    onBattleNetSignIn()
+                                }
+                                onDismiss()
+                            },
+                            isDestructive = battleNetSignedIn,
+                        )
                     }
 
                     // Gamepad hint at bottom (only on expanded screens)

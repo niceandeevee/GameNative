@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import app.gamenative.ui.component.dialog.BattleNetSignInDialog
 import app.gamenative.ui.component.dialog.FocusAlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,6 +87,8 @@ import app.gamenative.PrefManager
 import app.gamenative.PluviaApp
 import app.gamenative.R
 import app.gamenative.data.FavoritesManager
+import app.gamenative.battlenet.BattleNetCatalog
+import app.gamenative.battlenet.BattleNetLibrary
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.events.AndroidEvent
@@ -249,6 +252,7 @@ private fun LibraryScreenContent(
 
 
     var isSystemMenuOpen by remember { mutableStateOf(false) }
+    var showBattleNetSignIn by rememberSaveable { mutableStateOf(false) }
     // Track previous overlay states to detect when they close
     var wasSystemMenuOpen by remember { mutableStateOf(false) }
     var wasOptionsPanelOpen by remember { mutableStateOf(false) }
@@ -1014,6 +1018,8 @@ private fun LibraryScreenContent(
                 val showEmptyStateSplash = when (state.currentTab) {
                     LibraryTab.STEAM -> !SteamUtils.hasStoredCredentials() && !state.isLoading
                     LibraryTab.LOCAL -> PrefManager.customGamesCount == 0
+                    LibraryTab.BATTLE_NET -> !state.hasBattleNetLauncher && !state.isLoading &&
+                        state.appInfoList.isEmpty() && state.searchQuery.isEmpty()
                     else -> false
                 }
                 // Favorites tab has its own empty state. Only show it once favorites have loaded and
@@ -1033,7 +1039,12 @@ private fun LibraryScreenContent(
                             R.string.add_custom_game_dialog_title,
                             onAddCustomGameClick,
                         )
-                        else -> throw IllegalStateException("showEmptyStateSplash is true only for Steam/LOCAL")
+                        LibraryTab.BATTLE_NET -> Triple(
+                            R.string.library_source_no_battle_net,
+                            R.string.battle_net_install,
+                            { onClickPlay(BattleNetLibrary.launcherAppId, false) },
+                        )
+                        else -> throw IllegalStateException("showEmptyStateSplash is true only for Steam, Battle.net and LOCAL")
                     }
                     LibrarySourceNotLoggedInSplash(
                         messageResId = messageResId,
@@ -1144,6 +1155,7 @@ private fun LibraryScreenContent(
                             LibraryTab.ALL to state.allCount,
                             LibraryTab.FAVORITES to state.favoritesCount,
                             LibraryTab.STEAM to state.steamCount,
+                            LibraryTab.BATTLE_NET to state.battleNetCount,
                             LibraryTab.LOCAL to state.localCount,
                         ),
                         onTabSelected = onTabChanged,
@@ -1293,6 +1305,18 @@ private fun LibraryScreenContent(
                 onLogout = onLogout,
                 onGoOnline = onGoOnline,
                 isOffline = isOffline,
+                onOpenBattleNet = { onClickPlay(BattleNetLibrary.launcherAppId, false) },
+                onBattleNetSignIn = { showBattleNetSignIn = true },
+            )
+        }
+
+        if (showBattleNetSignIn) {
+            BattleNetSignInDialog(
+                onSignedIn = {
+                    showBattleNetSignIn = false
+                    PluviaApp.events.emit(AndroidEvent.LibraryInstallStatusChanged(BattleNetCatalog.LAUNCHER_ID, GameSource.BATTLE_NET))
+                },
+                onDismiss = { showBattleNetSignIn = false },
             )
         }
 

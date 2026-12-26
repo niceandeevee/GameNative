@@ -56,5 +56,10 @@ data class LibraryState(
     val allCount: Int = 0,
     val steamCount: Int = 0,
     val localCount: Int = 0,
+    val battleNetCount: Int = 0,
+    val battleNetInstalledCount: Int = 0,
+
+    /** The launcher is installed; without it the Battle.net tab offers to do that. */
+    val hasBattleNetLauncher: Boolean = false,
     val favoritesCount: Int = 0,
 )

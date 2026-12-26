@@ -26,6 +26,8 @@ enum class AppOptionMenuType(@param:StringRes val title: Int) {
     BrowseOnlineSaves(R.string.option_browse_online_saves),
     ForceDownloadRemote(R.string.option_force_download_remote),
     ForceUploadLocal(R.string.option_force_upload_local),
+    OpenInBattleNet(R.string.option_open_in_battle_net),
+    PlayWithoutLauncher(R.string.option_play_without_launcher),
     TestGraphics(R.string.option_test_graphics),
     PlayWithDiagnostics(R.string.option_play_with_diagnostics),
     ShareDiagnostics(R.string.option_share_diagnostics),

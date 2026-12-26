@@ -6,6 +6,9 @@ import app.gamenative.utils.CustomGameScanner
 enum class GameSource {
     STEAM,
     CUSTOM_GAME,
+
+    /** Installed and started by the Battle.net launcher, in the container the launcher is in. */
+    BATTLE_NET,
 }
 
 enum class GameCompatibilityStatus {
@@ -49,6 +52,7 @@ data class LibraryItem(
                     ""
                 }
             }
+            GameSource.BATTLE_NET -> iconHash
         }
 
     /** Numeric game ID extracted from the source-prefixed appId; returns 0 if parsing fails. */

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
 import app.gamenative.service.SteamService
+import app.gamenative.utils.AppFilesInventory
 import app.gamenative.utils.Net
 import com.winlator.core.StringUtils
 import com.winlator.container.ContainerManager
@@ -947,6 +948,9 @@ fun WineProtonManagerDialog(open: Boolean, onDismiss: () -> Unit) {
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
+                                // Games already set to another Proton may still share this one's files.
+                                val dir = ContentsManager.getInstallDir(ctx, target)
+                                check(AppFilesInventory.moveContainersOff(ctx, dir)) { ctx.getString(R.string.wine_proton_games_not_moved) }
                                 mgr.removeContent(target)
                                 mgr.syncContents()
                             }

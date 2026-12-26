@@ -184,4 +184,18 @@ class AppFilesInventoryTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `an old Proton a game only shares files with can be left`() {
+        val onPhone = setOf("tuned-6", "tuned-8")
+        // set to the new build, prefix still on the old one's files
+        assertEquals(setOf("tuned-8") to setOf("tuned-6"), AppFilesInventory.protonRoles("tuned-8", "tuned-8", "tuned-6") { it in onPhone })
+        // its next launch moves it to the new build by itself
+        assertEquals(setOf("tuned-8") to setOf("tuned-6"), AppFilesInventory.protonRoles("tuned-6", "tuned-8", "tuned-6") { it in onPhone })
+        // the new build isn't downloaded yet: the game still needs the old one
+        assertEquals(setOf("tuned-6") to emptySet<String>(), AppFilesInventory.protonRoles("tuned-6", "tuned-9", "tuned-6") { it in onPhone })
+        assertEquals(setOf("tuned-9", "tuned-6") to emptySet<String>(), AppFilesInventory.protonRoles("tuned-9", "tuned-9", "tuned-6") { it in onPhone })
+        // chosen on purpose
+        assertEquals(setOf("tuned-6") to emptySet<String>(), AppFilesInventory.protonRoles("tuned-6", "tuned-6", "tuned-6") { it in onPhone })
+    }
 }

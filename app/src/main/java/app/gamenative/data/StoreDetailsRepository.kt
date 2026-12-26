@@ -51,7 +51,7 @@ object StoreDetailsRepository {
         val localDetails = fallback.withoutTitleOnlyDescription(libraryItem.name)
         val localeKey = when (libraryItem.gameSource) {
             GameSource.STEAM -> SteamUtils.steamLanguageForAppLocale(locale)
-            GameSource.CUSTOM_GAME -> "none"
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> "none"
         }
         val cacheKey = buildString {
             append(libraryItem.appId)
@@ -75,7 +75,7 @@ object StoreDetailsRepository {
         val fetched = try {
             when (libraryItem.gameSource) {
                 GameSource.STEAM -> fetchSteam(libraryItem.gameId, locale)
-                GameSource.CUSTOM_GAME -> StoreGameDetails()
+                GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> StoreGameDetails()
             }
         } catch (e: CancellationException) {
             throw e

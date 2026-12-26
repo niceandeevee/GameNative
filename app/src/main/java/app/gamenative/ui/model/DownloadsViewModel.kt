@@ -181,6 +181,8 @@ class DownloadsViewModel @Inject constructor(
 
 
 
+            GameSource.BATTLE_NET -> null // the launcher downloads its games itself
+
             GameSource.CUSTOM_GAME -> {
                 CustomGameScanner.scanAsLibraryItems(query = "")
                     .firstOrNull { it.appId == libraryAppId }
@@ -267,7 +269,7 @@ class DownloadsViewModel @Inject constructor(
     private suspend fun isInstalled(gameSource: GameSource, appId: String): Boolean {
         return when (gameSource) {
             GameSource.STEAM -> appId.toIntOrNull()?.let { SteamService.isAppInstalled(it) } ?: false
-            GameSource.CUSTOM_GAME -> false
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> false
         }
     }
 
@@ -466,7 +468,7 @@ class DownloadsViewModel @Inject constructor(
             }
 
 
-            GameSource.CUSTOM_GAME -> Unit
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> Unit
         }
     }
 
@@ -497,7 +499,7 @@ class DownloadsViewModel @Inject constructor(
 
 
 
-            GameSource.CUSTOM_GAME -> Unit
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> Unit
         }
     }
 
@@ -521,7 +523,7 @@ class DownloadsViewModel @Inject constructor(
 
 
 
-            GameSource.CUSTOM_GAME -> Unit
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> Unit
         }
     }
 
@@ -628,7 +630,7 @@ class DownloadsViewModel @Inject constructor(
 
 
 
-            GameSource.CUSTOM_GAME -> Unit
+            GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> Unit
         }
     }
 }

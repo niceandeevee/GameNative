@@ -484,7 +484,7 @@ internal fun getGridImageUrl(
         }
 
 
-        GameSource.STEAM -> when (paneType) {
+        GameSource.STEAM, GameSource.BATTLE_NET -> when (paneType) {
             PaneType.GRID_CAPSULE ->
                 GridImageUrls(primary = appInfo.capsuleImageUrl)
             else ->

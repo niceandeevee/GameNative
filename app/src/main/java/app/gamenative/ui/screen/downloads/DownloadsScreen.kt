@@ -770,6 +770,7 @@ private fun DownloadItemCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -1053,6 +1054,7 @@ private fun MetadataChip(
 private fun sourceLabel(gameSource: GameSource): String = when (gameSource) {
     GameSource.STEAM -> stringResource(R.string.library_source_steam)
     GameSource.CUSTOM_GAME -> stringResource(R.string.library_source_custom)
+    GameSource.BATTLE_NET -> stringResource(R.string.library_source_battle_net)
 }
 
 @Composable
@@ -1068,13 +1070,13 @@ private fun statusLabel(status: DownloadItemStatus): String = when (status) {
 @Composable
 private fun sourceContainerColor(gameSource: GameSource): Color = when (gameSource) {
     GameSource.STEAM -> MaterialTheme.colorScheme.primaryContainer
-    GameSource.CUSTOM_GAME -> MaterialTheme.colorScheme.surfaceVariant
+    GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> MaterialTheme.colorScheme.surfaceVariant
 }
 
 @Composable
 private fun sourceContentColor(gameSource: GameSource): Color = when (gameSource) {
     GameSource.STEAM -> MaterialTheme.colorScheme.onPrimaryContainer
-    GameSource.CUSTOM_GAME -> MaterialTheme.colorScheme.onSurfaceVariant
+    GameSource.CUSTOM_GAME, GameSource.BATTLE_NET -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 @Composable

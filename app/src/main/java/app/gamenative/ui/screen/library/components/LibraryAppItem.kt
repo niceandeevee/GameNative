@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -159,6 +160,7 @@ fun GameSourceIcon(
         when (gameSource) {
             GameSource.STEAM -> Icon(imageVector = Icons.Filled.Steam, contentDescription = "Steam", modifier = Modifier.size(iconSize.dp).alpha(0.7f))
             GameSource.CUSTOM_GAME -> Icon(imageVector = Icons.Filled.Folder, contentDescription = "Custom Game", modifier = Modifier.size(iconSize.dp).alpha(0.7f))
+            GameSource.BATTLE_NET -> Icon(imageVector = Icons.Filled.SportsEsports, contentDescription = "Battle.net", modifier = Modifier.size(iconSize.dp).alpha(0.7f))
         }
     }
 }

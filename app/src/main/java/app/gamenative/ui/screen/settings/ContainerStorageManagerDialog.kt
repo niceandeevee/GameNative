@@ -965,6 +965,7 @@ private fun StorageEntryCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         shape = RoundedCornerShape(16.dp),
     ) {
@@ -1110,7 +1111,11 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            // The translucent colour isn't one of the theme's, so the text would otherwise be black.
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -1154,6 +1159,7 @@ private fun AppFilesCard(state: ContainerStorageManagerUiState) {
                         when {
                             f.usedBy.isNotEmpty() -> stringResource(R.string.app_files_proton_used_by, f.usedBy.joinToString(", "))
                             f.isDefault -> stringResource(R.string.app_files_proton_default)
+                            f.movesOff.isNotEmpty() -> stringResource(R.string.app_files_proton_moves_off, f.movesOff.joinToString(", "))
                             else -> stringResource(R.string.app_files_proton_unused)
                         }
                     },
@@ -1408,6 +1414,7 @@ private fun sizeBreakdown(entry: ContainerStorageManager.Entry): String {
 private fun gameSourceLabel(gameSource: GameSource?): String = when (gameSource) {
     GameSource.STEAM -> stringResource(R.string.library_source_steam)
     GameSource.CUSTOM_GAME -> stringResource(R.string.library_source_custom)
+    GameSource.BATTLE_NET -> stringResource(R.string.library_source_battle_net)
     null -> stringResource(R.string.container_storage_source_unknown)
 }
 

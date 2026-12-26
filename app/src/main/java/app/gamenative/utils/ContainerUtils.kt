@@ -809,6 +809,9 @@ object ContainerUtils {
                 "$defaultDrives$drive:$appDirPath"
             }
 
+            // Battle.net games run in the launcher's container (BattleNetLaunch); one of their own would be empty.
+            GameSource.BATTLE_NET -> throw ContainerCreationException("$appId runs in the Battle.net container")
+
             GameSource.CUSTOM_GAME -> {
                 // For Custom Games, find the game folder and map it to A: drive
                 val gameFolderPath = CustomGameScanner.getFolderPathFromAppId(appId)
@@ -1060,7 +1063,7 @@ object ContainerUtils {
             GameSource.CUSTOM_GAME -> {
                 CustomGameScanner.getFolderPathFromAppId(appId)
             }
-
+            GameSource.BATTLE_NET -> null
         }
 
         val resolvedGameFolderPath = if (gameSource == GameSource.CUSTOM_GAME) {
@@ -1217,6 +1220,7 @@ object ContainerUtils {
         return when {
             containerId.startsWith("STEAM_") -> GameSource.STEAM
             containerId.startsWith("CUSTOM_GAME_") -> GameSource.CUSTOM_GAME
+            containerId.startsWith("BATTLE_NET_") -> GameSource.BATTLE_NET
             // Add other platforms here..
             else -> GameSource.STEAM // default fallback
         }
@@ -1242,6 +1246,7 @@ object ContainerUtils {
                 CustomGameScanner.getFolderPathFromAppId(customAppId)
                     ?.let { File(it).name }
             }
+            GameSource.BATTLE_NET -> app.gamenative.battlenet.BattleNetCatalog.find(gameId)?.name ?: "Battle.net"
         } ?: "Unknown"
     }
 
