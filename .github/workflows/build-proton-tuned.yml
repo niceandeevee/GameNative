@@ -25,9 +25,9 @@ env:
   VALVE_COMMIT: 99e19772ac5575219e0ec8fd2ba473742a7642b7
   NTSYNC_REF: v0.2.0
   VERSION_NAME: 11.0-3-arm64ec-tuned
-  VERSION_CODE: 7
-  RELEASE_TAG: proton-11.0-3-arm64ec-7-tuned
-  WCP: proton-11.0-3-arm64ec-7-tuned.wcp
+  VERSION_CODE: 8
+  RELEASE_TAG: proton-11.0-3-arm64ec-8-tuned
+  WCP: proton-11.0-3-arm64ec-8-tuned.wcp
 
 jobs:
   build:
@@ -238,6 +238,6 @@ jobs:
         run: |
           gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "Proton 11.0-3 arm64ec-7 tuned" \
+              --title "Proton 11.0-3 arm64ec-8 tuned" \
               --notes "GameNative/proton-wine $PROTON_TAG moved onto Valve $VALVE_COMMIT, with tools/proton/patches and the ntsync-android patch, built by build-proton-tuned.yml. Import the .wcp in GameNative's Contents Manager."
           gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$WCP" "$WCP.sha256" --clobber

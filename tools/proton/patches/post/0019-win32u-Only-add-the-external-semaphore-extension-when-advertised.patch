@@ -1,0 +1,27 @@
+From ff12b4fc821eee42f97ed7940eac4037150f8894 Mon Sep 17 00:00:00 2001
+From: butilly <butilly@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:35:05 +0000
+Subject: [PATCH] win32u: Only add the external semaphore capability extension
+ when advertised
+
+---
+ dlls/win32u/vulkan.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+index b397641592a..9221ce0399a 100644
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -1007,7 +1007,8 @@ static VkResult convert_instance_create_info( struct mempool *pool, VkInstanceCr
+ 
+     /* VK_KHR_win32_keyed_mutex only requires external memory extensions, but we will use
+      * external semaphore fds to implement it, so we enable the instance extensions too */
+-    instance->obj.extensions.has_VK_KHR_external_semaphore_capabilities = 1;
++    if (vulkan_funcs.host_extensions.has_VK_KHR_external_semaphore_capabilities)
++        instance->obj.extensions.has_VK_KHR_external_semaphore_capabilities = 1;
+ 
+     if (!(extensions = mem_alloc( pool, sizeof(instance->obj.extensions) * 8 * sizeof(*extensions) ))) return VK_ERROR_OUT_OF_HOST_MEMORY;
+ #define USE_VK_EXT(x) if (instance->obj.extensions.has_ ## x) extensions[count++] = #x;
+-- 
+2.43.0
+

@@ -3,9 +3,9 @@
 `.github/workflows/build-proton-tuned.yml` builds GameNative/proton-wine at tag `proton-11.0-3-20261222`, moved
 onto a newer Valve commit (`experimental_11.0`, 99e19772ac, 2026-12-18; the tag itself sits on `proton_11.0`
 957ac7cfa4), for arm64ec only. It follows the steps of that repository's `build-proton.yml` and adds the patches in
-this directory. It publishes `proton-11.0-3-arm64ec-7-tuned.wcp` as the release `proton-11.0-3-arm64ec-7-tuned`.
-In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-7`
-(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 7).
+this directory. It publishes `proton-11.0-3-arm64ec-8-tuned.wcp` as the release `proton-11.0-3-arm64ec-8-tuned`.
+In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-8`
+(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 8).
 
 ## Newer Valve base
 
@@ -51,6 +51,15 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      `NtQueryPerformanceCounter`. `WINE_FAST_QPC=0` disables this.
    - Vector `memcpy`/`memmove` in ntdll and msvcrt/ucrtbase on ARM64 and ARM64EC.
    - wineserver gets `UNIX_LTO_FLAGS`.
+   - GameNative/proton-wine #186: crypt32 closed each certificate file twice, which could close another thread's file.
+   - GameNative/proton-wine #188: a C++ rethrow with no exception being handled is passed on instead of crashing.
+   - #129: `RtlIsEcCode` no longer reads past its bitmap, which could end a 64-bit program with no crash report.
+   - #176: an exception whose stack walk returns to the same place stops instead of looping forever.
+   - #167: when address space is short, the second search for a free area uses the real limits.
+   - #144: a leftover pointer in DNS results is cleared.
+   - #161: the external semaphore instance extension is only requested when the driver has it.
+   - #163, #162: XAudio2 mastering voice errors and `GetImmediateContext2` (wined3d) are returned properly.
+   - #187: the virtual desktop's monitor has an EDID (Unreal Engine 4.16 looks for one).
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`.
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and

@@ -1,0 +1,26 @@
+From 948f8d17a05d3a665c636d26ffd119726316656a Mon Sep 17 00:00:00 2001
+From: butilly <butilly@users.noreply.github.com>
+Date: Fri, 20 Nov 2026 14:56:52 +0000
+Subject: [PATCH] ws2_32: Clear canonical-name pointer when packing DNS results
+
+---
+ dlls/ws2_32/unixlib.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/dlls/ws2_32/unixlib.c b/dlls/ws2_32/unixlib.c
+index e0e1263e025..8deebd06b28 100644
+--- a/dlls/ws2_32/unixlib.c
++++ b/dlls/ws2_32/unixlib.c
+@@ -790,6 +790,9 @@ static NTSTATUS unix_getaddrinfo( void *args )
+             dst->ai_socktype = socktype_from_unix( src->ai_socktype );
+             dst->ai_protocol = protocol_from_unix( src->ai_protocol );
+         }
++        /* A discarded duplicate may leave data in this slot, including past
++         * its header when the next result has a shorter canonical name. */
++        dst->ai_canonname = NULL;
+         if (src->ai_canonname)
+         {
+             size_t len = strlen( src->ai_canonname ) + 1;
+-- 
+2.43.0
+

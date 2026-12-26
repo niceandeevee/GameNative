@@ -1,0 +1,26 @@
+From bcae0e3c83b80f8dfe5681179df5eef85d11f201 Mon Sep 17 00:00:00 2001
+From: butilly <butilly@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 01:49:54 +0000
+Subject: [PATCH] ntdll: retry free-area search within the effective address
+ bounds
+
+---
+ dlls/ntdll/unix/virtual.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 1cf3efc1d5b..091a4ff439f 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2569,7 +2569,7 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
+ 
+             clear_native_views();
+             if (!is_win64) increase_try_map_step = FALSE;
+-            ptr = alloc_free_area( (void *)limit_low, (void *)limit_high, size, top_down, unix_prot, align_mask );
++            ptr = alloc_free_area( start, end, host_size, top_down, unix_prot, align_mask );
+             if (!is_win64) increase_try_map_step = TRUE;
+             if (!ptr) return STATUS_NO_MEMORY;
+         }
+-- 
+2.43.0
+

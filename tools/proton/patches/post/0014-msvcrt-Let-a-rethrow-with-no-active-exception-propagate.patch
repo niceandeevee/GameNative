@@ -1,0 +1,56 @@
+From f400248e0678434a9ef5350c829777b01c5d74c1 Mon Sep 17 00:00:00 2001
+From: butilly <butilly@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:13:12 +0000
+Subject: [PATCH] msvcrt: let a rethrow with no active exception propagate
+ instead of dereferencing NULL
+
+---
+ dlls/msvcrt/except.c      |  6 ++++++
+ dlls/msvcrt/except_i386.c | 11 +++++++++++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/dlls/msvcrt/except.c b/dlls/msvcrt/except.c
+index bcc8ff5377..29309df7a8 100644
+--- a/dlls/msvcrt/except.c
++++ b/dlls/msvcrt/except.c
+@@ -449,6 +449,12 @@ static DWORD cxx_frame_handler(EXCEPTION_RECORD *rec, ULONG_PTR frame,
+         (!rec->ExceptionInformation[1] && !rec->ExceptionInformation[2]))
+     {
+         TRACE("rethrow detected.\n");
++        if (!msvcrt_get_thread_data()->exc_record)
++        {
++            /* like native: a rethrow with no exception being handled propagates */
++            WARN("rethrow with no active exception, frame %Ix descr %p\n", frame, descr);
++            return ExceptionContinueSearch;
++        }
+         *rec = *msvcrt_get_thread_data()->exc_record;
+     }
+     if (rec->ExceptionCode == CXX_EXCEPTION)
+diff --git a/dlls/msvcrt/except_i386.c b/dlls/msvcrt/except_i386.c
+index 26cd2926fc..77ba87502d 100644
+--- a/dlls/msvcrt/except_i386.c
++++ b/dlls/msvcrt/except_i386.c
+@@ -350,9 +350,20 @@ DWORD CDECL cxx_frame_handler( PEXCEPTION_RECORD rec, cxx_exception_frame* frame
+         return ExceptionContinueSearch;
+     }
+ 
++    if (rec->ExceptionCode == CXX_EXCEPTION)
++        WARN("C++ exception obj %Ix type %Ix frame %p descr %p trylevel %d tryblocks %u nested %p active %p\n",
++             rec->ExceptionInformation[1], rec->ExceptionInformation[2], frame, descr,
++             frame->trylevel, descr->tryblock_count, nested_frame, msvcrt_get_thread_data()->exc_record);
++
+     if(rec->ExceptionCode == CXX_EXCEPTION &&
+             rec->ExceptionInformation[1] == 0 && rec->ExceptionInformation[2] == 0)
+     {
++        if (!msvcrt_get_thread_data()->exc_record)
++        {
++            /* like native: a rethrow with no exception being handled propagates */
++            WARN("rethrow with no active exception, frame %p descr %p\n", frame, descr);
++            return ExceptionContinueSearch;
++        }
+         *rec = *msvcrt_get_thread_data()->exc_record;
+         rec->ExceptionFlags &= ~EXCEPTION_UNWINDING;
+         if(TRACE_ON(seh)) {
+-- 
+2.43.0
+
