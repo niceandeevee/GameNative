@@ -4,11 +4,6 @@ name: Build Proton stack test
 # tools/diagnostics/build-stacktest.sh does the work; the source steps are build-proton-tuned.yml's.
 
 on:
-  push:
-    branches: [ claude/keen-albattani-qjn0l9 ]
-    paths:
-      - 'tools/diagnostics/**'
-      - '.github/workflows/build-proton-stacktest.yml'
   workflow_dispatch:
 
 permissions:

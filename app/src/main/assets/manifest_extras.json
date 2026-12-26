@@ -60,12 +60,6 @@
         "variant": "bionic"
       },
       {
-        "id": "proton-11.0-3-arm64ec-stacktest-1",
-        "name": "Proton 11.0-3 ARM64ec stack test (Battle.net only)",
-        "url": "https://github.com/niceandeevee/GameNative/releases/download/proton-11.0-3-arm64ec-stacktest-1/proton-11.0-3-arm64ec-stacktest-1.wcp",
-        "variant": "bionic"
-      },
-      {
         "id": "proton-11.0-3-arm64ec-tuned-6",
         "name": "Proton 11.0-3 ARM64ec tuned (6)",
         "url": "https://github.com/niceandeevee/GameNative/releases/download/proton-11.0-3-arm64ec-6-tuned/proton-11.0-3-arm64ec-6-tuned.wcp",

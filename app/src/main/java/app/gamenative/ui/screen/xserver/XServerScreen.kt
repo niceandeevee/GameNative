@@ -148,6 +148,7 @@ import app.gamenative.utils.SteamCeg
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.VcSideBySide
 import app.gamenative.utils.WineComputerName
+import app.gamenative.utils.WineFonts
 import app.gamenative.utils.WineMono
 import app.gamenative.utils.WineMsiCache
 import app.gamenative.utils.downloader.WinComponentDownloader
@@ -5100,6 +5101,12 @@ private suspend fun setupWineSystemFiles(
 
         // VC++ 2005/2008 OpenMP and MFC DLLs only initialize when loaded through their SxS assembly.
         VcSideBySide.ensureInstalled(File(container.rootDir, ".wine/drive_c/windows"))
+
+        // DirectWrite (Battle.net's launcher, other Chromium windows, WPF) can't find Tahoma otherwise.
+        runCatching {
+            val wineFonts = File(imageFs.winePath, "share/wine/fonts")
+            WineFonts.ensureInstalled(wineFonts, File(container.rootDir, ".wine"), containerRegEditor)
+        }.onFailure { Timber.w(it, "Could not install Wine's fonts") }
 
         val effectiveStartupSelection = container.startupSelection
         // ":s2" versions the service list (winebth added), so existing prefixes apply it once.

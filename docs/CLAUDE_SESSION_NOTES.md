@@ -113,9 +113,13 @@ Short state so a lost conversation context costs one file read, not a transcript
 
 ## Battle.net launcher (2026-12-26)
 
-- Installs, then a grey window: Battle.net.exe's main thread uses up its 1 MB 32-bit stack inside libcef.dll
-  (+0x15F9D4D, launcher build 18141). Same with TSO on or off, FEX 2611 and 2612, GPU flags and no directmanipulation.
-- `tools/diagnostics/wow64-stack-overflow-log.patch` (not part of the tuned build; kept out of `tools/proton`, where a
-  push starts a Proton build): 8 MB main stack for Battle.net.exe, and "stackdiag" lines with the repeating calls.
-  Package `proton-11.0-3-arm64ec-stacktest-1` is tuned 7 with only `wow64.dll` replaced; `build-proton-stacktest.yml`
-  builds and publishes it, and `manifest_extras.json` lists it. Remove the entry when the diagnosis is done.
+- Installs, then a grey window: Battle.net.exe's main thread runs out of stack inside libcef.dll in an endless loop
+  (6000 rounds with an 8 MB stack). Chromium 108's `PlatformFontSkia` can't load "Tahoma" or "sans", asks for the default
+  system font, and that is Tahoma again.
+- Cause: `wine.inf` registers Tahoma as `tahoma.ttf` (C:\windows\Fonts, where it isn't) after Wine registered its real
+  path, and Wine doesn't repair the entry. DirectWrite then has no Tahoma, which is also its only Latin fallback.
+- Fix: `WineFonts.kt`, at every launch, for every container. Copying the files alone makes it worse: Wine deletes the
+  registered name while the font is still listed under HKCU `Software\Wine\Fonts\External Fonts`.
+- Checked with a PC build of our Wine source (same DirectWrite calls as Skia): loop before, fine after, and after
+  `wineboot -u`. Not yet confirmed with the launcher on the phone.
+- Diagnostic build, no longer listed in the app: `tools/diagnostics/` and `build-proton-stacktest.yml` (manual run only).
