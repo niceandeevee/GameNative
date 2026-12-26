@@ -604,6 +604,27 @@ class RedistInstallerExtractorTest {
     }
 
     @Test
+    fun aGameWithoutRedistFoldersUsesTheInstallerInItsOwnFolder() {
+        val gameDir = temporary.newFolder("rootredist")
+        val x64 = File(gameDir, "VC_redist.x64.exe").apply {
+            writeBytes(
+                SyntheticPe.build(
+                    PeVersionReader.MACHINE_I386,
+                    intArrayOf(14, 38, 33135, 0),
+                    mapOf("ProductName" to "Microsoft Visual C++ 2015-2022 Redistributable (x64)"),
+                ),
+            )
+        }
+        File(gameDir, "VC_redist.arm64.exe").writeBytes(ByteArray(4))
+        File(gameDir, "game.exe").writeBytes(ByteArray(4))
+
+        val plan = RedistComponents.planFor(app.gamenative.data.GameSource.CUSTOM_GAME, gameDir)!!
+
+        assertEquals(listOf(x64), plan.installers)
+        assertEquals(setOf("vcrun2022"), RedistInstallerExtractor.familiesOf(plan.installers, File(temporary.root, "probe")) { _, _, _ -> emptyList() })
+    }
+
+    @Test
     fun familiesOfProbesInnerInstallersBeforeOtherPeMembers() {
         val stub = SyntheticPe.build(PeVersionReader.MACHINE_I386, intArrayOf(6, 0, 2900, 2180), mapOf("FileDescription" to "Win32 Cabinet Self-Extractor"))
         val resource = SyntheticPe.build(PeVersionReader.MACHINE_I386, intArrayOf(6, 0, 1, 0), mapOf("ProductName" to "Setup resources"))

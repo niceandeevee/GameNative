@@ -79,6 +79,14 @@ import timber.log.Timber
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     companion object {
+        // Holds only the application context.
+        private var appImageLoader: ImageLoader? = null
+
+        /** Frees the cover art kept in memory; it is read from disk again when a screen shows it. */
+        fun releaseImageCaches() {
+            appImageLoader?.memoryCache?.clear()
+        }
+
         private val nxmIntentMutex = Mutex()
 
         private const val IMAGE_LOAD_PARALLELISM = 16
@@ -196,12 +204,6 @@ class MainActivity : ComponentActivity() {
 
     // Cover-art image loader; held so we can drop its GPU-backed bitmap cache when
     // the library is backgrounded (e.g. while a game is running) to free memory.
-    private var appImageLoader: ImageLoader? = null
-
-    private fun releaseImageCaches() {
-        appImageLoader?.memoryCache?.clear()
-    }
-
     override fun attachBaseContext(newBase: Context) {
         PrefManager.init(newBase)
         super.attachBaseContext(newBase)

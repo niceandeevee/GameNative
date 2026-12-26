@@ -363,7 +363,7 @@ class ContainerOverlayFilesTest {
         write(base, "userdef.reg", "base-userdef")
         write(upper, "userdef.reg", "old-userdef")
 
-        ContainerOverlayMigrator.refreshSkeleton(upper, base)
+        ContainerOverlayMigrator.refreshSkeleton(upper, base, File(upper.parentFile, "previous"))
 
         assertEquals("game-saves", File(upper, "user.reg").readText())
         assertFalse(exists(File(upper, "user.reg.prev")))
@@ -379,9 +379,24 @@ class ContainerOverlayFilesTest {
         val upper = tmp.newFolder("container3", ".wine")
         write(base, "user.reg", "base-user")
 
-        ContainerOverlayMigrator.refreshSkeleton(upper, base)
+        ContainerOverlayMigrator.refreshSkeleton(upper, base, File(upper.parentFile, "previous"))
 
         assertEquals("base-user", File(upper, "user.reg").readText())
         assertFalse(exists(File(upper, "user.reg.prev")))
+    }
+
+    @Test
+    fun refreshSkeleton_keepsMachineHive_whenBothBasesStartFromTheSameOne() {
+        val previous = tmp.newFolder("base4", ".wine")
+        val base = tmp.newFolder("base5", ".wine")
+        val upper = tmp.newFolder("container4", ".wine")
+        write(previous, "system.reg", "base-system")
+        write(base, "system.reg", "base-system")
+        write(upper, "system.reg", "installed-programs")
+
+        ContainerOverlayMigrator.refreshSkeleton(upper, base, previous)
+
+        assertEquals("installed-programs", File(upper, "system.reg").readText())
+        assertFalse(exists(File(upper, "system.reg.prev")))
     }
 }

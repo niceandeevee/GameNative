@@ -171,5 +171,14 @@ public class DXVKHelper {
     public static void setVKD3DEnvVars(Context context, KeyValueSet config, EnvVars envVars) {
         String featureLevel = config.get("vkd3dFeatureLevel", "12_1");
         envVars.put("VKD3D_FEATURE_LEVEL", featureLevel);
+        // D3D12 games read the video memory from DXVK's dxgi.dll, so the setting has to reach that one too.
+        String maxDeviceMemory = config.get("maxDeviceMemory");
+        String options = envVars.get("DXVK_CONFIG");
+        if (isOn(maxDeviceMemory) && !options.contains("dxgi.maxDeviceMemory")) {
+            StringBuilder content = new StringBuilder(options);
+            appendOption(content, "dxgi.maxDeviceMemory = " + maxDeviceMemory);
+            appendOption(content, "dxgi.maxSharedMemory = " + maxDeviceMemory);
+            envVars.put("DXVK_CONFIG", content.toString());
+        }
     }
 }

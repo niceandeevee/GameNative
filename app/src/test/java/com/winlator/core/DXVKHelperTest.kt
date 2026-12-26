@@ -54,4 +54,14 @@ class DXVKHelperTest {
         assertEquals(1, DXVKHelper.defaultCompilerThreads(2))
         assertEquals(1, DXVKHelper.defaultCompilerThreads(1))
     }
+
+    @Test
+    fun videoMemorySettingReachesDirectX12Games() {
+        val env = com.winlator.core.envvars.EnvVars()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        DXVKHelper.setVKD3DEnvVars(context, KeyValueSet("maxDeviceMemory=0"), env)
+        assertEquals("", env.get("DXVK_CONFIG"))
+        DXVKHelper.setVKD3DEnvVars(context, KeyValueSet("maxDeviceMemory=4096"), env)
+        assertEquals("dxgi.maxDeviceMemory = 4096; dxgi.maxSharedMemory = 4096", env.get("DXVK_CONFIG"))
+    }
 }

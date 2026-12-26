@@ -1,5 +1,6 @@
 package app.gamenative.utils
 
+import com.winlator.core.DefaultVersion
 import com.winlator.core.KeyValueSet
 import com.winlator.fexcore.FEXCorePreset
 import org.junit.Assert.assertEquals
@@ -77,5 +78,39 @@ class SpeedDefaultsUpdateTest {
         SpeedDefaultsUpdate.apply(c)
         assertEquals(FEXCorePreset.COMPATIBILITY, c.fexCorePreset)
         assertNull(c.getCPUList(false))
+    }
+
+    private fun updated(wine: String) = container().apply {
+        SpeedDefaultsUpdate.apply(this)
+        wineVersion = wine
+        putExtra("tunedProtonUpdate", null)
+    }
+
+    @Test
+    fun theNewerTunedProtonReplacesThePreviousOneOnce() {
+        val previous = ContainerUtils.PROTON_TUNED_PREVIOUS
+        val default = DefaultVersion.WINE_VERSION
+        DefaultVersion.WINE_VERSION = ContainerUtils.PROTON_TUNED
+        try {
+            val c = updated(previous)
+            SpeedDefaultsUpdate.apply(c)
+            assertEquals(ContainerUtils.PROTON_TUNED, c.wineVersion)
+            c.wineVersion = previous
+            SpeedDefaultsUpdate.apply(c)
+            assertEquals(previous, c.wineVersion)
+
+            val other = updated("proton-11.0-3-arm64ec-tuned-6")
+            SpeedDefaultsUpdate.apply(other)
+            assertEquals("proton-11.0-3-arm64ec-tuned-6", other.wineVersion)
+
+            val chosen = updated("proton-11.0-3-arm64ec-tuned-6")
+            val before = SpeedDefaultsUpdate.settings(chosen)
+            chosen.wineVersion = previous
+            SpeedDefaultsUpdate.keepChanges(chosen, before)
+            SpeedDefaultsUpdate.apply(chosen)
+            assertEquals(previous, chosen.wineVersion)
+        } finally {
+            DefaultVersion.WINE_VERSION = default
+        }
     }
 }

@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-7`, DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-8` (containers on tuned-7 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -121,5 +121,23 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Fix: `WineFonts.kt`, at every launch, for every container. Copying the files alone makes it worse: Wine deletes the
   registered name while the font is still listed under HKCU `Software\Wine\Fonts\External Fonts`.
 - Checked with a PC build of our Wine source (same DirectWrite calls as Skia): loop before, fine after, and after
-  `wineboot -u`. Not yet confirmed with the launcher on the phone.
+  `wineboot -u`. Confirmed on the phone: the window draws.
+- Under gamescope the launcher's picture replaces the whole Wine desktop (gn-vkshim binds the swapchain to the root
+  child window), while the mouse stays in desktop coordinates. X11 is right, so `CUSTOM_GAME_BattleNet.kt` sets it.
+- It closed right after signing in with `Exception frame is not in stack limits` on a custom preset with
+  FEX_SMCCHECKS=none. The next run got past that; which preset it used is not in the log. The same file sets Compatibility.
+- The app then vanished: `AppExitRecorder` says LOW_MEMORY. Free memory went from 5700 to 820 MB in about a minute.
 - Diagnostic build, no longer listed in the app: `tools/diagnostics/` and `build-proton-stacktest.yml` (manual run only).
+
+## Memory (2026-12-26)
+
+- The Windows build of FEX has no lazy cache loading: every process copies the whole code cache of each image it loads
+  into private memory (`CodeCache.cpp`, `FinalizeCodePages`). Battle.net's caches went from 260 MB to 2469 MB because the
+  maps were recorded with Multiblock off (every basic block an entry) and compiled with it on.
+- `FexCodeCaches.kt`: `dropOversizedMaps` (cache over 32 MB and over 3x its image: recorded again, once per image) and
+  `dropMapsWithoutMultiblock` (switching Multiblock back on). A real fix would be lazy loading in FEX itself.
+- The preset editor filled in `FEX_DISABLEL2CACHE=0` and `FEX_DYNAMICL1CACHE=0`; FEX's own defaults are 1 and 1, the ones
+  that use less memory. Saved custom presets keep their values.
+- `GameFileLog` records private memory (RssAnon + swap) and writes a line at 1200 MB free, before Android ends the app.
+- Not done, they can change textures or speed: a lower GPU memory budget in the wrapper, smaller DXVK memory chunks on
+  unified memory, a default video memory cap.

@@ -2,8 +2,6 @@ package app.gamenative.utils
 
 import android.content.Context
 import android.os.Build
-import android.system.Os
-import android.system.OsConstants
 import com.winlator.container.Container
 import com.winlator.core.AppUtils
 import com.winlator.core.DXVKHelper
@@ -33,6 +31,9 @@ object GameFileLog {
     private const val MAX_LOG_BYTES = 256 * 1024L
     private const val MAX_LISTED = 40
     private const val SAMPLE_INTERVAL_MS = 5_000L
+
+    /** Android starts ending apps not far below this. */
+    private const val LOW_MEMORY_BYTES = 1_200L * 1024 * 1024
 
     /** Written by the app or the downloader itself, on purpose, all the time. */
     private val IGNORED_DIRS = setOf(".DepotDownloader", ".DownloadInfo", ".steam_ceg")
@@ -96,15 +97,26 @@ object GameFileLog {
     private class Seen(val name: String, val since: Long) {
         var memory = 0L
         var peak = 0L
+
+        /** Memory only this process uses, swapped out or not: what the phone gets back when it ends. */
+        var private = 0L
+        var privatePeak = 0L
+    }
+
+    /** Resident, and private with swap, from the text of /proc/pid/status. */
+    internal fun memoryOf(status: String): Pair<Long, Long> {
+        fun field(name: String) = status.lineSequence().firstOrNull { it.startsWith("$name:") }
+            ?.filter { it.isDigit() }?.toLongOrNull()?.times(1024) ?: 0L
+        return field("VmRSS") to field("RssAnon") + field("VmSwap")
     }
 
     private fun watch(context: Context, appId: String) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-        val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
         val myPid = android.os.Process.myPid()
         val running = HashMap<Int, Seen>()
         val helpers = HashSet<Int>()
         var lowestFree = Long.MAX_VALUE
+        var lowLogged = false
         try {
             while (true) {
                 val free = freeMemory()
@@ -117,7 +129,7 @@ object GameFileLog {
                         append(
                             context,
                             "$appId ${seen.name} ended after ${(now - seen.since) / 1000} s; its memory was " +
-                                "${megabytes(seen.memory)} (highest ${megabytes(seen.peak)}); phone memory free " +
+                                "${megabytes(seen.memory)} (highest ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}); phone memory free " +
                                 "${megabytes(free)} (lowest ${megabytes(lowestFree)})",
                         )
                     }
@@ -135,14 +147,26 @@ object GameFileLog {
                         }
                         Seen(name, now).also { running[pid] = it }
                     } ?: continue
-                    seen.memory = (readProc(pid, "statm").split(' ').getOrNull(1)?.toLongOrNull() ?: 0L) * pageSize
-                    seen.peak = maxOf(seen.peak, seen.memory)
+                    val (memory, private) = memoryOf(readProc(pid, "status"))
+                    seen.memory = memory
+                    seen.peak = maxOf(seen.peak, memory)
+                    seen.private = private
+                    seen.privatePeak = maxOf(seen.privatePeak, private)
+                }
+                // Written now: when Android ends the app, nothing below runs.
+                if (free in 1 until LOW_MEMORY_BYTES && !lowLogged) {
+                    lowLogged = true
+                    append(
+                        context,
+                        "$appId phone memory is down to ${megabytes(free)}; app ${megabytes(memoryOf(readProc(myPid, "status")).second)} private; " +
+                            running.values.sortedByDescending { it.private }.joinToString { "${it.name} ${megabytes(it.private)} private" },
+                    )
                 }
                 Thread.sleep(SAMPLE_INTERVAL_MS)
             }
         } catch (_: InterruptedException) {
             for (seen in running.values) {
-                append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, lowest phone memory free ${megabytes(lowestFree)}")
+                append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}, lowest phone memory free ${megabytes(lowestFree)}")
             }
         }
     }

@@ -22,7 +22,7 @@ import timber.log.Timber
  * Moves the saved defaults and every container to the fastest components and settings, once each: whatever is
  * chosen afterwards stays.
  *
- * - Proton: the current tuned build.
+ * - Proton: the current tuned build. A later tuned build that only adds fixes replaces the previous one, also once.
  * - DXVK 2.6/2.7: the native ARM64EC build with the tuned 32-bit DLLs.
  * - FEX: the Performance preset (x86 memory ordering not emulated). Game fixes that need the ordering set it
  *   in the environment, which wins over the preset. Custom presets stay.
@@ -31,6 +31,7 @@ import timber.log.Timber
 object SpeedDefaultsUpdate {
     private const val APPLIED_EXTRA = "speedDefaultsUpdate"
     private const val KEPT_EXTRA = "speedDefaultsKept"
+    private const val PROTON_EXTRA = "tunedProtonUpdate"
     private const val WINE = "wine"
     private const val DXVK = "dxvk"
     private const val PRESET = "preset"
@@ -42,6 +43,10 @@ object SpeedDefaultsUpdate {
 
     /** The defaults new games start from. Call after [ContainerUtils.setContainerDefaults]. */
     fun applyToDefaults() {
+        if (PrefManager.tunedProtonUpdate != ContainerUtils.PROTON_TUNED) {
+            PrefManager.wineVersion = newerTunedWine(PrefManager.wineVersion)
+            PrefManager.tunedProtonUpdate = ContainerUtils.PROTON_TUNED
+        }
         if (PrefManager.speedDefaultsUpdate >= CURRENT) return
         PrefManager.wineVersion = updatedWine(PrefManager.wineVersion)
         PrefManager.dxWrapperConfig = updatedDxConfig(PrefManager.dxWrapperConfig, PrefManager.graphicsDriverConfig)
@@ -64,7 +69,7 @@ object SpeedDefaultsUpdate {
             val manager = ContainerManager(context)
             if (!manager.hasContainer(appId)) return
             val container = manager.getContainerById(appId) ?: return
-            if (isApplied(container) && GraphicsDefaultsUpdate.isApplied(container)) return
+            if (isApplied(container) && isProtonApplied(container) && GraphicsDefaultsUpdate.isApplied(container)) return
             if (!installComponents(context, container, setLoadingMessage, setLoadingProgress)) {
                 Timber.i("$appId keeps its Proton, DXVK and FEX settings for this launch")
                 return
@@ -86,7 +91,7 @@ object SpeedDefaultsUpdate {
         setLoadingProgress: (Float) -> Unit,
     ): Boolean {
         val kept = keptFields(container)
-        val wine = container.wineVersion.orEmpty().let { if (isApplied(container) || WINE in kept) it else updatedWine(it) }
+        val wine = targetWine(container)
         if (wine != container.wineVersion && !isInstalled(context, wine)) {
             if (!NetworkMonitor.hasInternet.value) return false
             if (!ImageFSLegacyMigrator.migrateLegacyDirsIfNeeded(context, File(context.filesDir, "imagefs"), container.wineVersion)) return false
@@ -125,7 +130,29 @@ object SpeedDefaultsUpdate {
 
     private fun isApplied(container: Container) = container.getExtra(APPLIED_EXTRA) == CURRENT.toString()
 
+    private fun isProtonApplied(container: Container) = container.getExtra(PROTON_EXTRA) == ContainerUtils.PROTON_TUNED
+
+    /** The Proton [container] is on once both updates have run. */
+    private fun targetWine(container: Container): String {
+        val current = container.wineVersion.orEmpty()
+        if (WINE in keptFields(container)) return current
+        val wine = if (isApplied(container)) current else updatedWine(current)
+        return if (isProtonApplied(container)) wine else newerTunedWine(wine)
+    }
+
     fun apply(container: Container) {
+        if (isApplied(container) && isProtonApplied(container)) return
+        val wine = targetWine(container)
+        applySettings(container)
+        if (container.wineVersion != wine) {
+            Timber.i("Proton for ${container.id}: ${container.wineVersion} -> $wine")
+            container.wineVersion = wine
+        }
+        container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        container.saveData()
+    }
+
+    private fun applySettings(container: Container) {
         if (isApplied(container)) return
         try {
             val before = describe(container)
@@ -155,6 +182,8 @@ object SpeedDefaultsUpdate {
 
     /** Settings chosen while the update is still waiting are the user's: the update leaves those alone. */
     internal fun keepChanges(container: Container, before: Map<String, String>) {
+        // A Proton picked before the newer build arrived is a choice too.
+        if (before[WINE] != container.wineVersion.orEmpty()) container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
         if (isApplied(container)) return
         val changed = settings(container).filter { (name, value) -> before[name] != value }.keys
         if (changed.isNotEmpty()) container.putExtra(KEPT_EXTRA, (keptFields(container) + changed).joinToString(","))
@@ -172,6 +201,10 @@ object SpeedDefaultsUpdate {
     internal fun updatedWine(wineVersion: String, default: String = DefaultVersion.WINE_VERSION): String =
         // A CPU without the tuned build's instructions keeps what it has.
         if (default == ContainerUtils.PROTON_TUNED) default else wineVersion
+
+    /** The previous tuned build becomes the current one; any other Proton stays. */
+    internal fun newerTunedWine(wineVersion: String, default: String = DefaultVersion.WINE_VERSION): String =
+        if (wineVersion == ContainerUtils.PROTON_TUNED_PREVIOUS) updatedWine(wineVersion, default) else wineVersion
 
     internal fun updatedDxConfig(dxConfig: String, driverConfig: String, default: String = DefaultVersion.DXVK): String {
         val config = KeyValueSet(dxConfig)

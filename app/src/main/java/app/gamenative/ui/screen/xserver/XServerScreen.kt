@@ -3820,6 +3820,8 @@ private fun setupXEnvironment(
     // Before the fixes below write into the game folder.
     GameFileLog.record(context, appId, PreInstallSteps.getGameDir(container), container, "launch")
     GameFileLog.startWatching(context, appId)
+    // A game runs in the same activity, so nothing else frees the library's cover art for it.
+    app.gamenative.MainActivity.releaseImageCaches()
     try {
         GameFixesRegistry.applyFor(context, appId, container)
     } catch (e: Exception) {

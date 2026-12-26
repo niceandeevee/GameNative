@@ -42,7 +42,9 @@ object ContainerUtils {
     /** Our tuned FEX and Proton builds use ARMv8.6 instructions; older CPUs keep the upstream builds. */
     internal const val FEXCORE_TUNED = "2612-full-lto-1"
     internal const val FEXCORE_GENERIC = "2611-gn-9"
-    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-7"
+    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-8"
+    /** The same build without the latest fixes: containers on it move to [PROTON_TUNED] once. */
+    internal const val PROTON_TUNED_PREVIOUS = "proton-11.0-3-arm64ec-tuned-7"
     /** DXVK 2.7.1-gplasync: native ARM64EC for 64-bit games, LTO/SSE4.2 build for 32-bit ones. */
     internal const val DXVK_TUNED = "2.7.1-gplasync-arm64ec-tuned"
     internal const val PROTON_GENERIC = "proton-11.0-3-arm64ec-2"

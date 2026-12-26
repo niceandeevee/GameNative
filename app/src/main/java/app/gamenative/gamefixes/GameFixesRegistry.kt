@@ -18,6 +18,7 @@ object GameFixesRegistry {
 
     /** Suffix of the marks kept by ContainerSettingDefaultFix, DxWrapperDefaultFix and ControlProfileDefaultFix. */
     private const val DEFAULT_FIX_APPLIED_SUFFIX = "DefaultFixApplied"
+    private val TUNED_NUMBER = Regex("(?<=-tuned)-\\d+$")
 
     private val fixes: Map<Pair<GameSource, String>, GameFix> = listOf(
         STEAM_Fix_220,
@@ -55,6 +56,7 @@ object GameFixesRegistry {
         STEAM_Fix_4320000,
         STEAM_Fix_990080,
         CUSTOM_GAME_Fix_WowB_ARM64,
+        *CUSTOM_GAME_Fixes_BattleNet,
     ).associateBy { it.gameSource to it.gameId }
 
     private var fixesProvider: () -> Map<Pair<GameSource, String>, GameFix> = { fixes }
@@ -99,7 +101,8 @@ object GameFixesRegistry {
         val wine = container.wineVersion.orEmpty()
         val previous = container.getExtra(FIXES_WINE_VERSION_EXTRA).orEmpty()
         if (previous == wine) return
-        if (previous.isNotEmpty()) {
+        // The next number of the same tuned build only adds fixes: settings changed since then stay.
+        if (previous.isNotEmpty() && previous.replace(TUNED_NUMBER, "") != wine.replace(TUNED_NUMBER, "")) {
             clearAppliedMarks(container)
             Timber.i("GameFixesRegistry: Wine changed from $previous to $wine, applying game fixes again")
         }

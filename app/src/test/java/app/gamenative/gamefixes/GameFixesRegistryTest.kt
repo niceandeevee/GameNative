@@ -145,4 +145,28 @@ class GameFixesRegistryTest {
 
         assertEquals(listOf("audioDriverDefaultFixApplied"), extras.keys().asSequence().toList())
     }
+
+    @Test
+    fun battleNetGetsX11AndCompatibilityOnceAndLaterChoicesStay() {
+        val installDir = createTempDirectory(prefix = "registry-battlenet").toFile()
+        val root = createTempDirectory(prefix = "registry-battlenet-container").toFile()
+        every { CustomGameScanner.getFolderPathFromAppId("CUSTOM_GAME_7") } returns installDir.absolutePath
+        val c = Container("CUSTOM_GAME_7").apply {
+            setRootDir(root)
+            drives = "A:${installDir.absolutePath}"
+            wineVersion = "proton-11.0-3-arm64ec-tuned-7"
+            displayServer = Container.DISPLAY_SERVER_GAMESCOPE
+            fexCorePreset = "CUSTOM-4"
+        }
+        every { CustomGameScanner.getLaunchExecutable(c) } returns "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"
+
+        GameFixesRegistry.applyFor(context, "CUSTOM_GAME_7", c)
+        assertEquals(Container.DISPLAY_SERVER_X11, c.displayServer)
+        assertEquals("COMPATIBILITY", c.fexCorePreset)
+
+        c.fexCorePreset = "PERFORMANCE"
+        c.wineVersion = "proton-11.0-3-arm64ec-tuned-8"
+        GameFixesRegistry.applyFor(context, "CUSTOM_GAME_7", c)
+        assertEquals("PERFORMANCE", c.fexCorePreset)
+    }
 }

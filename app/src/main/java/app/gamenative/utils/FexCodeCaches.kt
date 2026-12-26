@@ -95,6 +95,14 @@ object FexCodeCaches {
     // A cache is rebuilt once its image recorded this many percent more blocks than it was built from.
     private const val REBUILD_GROWTH_PERCENT = 10
     private const val MAX_INBOX_FILES = 20
+
+    // FEX copies a whole cache into the memory of every process that loads the image. A cache above the first limit
+    // and many times the size of its image comes from a map recorded without Multiblock: every basic block is an entry,
+    // and each is compiled again as a full multiblock (libcef.dll: 49 MB from a normal map, 708 MB from such a one).
+    private const val OVERSIZED_CACHE_BYTES = 32L * 1024 * 1024
+    private const val OVERSIZED_CACHE_RATIO = 3
+    private const val MAP_MULTIBLOCK_KEY = "mapsMultiblock"
+    private const val REMAPPED_KEY = "remapped"
     private const val MAX_MAP_BYTES = 8L * 1024 * 1024
     private const val STALE_IMAGE_MS = 60L * 24 * 60 * 60 * 1000
     private const val LOG_TAIL_LINES = 12
@@ -175,12 +183,15 @@ object FexCodeCaches {
             val state = readState(container)
             val droppedHelpers = dropHelperImages(container, state)
             val droppedMismatched = dropMismatchedImages(container, state)
+            val droppedOversized = dropOversizedMaps(container, state)
+            val (_, config) = buildOf(context, container, launcher)
+            val droppedBlockMaps = dropMapsWithoutMultiblock(container, state, config["Multiblock"] != "0")
             val changed = if (PrefManager.fexCodeCacheEnabled) {
                 invalidateIfBuildChanged(container, state, buildId(context, container, launcher))
             } else {
                 deleteCachesWhileOff(container, state)
             }
-            if (changed || droppedHelpers || droppedMismatched) writeState(container, state)
+            if (changed || droppedHelpers || droppedMismatched || droppedOversized || droppedBlockMaps) writeState(container, state)
             if (PrefManager.fexCodeCacheEnabled) captureLauncher = launcher
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Code cache check before launch failed")
@@ -760,6 +771,55 @@ object FexCodeCaches {
             entries.remove(key)
             Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): not loaded for 60 days")
         }
+    }
+
+    internal fun isOversized(cacheBytes: Long, imageBytes: Long): Boolean =
+        cacheBytes > OVERSIZED_CACHE_BYTES && cacheBytes > imageBytes * OVERSIZED_CACHE_RATIO
+
+    /**
+     * Forgets the map and cache of every image whose cache is far too large for it (see [isOversized]), once per image:
+     * the next session records it again, and what that gives is kept. Returns whether [state] changed.
+     */
+    internal fun dropOversizedMaps(container: Container, state: JSONObject): Boolean {
+        val entries = imagesOf(state)
+        var dropped = false
+        for (key in entries.keys().asSequence().toList()) {
+            val entry = entries.getJSONObject(key)
+            val cache = entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it) } ?: continue
+            val bytes = cache.length()
+            if (bytes <= OVERSIZED_CACHE_BYTES || entry.optBoolean(REMAPPED_KEY)) continue
+            val image = resolveImageFile(container, entry.optString("path")) ?: continue
+            if (!isOversized(bytes, image.length())) continue
+            Timber.tag(TAG).i("Dropped the map and cache of ${entry.optString("name")} ($key): ${mb(bytes)} of cache for a ${mb(image.length())} image")
+            forgetMap(container, key, entry)
+            entry.put(REMAPPED_KEY, true)
+            dropped = true
+        }
+        return dropped
+    }
+
+    /**
+     * Forgets the maps recorded while Multiblock was off once it is on again (see [OVERSIZED_CACHE_BYTES]), the ones
+     * still waiting to be merged included. Returns whether [state] changed.
+     */
+    internal fun dropMapsWithoutMultiblock(container: Container, state: JSONObject, multiblock: Boolean): Boolean {
+        val recorded = if (state.has(MAP_MULTIBLOCK_KEY)) state.getBoolean(MAP_MULTIBLOCK_KEY) else null
+        if (recorded == multiblock) return false
+        state.put(MAP_MULTIBLOCK_KEY, multiblock)
+        if (recorded == false) {
+            val entries = imagesOf(state)
+            entries.keys().asSequence().toList().forEach { forgetMap(container, it, entries.getJSONObject(it)) }
+            inboxDir(container).listFiles { f -> f.isFile }.orEmpty().forEach { it.delete() }
+            Timber.tag(TAG).i("Multiblock is on again: the code maps recorded without it are recorded anew")
+        }
+        return true
+    }
+
+    private fun forgetMap(container: Container, key: String, entry: JSONObject) {
+        File(mapsDir(container), "$key.bin").delete()
+        entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it).delete() }
+        entry.put("blocks", 0)
+        for (name in listOf("builtBlocks", "cacheName", "cacheSize", "failedBlocks", "evictedAtBlocks")) entry.remove(name)
     }
 
     private suspend fun compile(

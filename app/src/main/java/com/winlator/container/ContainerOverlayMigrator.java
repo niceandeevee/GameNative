@@ -69,7 +69,7 @@ public final class ContainerOverlayMigrator {
             ContainerFiles.markOpaque(new File(container.getRootDir(), ".wine"), ContainerFiles.DOSDEVICES);
             String basePath = ContainerOverlay.canonicalHostPath(baseWine);
             if (!basePath.equals(container.getBasePrefix())) {
-                refreshSkeleton(new File(container.getRootDir(), ".wine"), baseWine);
+                refreshSkeleton(new File(container.getRootDir(), ".wine"), baseWine, new File(container.getBasePrefix()));
                 container.setBasePrefix(basePath);
                 container.saveData();
             }
@@ -83,7 +83,7 @@ public final class ContainerOverlayMigrator {
     static final String USER_HIVE = "user.reg";
     static final String PREVIOUS_SUFFIX = ".prev";
 
-    static void refreshSkeleton(File upperWine, File baseWine) throws IOException {
+    static void refreshSkeleton(File upperWine, File baseWine, File previousBaseWine) throws IOException {
         ContainerOverlay.copyTree(new File(baseWine, ContainerFiles.DOSDEVICES), new File(upperWine, ContainerFiles.DOSDEVICES), true);
         for (String name : ContainerOverlay.REGISTRY_FILES) {
             File src = new File(baseWine, name);
@@ -91,6 +91,8 @@ public final class ContainerOverlayMigrator {
             if (!src.isFile()) continue;
             // user.reg holds what games stored in HKCU (Unity PlayerPrefs, settings, saves): keep it.
             if (USER_HIVE.equals(name) && dst.isFile()) continue;
+            // Same starting point in both bases: nothing to update, and installed programs keep their entries.
+            if (dst.isFile() && FileUtils.contentEquals(src, new File(previousBaseWine, name))) continue;
             if (dst.isFile()) Files.copy(dst.toPath(), new File(upperWine, name + PREVIOUS_SUFFIX).toPath(), StandardCopyOption.REPLACE_EXISTING);
             Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }

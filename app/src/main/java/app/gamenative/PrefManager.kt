@@ -803,6 +803,14 @@ object PrefManager {
             setPref(SPEED_DEFAULTS_UPDATE, value)
         }
 
+    /** The tuned Proton build the saved defaults were last moved to. */
+    private val TUNED_PROTON_UPDATE = stringPreferencesKey("tuned_proton_update")
+    var tunedProtonUpdate: String
+        get() = getPref(TUNED_PROTON_UPDATE, "")
+        set(value) {
+            setPref(TUNED_PROTON_UPDATE, value)
+        }
+
     private val RENDERER = stringPreferencesKey("renderer")
     var renderer: String
         get() = getPref(RENDERER, "gl")
