@@ -1,0 +1,75 @@
+name: Build Proton stack test
+
+# Diagnostic Proton for the Battle.net launcher: the released tuned Proton 7 with one changed DLL.
+# tools/diagnostics/build-stacktest.sh does the work; the source steps are build-proton-tuned.yml's.
+
+on:
+  push:
+    branches: [ claude/keen-albattani-qjn0l9 ]
+    paths:
+      - 'tools/diagnostics/**'
+      - '.github/workflows/build-proton-stacktest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PROTON_TAG: proton-11.0-3-20261222
+  VALVE_BASE: 957ac7cfa4f533fe995b3cccdddf9646b25f16f0
+  VALVE_COMMIT: 99e19772ac5575219e0ec8fd2ba473742a7642b7
+  BASE_RELEASE: proton-11.0-3-arm64ec-7-tuned
+  BASE_SHA256: d249087710199f0f3668383060bed5b31fb177134eb81f215530c26cdff976a6
+  RELEASE_TAG: proton-11.0-3-arm64ec-stacktest-1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout GameNative (tools)
+        uses: actions/checkout@v7
+        with:
+          path: gamenative
+
+      - name: Checkout proton-wine
+        uses: actions/checkout@v7
+        with:
+          repository: GameNative/proton-wine
+          ref: ${{ env.PROTON_TAG }}
+          path: proton-wine
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison gettext autoconf automake libtool pkg-config zstd
+          mkdir -p "$RUNNER_TEMP/tc"
+          wget -q -O "$RUNNER_TEMP/tc.tar.xz" https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xf "$RUNNER_TEMP/tc.tar.xz" -C "$RUNNER_TEMP/tc" --strip-components=1
+
+      - name: Prepare the source
+        working-directory: proton-wine
+        run: |
+          git fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$VALVE_BASE"
+          git fetch -q --depth 1 https://github.com/ValveSoftware/wine.git "$VALVE_COMMIT"
+          bash ../gamenative/tools/proton/rebase.sh "$VALVE_BASE" "$VALVE_COMMIT"
+          for p in ../gamenative/tools/proton/patches/pre/*.patch; do git apply "$p"; done
+          bash autogen.sh
+
+      - name: Build and package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$BASE_RELEASE" -R "$GITHUB_REPOSITORY" -p "$BASE_RELEASE.wcp"
+          echo "$BASE_SHA256  $BASE_RELEASE.wcp" | sha256sum -c
+          bash gamenative/tools/diagnostics/build-stacktest.sh proton-wine "$BASE_RELEASE.wcp" "$RELEASE_TAG.wcp" "$RUNNER_TEMP/tc"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Proton 11.0-3 arm64ec stack test 1" \
+              --notes "Diagnostic build: $BASE_RELEASE with only wow64.dll changed (tools/diagnostics/wow64-stack-overflow-log.patch). Not meant for games."
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$RELEASE_TAG.wcp" --clobber

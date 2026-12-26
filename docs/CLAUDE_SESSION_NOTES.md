@@ -117,4 +117,5 @@ Short state so a lost conversation context costs one file read, not a transcript
   (+0x15F9D4D, launcher build 18141). Same with TSO on or off, FEX 2611 and 2612, GPU flags and no directmanipulation.
 - `tools/diagnostics/wow64-stack-overflow-log.patch` (not part of the tuned build; kept out of `tools/proton`, where a
   push starts a Proton build): 8 MB main stack for Battle.net.exe, and "stackdiag" lines with the repeating calls.
-  Package `proton-11.0-3-arm64ec-stacktest-1` is tuned 7 with only `wow64.dll` replaced.
+  Package `proton-11.0-3-arm64ec-stacktest-1` is tuned 7 with only `wow64.dll` replaced; `build-proton-stacktest.yml`
+  builds and publishes it, and `manifest_extras.json` lists it. Remove the entry when the diagnosis is done.
