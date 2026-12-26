@@ -112,6 +112,10 @@ class BoostService : Service() {
             "Brighter", captureWidth, captureHeight, resources.configuration.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, null,
         )
+        if (virtualDisplay == null) { // The chosen app closed before capture could begin.
+            Toast.makeText(this, "Could not capture that app. Open it first, then try again.", Toast.LENGTH_LONG).show()
+            return stopSelf()
+        }
 
         overlay = BoostView(windowContext).apply { visibility = View.GONE }
         windows.addView(overlay, overlayParams())
