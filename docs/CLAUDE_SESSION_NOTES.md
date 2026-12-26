@@ -89,8 +89,10 @@ Short state so a lost conversation context costs one file read, not a transcript
   CPU per draw/buffer update on x86; not measured on the phone.
 - `tools/proton/patches/android/*` replace GameNative patches that no longer apply. Compare each hunk's function with
   the original's when porting: `git apply` placed the receive fast path in the send functions once, without an error.
-- Proton under qemu-user in an Android 36 system image: starts and loads its DLLs, then wineserver stops on
-  `__seq == __obj->seq` in create_desktop. Seen with tuned 6 too, which works on the phone; the cause was not found.
+- Proton under qemu-user in an Android 36 system image works with QEMU 11 and `QEMU_CPU=max,sve=off,sme=off,pauth-impdef=on`,
+  /proc, /dev and /sys mounted in the chroot, and lib/wine's DLLs copied to system32 and syswow64. QEMU 8.2 writes `stlur`
+  with a negative offset to the wrong address (wineserver's `__seq == __obj->seq` assertion). With SVE on, QEMU's signal
+  return puts old values back in v0-v31 (the Linux kernel doesn't), which looks like wrong floating point results in games.
 
 ## Steam-rewritten executables, game-file log, login (2026-12-23)
 
@@ -139,8 +141,8 @@ Short state so a lost conversation context costs one file read, not a transcript
 - The preset editor filled in `FEX_DISABLEL2CACHE=0` and `FEX_DYNAMICL1CACHE=0`; FEX's own defaults are 1 and 1, the ones
   that use less memory. Saved custom presets keep their values.
 - `GameFileLog` records private memory (RssAnon + swap) and writes a line at 1200 MB free, before Android ends the app.
-- FEX now loads code cache pages when they are first used (`tools/fex/patches/0002`, `2612-full-lto-2`). Tested with a
-  stress harness under qemu and on x86, not in Wine or on the phone. Off: `FEX_ENABLELAZYCODECACHINGWIP=0`. Battle.net's
+- FEX now loads code cache pages when they are first used (`tools/fex/patches/0002`, `2612-full-lto-2`). Tested in
+  our Proton under qemu (6000-function x86 and x64 DLL, 8 threads: same results as whole loading), not on the phone. Off: `FEX_ENABLELAZYCODECACHINGWIP=0`. Battle.net's
   three launcher programs run without caches.
 - Memory reserve of 1.5 GB in the budget games see: `WRAPPER_MEMORY_RESERVE_MB` (`tools/wrapper`), and under gamescope,
   where a driver package bypasses the wrapper, `DXVK_MEMORY_RESERVE_MB` (`tools/dxvk`). 0 turns either off.
