@@ -1,0 +1,323 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 12:00:00 +0000
+Subject: [PATCH] ntdll: Share the read-only sections of large x86 DLLs between processes
+
+Images are anonymous memory on Android, so each process has its own copy.
+With WINE_IMAGE_CACHE_DIR set, DLLs of 16 MB and more that two running
+processes load are kept there laid out and relocated, and mapped from it.
+---
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 4fab0d45f6..afe555f070 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -36,6 +36,9 @@
+ #include <sys/socket.h>
+ #include <sys/stat.h>
+ #include <sys/mman.h>
++#ifdef __linux__
++# include <sys/vfs.h>
++#endif
+ #include <sys/ioctl.h>
+ #ifdef HAVE_SYS_SYSINFO_H
+ # include <sys/sysinfo.h>
+@@ -2036,6 +2039,37 @@ static NTSTATUS get_vprot_flags( DWORD protect, unsigned int *vprot, BOOL image
+ }
+ 
+ 
++static BOOL image_cache_used;  /* some image section is mapped from the image cache */
++
++/***********************************************************************
++ *           replace_image_cache_pages
++ *
++ * Android doesn't let a private file mapping become executable once it has been written to. When that
++ * happens to image pages mapped from the image cache, put an anonymous copy in their place.
++ * virtual_mutex must be held by caller.
++ */
++static int replace_image_cache_pages( void *base, size_t size, int unix_prot )
++{
++#ifdef __linux__
++    void *copy;
++
++    if (image_cache_used && !mprotect( base, size, PROT_READ ))
++    {
++        copy = mmap( NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0 );
++        if (copy != MAP_FAILED)
++        {
++            memcpy( copy, base, size );
++            if (!mprotect( copy, size, unix_prot ) &&
++                mremap( copy, size, size, MREMAP_MAYMOVE | MREMAP_FIXED, base ) != MAP_FAILED) return 0;
++            munmap( copy, size );
++        }
++    }
++#endif
++    errno = EACCES;
++    return -1;
++}
++
++
+ /***********************************************************************
+  *           mprotect_exec
+  *
+@@ -2043,15 +2077,20 @@ static NTSTATUS get_vprot_flags( DWORD protect, unsigned int *vprot, BOOL image
+  */
+ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
+ {
++    int ret;
++
+     if (force_exec_prot && (unix_prot & PROT_READ) && !(unix_prot & PROT_EXEC))
+     {
+         TRACE( "forcing exec permission on %p-%p\n", base, (char *)base + size - 1 );
+         if (!mprotect( base, size, unix_prot | PROT_EXEC )) return 0;
++        if (errno == EACCES && !replace_image_cache_pages( base, size, unix_prot | PROT_EXEC )) return 0;
+         /* exec + write may legitimately fail, in that case fall back to write only */
+         if (!(unix_prot & PROT_WRITE)) return -1;
+     }
+ 
+-    return mprotect( base, size, unix_prot );
++    if ((ret = mprotect( base, size, unix_prot )) && errno == EACCES && (unix_prot & PROT_EXEC))
++        ret = replace_image_cache_pages( base, size, unix_prot );
++    return ret;
+ }
+ 
+ 
+@@ -3399,6 +3438,154 @@ static void fix_arena_layout( char *ptr, SIZE_T total_size, const IMAGE_NT_HEADE
+ 
+ #endif /* _WIN64 */
+ 
++/* Image cache
++ *
++ * Images are anonymous memory, so every process that loads a large x86 DLL has its own copy of all of it.
++ * With WINE_IMAGE_CACHE_DIR set, the read-only sections of such a DLL are kept there laid out and relocated,
++ * and mapped from that file: the processes share them, and the kernel can drop them when memory gets low.
++ * The file is written when a second process loads the DLL while the first one is still running, so programs
++ * with a single process never pay for it. Native code stays anonymous.
++ */
++#define IMAGE_CACHE_MIN_SIZE   (16 * 1024 * 1024)
++#define IMAGE_CACHE_MIN_FREE   (1024 * 1024 * 1024ull)  /* storage to leave free */
++
++struct image_cache_header
++{
++    char   magic[8];
++    UINT64 dev, ino, size, mtime, mtime_nsec, ctime, ctime_nsec, map_addr, map_size;
++};
++
++static BOOL is_image_cache_section( const IMAGE_SECTION_HEADER *sec )
++{
++    return !(sec->Characteristics & (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_SHARED)) &&
++           sec->VirtualAddress >= sizeof(struct image_cache_header) &&
++           !(sec->VirtualAddress & host_page_mask);
++}
++
++/* get the cache file name and the header it must have; FALSE if the image isn't cached at all */
++static BOOL get_image_cache_name( const struct pe_image_info *image_info, const struct stat *st,
++                                  char *name, size_t len, struct image_cache_header *header )
++{
++#ifdef __linux__
++    const char *dir = getenv( "WINE_IMAGE_CACHE_DIR" );
++
++    if (!dir || !*dir) return FALSE;
++    if (image_info->map_size < IMAGE_CACHE_MIN_SIZE) return FALSE;
++    if (!(image_info->image_charact & IMAGE_FILE_DLL)) return FALSE;
++    if (image_info->machine != IMAGE_FILE_MACHINE_I386 && image_info->machine != IMAGE_FILE_MACHINE_AMD64) return FALSE;
++    if (image_info->is_hybrid || image_info->wine_builtin) return FALSE;
++    if (image_info->image_flags & IMAGE_FLAGS_ImageMappedFlat) return FALSE;
++    if (image_info->alignment & host_page_mask) return FALSE;
++
++    memset( header, 0, sizeof(*header) );
++    memcpy( header->magic, "WINEIMG1", sizeof(header->magic) );
++    header->dev        = st->st_dev;
++    header->ino        = st->st_ino;
++    header->size       = st->st_size;
++    header->mtime      = st->st_mtim.tv_sec;
++    header->mtime_nsec = st->st_mtim.tv_nsec;
++    header->ctime      = st->st_ctim.tv_sec;
++    header->ctime_nsec = st->st_ctim.tv_nsec;
++    header->map_addr   = image_info->map_addr;
++    header->map_size   = image_info->map_size;
++    return snprintf( name, len, "%s/%llx-%llx-%llx", dir, (unsigned long long)header->dev,
++                     (unsigned long long)header->ino, (unsigned long long)header->map_addr ) < len;
++#else
++    return FALSE;
++#endif
++}
++
++/* open the cache file if it was made from this very image */
++static int open_image_cache( const char *name, const struct image_cache_header *expect )
++{
++    struct image_cache_header header;
++    struct stat st;
++    int fd = open( name, O_RDONLY | O_CLOEXEC );
++
++    if (fd == -1) return -1;
++    if (!fstat( fd, &st ) && st.st_size == expect->map_size &&
++        pread( fd, &header, sizeof(header), 0 ) == sizeof(header) && !memcmp( &header, expect, sizeof(header) ))
++        return fd;
++    close( fd );
++    return -1;
++}
++
++/* whether another running process has loaded the image; if not, leave a note that this one has */
++static BOOL is_image_loaded_elsewhere( const char *name )
++{
++    char path[PATH_MAX + 8], buffer[16];
++    int fd, len, pid = 0;
++
++    snprintf( path, sizeof(path), "%s.pid", name );
++    if ((fd = open( path, O_RDWR | O_CREAT | O_CLOEXEC, 0600 )) == -1) return FALSE;
++    if ((len = pread( fd, buffer, sizeof(buffer) - 1, 0 )) > 0)
++    {
++        buffer[len] = 0;
++        pid = atoi( buffer );
++    }
++    if (pid <= 0 || (pid != getpid() && kill( pid, 0 ) == -1))
++    {
++        len = snprintf( buffer, sizeof(buffer), "%d", (int)getpid() );
++        if (!ftruncate( fd, 0 )) pwrite( fd, buffer, len, 0 );
++        pid = getpid();
++    }
++    close( fd );
++    return pid != getpid();
++}
++
++static BOOL write_image_cache_data( int fd, const char *data, size_t size, off_t pos )
++{
++    while (size)
++    {
++        ssize_t ret = pwrite( fd, data, size, pos );
++        if (ret == -1 && errno == EINTR) continue;
++        if (ret <= 0) return FALSE;
++        data += ret;
++        pos += ret;
++        size -= ret;
++    }
++    return TRUE;
++}
++
++/* write the relocated read-only sections; return the open file */
++static int create_image_cache( const char *name, const struct image_cache_header *header, const char *ptr,
++                               const IMAGE_SECTION_HEADER *sec, const SIZE_T *sizes, unsigned int count )
++{
++#ifdef __linux__
++    char tmp[PATH_MAX + 16];
++    struct statfs stfs;
++    unsigned int i;
++    int fd;
++
++    snprintf( tmp, sizeof(tmp), "%s.%d.tmp", name, (int)getpid() );
++    unlink( tmp );
++    if ((fd = open( tmp, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 )) == -1) return -1;
++    if (fstatfs( fd, &stfs ) || (ULONGLONG)stfs.f_bavail * stfs.f_bsize < IMAGE_CACHE_MIN_FREE + header->map_size) goto failed;
++    if (ftruncate( fd, header->map_size )) goto failed;
++    if (!write_image_cache_data( fd, (const char *)header, sizeof(*header), 0 )) goto failed;
++    for (i = 0; i < count; i++)
++        if (sizes[i] && !write_image_cache_data( fd, ptr + sec[i].VirtualAddress, sizes[i], sec[i].VirtualAddress ))
++            goto failed;
++    /* a file cut short by a crash must never get the final name */
++    if (fdatasync( fd ) || rename( tmp, name )) goto failed;
++    return fd;
++
++failed:
++    WARN_(module)( "could not write %s: %s\n", debugstr_a(tmp), strerror( errno ));
++    close( fd );
++    unlink( tmp );
++#endif
++    return -1;
++}
++
++static BOOL map_image_cache_section( int fd, char *ptr, SIZE_T start, SIZE_T size )
++{
++    if (mmap( ptr + start, size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE, fd, start ) == MAP_FAILED) return FALSE;
++    image_cache_used = TRUE;
++    return TRUE;
++}
++
++
+ /***********************************************************************
+  *           map_image_into_view
+  *
+@@ -3422,6 +3609,11 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     SIZE_T header_size, header_map_size, total_size = view->size;
+     SIZE_T align_mask = max( image_info->alignment - 1, page_mask );
+     INT_PTR delta;
++    struct image_cache_header cache_header;
++    char cache_name[PATH_MAX];
++    SIZE_T *cache_sizes = NULL;  /* size of the part of each section that belongs in the cache */
++    BOOL use_cache, from_cache = FALSE;
++    int cache_fd = -1;
+ 
+     TRACE_(module)( "mapping PE file %s at %p-%p\n", debugstr_us(nt_name), ptr, ptr + total_size );
+ 
+@@ -3479,6 +3671,12 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     }
+ 
+ 
++    if ((use_cache = get_image_cache_name( image_info, &st, cache_name, sizeof(cache_name), &cache_header )))
++    {
++        if (!(cache_sizes = calloc( nt->FileHeader.NumberOfSections, sizeof(*cache_sizes) ))) use_cache = FALSE;
++        else from_cache = (cache_fd = open_image_cache( cache_name, &cache_header )) != -1;
++    }
++
+     /* map all the sections */
+ 
+     for (i = pos = 0; i < nt->FileHeader.NumberOfSections; i++)
+@@ -3548,6 +3746,15 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+          *       fall back to read(), so we don't need to check anything here.
+          */
+         end = file_start + file_size;
++        if (use_cache && is_image_cache_section( &sec[i] ) && end <= st.st_size)
++        {
++            cache_sizes[i] = ROUND_SIZE( 0, file_size, host_page_mask );
++            if (from_cache)
++            {
++                if (map_image_cache_section( cache_fd, ptr, sec[i].VirtualAddress, cache_sizes[i] )) continue;
++                cache_sizes[i] = 0;  /* read and relocate this one as usual */
++            }
++        }
+         if (sec[i].PointerToRawData >= st.st_size ||
+             end > ((st.st_size + sector_align) & ~sector_align) ||
+             end < file_start ||
+@@ -3610,10 +3817,32 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+             IMAGE_BASE_RELOCATION *end = (IMAGE_BASE_RELOCATION *)((char *)rel + dir->Size);
+ 
+             while (rel && rel < end - 1 && rel->SizeOfBlock && rel->VirtualAddress < total_size)
++            {
++                if (from_cache)
++                {
++                    /* the cached sections are relocated already */
++                    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
++                        if (cache_sizes[i] && rel->VirtualAddress >= sec[i].VirtualAddress &&
++                            rel->VirtualAddress < sec[i].VirtualAddress + cache_sizes[i]) break;
++                    if (i < nt->FileHeader.NumberOfSections)
++                    {
++                        rel = (IMAGE_BASE_RELOCATION *)((char *)rel + rel->SizeOfBlock);
++                        continue;
++                    }
++                }
+                 rel = process_relocation_block( ptr + rel->VirtualAddress, rel, delta );
++            }
+         }
+     }
+ 
++    if (use_cache && !from_cache && is_image_loaded_elsewhere( cache_name ) &&
++        (cache_fd = create_image_cache( cache_name, &cache_header, ptr, sec, cache_sizes,
++                                        nt->FileHeader.NumberOfSections )) != -1)
++    {
++        for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
++            if (cache_sizes[i]) map_image_cache_section( cache_fd, ptr, sec[i].VirtualAddress, cache_sizes[i] );
++    }
++
+ #ifdef _WIN64
+     fix_arena_layout( ptr, total_size, nt, sec, nt_name );
+ #endif
+@@ -3648,6 +3877,8 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     status = STATUS_SUCCESS;
+ 
+ done:
++    if (cache_fd != -1) close( cache_fd );
++    free( cache_sizes );
+     free( sections );
+     return status;
+ }
+-- 
+2.43.0

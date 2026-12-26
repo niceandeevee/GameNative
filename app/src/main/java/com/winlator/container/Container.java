@@ -54,8 +54,11 @@ public class Container {
         return DefaultVersion.DEFAULT_GRAPHICS_DRIVER;
     }
 
+    /** Video memory reported to Direct3D games, in MB: with the phone's whole memory shown, games load more than fits. */
+    public static final String DEFAULT_VIDEO_MEMORY = "4096";
+
     public static String getDefaultDxWrapperConfig() {
-        return "version=" + DefaultVersion.DXVK + ",framerate=0,maxDeviceMemory=0,async=" + DefaultVersion.ASYNC + ",asyncCache=" + DefaultVersion.ASYNC_CACHE + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",gpuName=NVIDIA GeForce GTX 480" + ",videoMemorySize=2048" + ",strict_shader_math=0" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";
+        return "version=" + DefaultVersion.DXVK + ",framerate=0,maxDeviceMemory=" + DEFAULT_VIDEO_MEMORY + ",async=" + DefaultVersion.ASYNC + ",asyncCache=" + DefaultVersion.ASYNC_CACHE + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",gpuName=NVIDIA GeForce GTX 480" + ",videoMemorySize=2048" + ",strict_shader_math=0" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";
     }
 
     public static String getDefaultGraphicsDriverConfig() {

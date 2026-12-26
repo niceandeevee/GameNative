@@ -624,12 +624,15 @@ object FexCodeCaches {
      */
     private val GAMENATIVE_HELPER_DLLS = setOf("xinput1_3.dll", "powrprof.dll")
 
+    /** Only the launcher, which runs without code caches (FEXCoreManager), loads what is in its own folders. */
+    private val BATTLE_NET_FOLDER = Regex(""":\\(Program Files( \(x86\))?|ProgramData)\\Battle\.net\\""", RegexOption.IGNORE_CASE)
+
     private fun isGameNativeHelper(path: String): Boolean =
         !isWineBuiltin(path) && imageName(path).lowercase(Locale.ROOT) in GAMENATIVE_HELPER_DLLS
 
     /** Programs with their own FEX app config run with code caching off, so a cache built for them is never loaded. */
-    private fun isUncachedImage(path: String): Boolean =
-        isGameNativeHelper(path) || (!isWineBuiltin(path) && FEXCoreManager.hasOwnAppConfig(imageName(path)))
+    internal fun isUncachedImage(path: String): Boolean =
+        isGameNativeHelper(path) || BATTLE_NET_FOLDER.containsMatchIn(path) || (!isWineBuiltin(path) && FEXCoreManager.hasOwnAppConfig(imageName(path)))
 
     /**
      * Deletes the maps and caches of GameNative's helper DLLs and of programs with their own FEX app config,

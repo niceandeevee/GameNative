@@ -82,4 +82,12 @@ class FexCodeCachesOversizedTest {
         assertEquals(300L * 1024 to 250L * 1024, GameFileLog.memoryOf(status))
         assertEquals(0L to 0L, GameFileLog.memoryOf(""))
     }
+
+    @Test
+    fun onlyFilesOfTheLauncherAreLeftUncached() {
+        assertTrue(FexCodeCaches.isUncachedImage("C:\\Program Files (x86)\\Battle.net\\Battle.net.15000\\libcef.dll"))
+        assertTrue(FexCodeCaches.isUncachedImage("\\??\\C:\\ProgramData\\Battle.net\\Agent\\Agent.exe"))
+        assertFalse(FexCodeCaches.isUncachedImage("C:\\Program Files (x86)\\Hearthstone\\Hearthstone.exe"))
+        assertFalse(FexCodeCaches.isUncachedImage("A:\\Games\\libcef.dll"))
+    }
 }

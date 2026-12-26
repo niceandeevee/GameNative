@@ -53,7 +53,7 @@ class SpeedDefaultsUpdateTest {
     }
 
     private fun container() = Container("TEST_1").apply {
-        setRootDir(tmp.newFolder("c"))
+        setRootDir(tmp.newFolder())
         fexCorePreset = FEXCorePreset.STABILITY
         cpuList = Container.getAllCPUList()
     }
@@ -112,5 +112,27 @@ class SpeedDefaultsUpdateTest {
         } finally {
             DefaultVersion.WINE_VERSION = default
         }
+    }
+
+    @Test
+    fun gamesWithoutAVideoMemoryLimitGetOneOnce() {
+        fun limit(c: Container) = KeyValueSet(c.dxWrapperConfig).get("maxDeviceMemory")
+        val c = container().apply { dxWrapperConfig = "version=2.7.1,maxDeviceMemory=0" }
+        SpeedDefaultsUpdate.apply(c)
+        assertEquals("4096", limit(c))
+        c.dxWrapperConfig = "version=2.7.1,maxDeviceMemory=0"
+        SpeedDefaultsUpdate.apply(c)
+        assertEquals("0", limit(c))
+
+        val fixed = container().apply { dxWrapperConfig = "version=2.7.1,maxDeviceMemory=1024" }
+        SpeedDefaultsUpdate.apply(fixed)
+        assertEquals("1024", limit(fixed))
+
+        val chosen = container().apply { dxWrapperConfig = "version=2.7.1,maxDeviceMemory=2048" }
+        val before = SpeedDefaultsUpdate.settings(chosen)
+        chosen.dxWrapperConfig = "version=2.7.1,maxDeviceMemory=0"
+        SpeedDefaultsUpdate.keepChanges(chosen, before)
+        SpeedDefaultsUpdate.apply(chosen)
+        assertEquals("0", limit(chosen))
     }
 }

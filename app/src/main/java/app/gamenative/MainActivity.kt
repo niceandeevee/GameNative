@@ -61,6 +61,7 @@ import app.gamenative.utils.LauncherOrientation
 import app.gamenative.ui.util.SnackbarManager
 import com.skydoves.landscapist.coil.LocalCoilImageLoader
 import com.winlator.core.AppUtils
+import com.winlator.fexcore.FEXCorePresetManager
 import com.winlator.inputcontrols.ControllerManager
 import com.winlator.xenvironment.components.ALSAServerComponent
 import com.winlator.xenvironment.components.PulseAudioComponent
@@ -254,6 +255,7 @@ class MainActivity : ComponentActivity() {
 
         ContainerUtils.setContainerDefaults()
         SpeedDefaultsUpdate.applyToDefaults()
+        FEXCorePresetManager.updateSavedPresets(this)
 
         handleLaunchIntent(intent)
 

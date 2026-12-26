@@ -60,6 +60,12 @@ four `android/patches` files that don't apply there with the ports in `patches/a
    - #161: the external semaphore instance extension is only requested when the driver has it.
    - #163, #162: XAudio2 mastering voice errors and `GetImmediateContext2` (wined3d) are returned properly.
    - #187: the virtual desktop's monitor has an EDID (Unreal Engine 4.16 looks for one).
+   - #143 (not merged upstream): a thread that yields 100 times back to back sleeps 50 us per further yield
+     (Unity's render thread). `WINE_SLEEP0_THROTTLE=50000,250,0` turns only this off.
+   - 0024 (ours): the read-only sections of x86 DLLs of 16 MB and more are shared between processes. They are kept laid
+     out and relocated in `WINE_IMAGE_CACHE_DIR` (set by the app, `WineImageCache`), written once when a second running
+     process loads the DLL. A page a program changes gets an anonymous copy, which Android needs to run it.
+     An empty `WINE_IMAGE_CACHE_DIR` turns it off.
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`.
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and

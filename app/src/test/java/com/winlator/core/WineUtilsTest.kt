@@ -76,28 +76,28 @@ class WineUtilsTest {
     }
 
     @Test
-    fun ensureBluetoothServiceDisabled_putsAnAutoStartWinebthBackToDisabled() {
+    fun ensureUnusedServicesDisabled_putsAnAutoStartWinebthBackToDisabled() {
         every { container.rootDir } returns rootDir
         val reg = systemReg("00000002")
-        WineUtils.ensureBluetoothServiceDisabled(container)
+        WineUtils.ensureUnusedServicesDisabled(container)
         val editor = WineRegistryEditor(reg)
         editor.use { org.junit.Assert.assertEquals(4, it.getDwordValue("System\\CurrentControlSet\\Services\\winebth", "Start")) }
     }
 
     @Test
-    fun ensureBluetoothServiceDisabled_leavesADisabledServiceUntouched() {
+    fun ensureUnusedServicesDisabled_leavesADisabledServiceUntouched() {
         every { container.rootDir } returns rootDir
         val reg = systemReg("00000004")
         val before = reg.readText()
-        WineUtils.ensureBluetoothServiceDisabled(container)
+        WineUtils.ensureUnusedServicesDisabled(container)
         org.junit.Assert.assertEquals(before, reg.readText())
     }
 
     @Test
-    fun ensureBluetoothServiceDisabled_reachesServicesUnderControlSet001() {
+    fun ensureUnusedServicesDisabled_reachesServicesUnderControlSet001() {
         every { container.rootDir } returns rootDir
         val reg = systemReg("00000002", controlSet = "ControlSet001")
-        WineUtils.ensureBluetoothServiceDisabled(container)
+        WineUtils.ensureUnusedServicesDisabled(container)
         WineRegistryEditor(reg).use {
             org.junit.Assert.assertEquals(4, it.getDwordValue("System\\ControlSet001\\Services\\winebth", "Start"))
             org.junit.Assert.assertNull(it.getDwordValue("System\\CurrentControlSet\\Services\\winebth", "Start", null))
@@ -116,7 +116,7 @@ class WineUtilsTest {
     }
 
     @Test
-    fun ensureBluetoothServiceDisabled_removesTheRootWinebthDevice() {
+    fun ensureUnusedServicesDisabled_removesTheRootWinebthDevice() {
         every { container.rootDir } returns rootDir
         val reg = File(rootDir, ".wine/system.reg").apply {
             writeText(
@@ -126,7 +126,7 @@ class WineUtilsTest {
                     "[System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBUS] 1700000000\n\"Service\"=\"winebus\"\n\n",
             )
         }
-        WineUtils.ensureBluetoothServiceDisabled(container)
+        WineUtils.ensureUnusedServicesDisabled(container)
         val text = reg.readText()
         org.junit.Assert.assertFalse(text.contains("WINEBTH"))
         org.junit.Assert.assertTrue(text.contains("WINEBUS"))
@@ -141,5 +141,20 @@ class WineUtilsTest {
         WineUtils.removeStaleRegistrySaveTemp(container)
         org.junit.Assert.assertFalse(temp.exists())
         org.junit.Assert.assertTrue(reg.exists())
+    }
+
+    @Test
+    fun ensureUnusedServicesDisabled_turnsTheEventLogOff() {
+        every { container.rootDir } returns rootDir
+        val reg = File(rootDir, ".wine/system.reg").apply {
+            writeText(
+                "WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n" +
+                    "[System\\\\ControlSet001\\\\Services\\\\Eventlog] 1700000000\n\"Start\"=dword:00000002\n\n",
+            )
+        }
+        WineUtils.ensureUnusedServicesDisabled(container)
+        WineRegistryEditor(reg).use {
+            org.junit.Assert.assertEquals(4, it.getDwordValue("System\\ControlSet001\\Services\\Eventlog", "Start"))
+        }
     }
 }

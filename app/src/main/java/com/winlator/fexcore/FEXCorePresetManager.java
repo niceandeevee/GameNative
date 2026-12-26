@@ -185,6 +185,27 @@ public abstract class FEXCorePresetManager {
         return presetId;
     }
 
+    /**
+     * Turns FEX's L2 lookup cache off in saved custom presets, once: the editor used to fill in "on", which is not
+     * FEX's own default and costs memory in every process. A later choice stays.
+     */
+    public static void updateSavedPresets(Context context) {
+        String doneKey = "fexcore_custom_presets_l2_update";
+        PrefManager.init(context);
+        if (!PrefManager.getString(doneKey, "").isEmpty()) return;
+        String presets = PrefManager.getString("fexcore_custom_presets", "");
+        String updated = withoutL2Cache(presets);
+        if (!updated.equals(presets)) {
+            Timber.i("Turned the L2 cache off in the saved FEX presets");
+            PrefManager.putString("fexcore_custom_presets", updated);
+        }
+        PrefManager.putString(doneKey, "1");
+    }
+
+    static String withoutL2Cache(String presets) {
+        return presets.replaceAll("(?<![A-Za-z0-9_])FEX_DISABLEL2CACHE=0(?![0-9])", "FEX_DISABLEL2CACHE=1");
+    }
+
     public static String duplicatePreset(Context context, String id) {
         ArrayList<FEXCorePreset> presets = getPresets(context);
         FEXCorePreset originPreset = null;

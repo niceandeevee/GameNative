@@ -137,7 +137,7 @@
     <string name="physx">PhysX</string>
     <string name="dxvk_version">DXVK Version</string>
     <string name="dxvk_video_memory">Video Memory (DXVK)</string>
-    <string name="dxvk_video_memory_default">Default</string>
+    <string name="dxvk_video_memory_default">No limit</string>
     <string name="run">Run</string>
     <string name="edit">Edit</string>
     <string name="remove">Remove</string>

@@ -34,6 +34,7 @@ import com.winlator.core.GPUInformation;
 import com.winlator.core.ProcessHelper;
 import com.winlator.core.SharedComponents;
 import com.winlator.core.TarCompressorUtils;
+import com.winlator.core.WineImageCache;
 import com.winlator.core.WineInfo;
 import com.winlator.fexcore.FEXCoreManager;
 import com.winlator.fexcore.FEXCorePreset;
@@ -326,6 +327,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         removeUnloadableGstPlugin(rootDir);
         envVars.put("VK_LAYER_PATH", rootDir.getPath() + "/usr/share/vulkan/implicit_layer.d" + ":" + rootDir.getPath() + "/usr/share/vulkan/explicit_layer.d");
         envVars.put("WINE_NO_DUPLICATE_EXPLORER", "1");
+        // The tuned Proton shares the read-only parts of large DLLs between processes through files in here.
+        File wineImages = WineImageCache.prepare(context.getCacheDir());
+        if (wineImages != null) envVars.put("WINE_IMAGE_CACHE_DIR", wineImages.getPath());
         envVars.put("PREFIX", rootDir.getPath() + "/usr");
         envVars.put("WINE_DISABLE_FULLSCREEN_HACK", "1");
         envVars.put("ENABLE_UTIL_LAYER", "1");

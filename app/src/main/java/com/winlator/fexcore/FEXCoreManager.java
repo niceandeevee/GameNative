@@ -106,6 +106,18 @@ public final class FEXCoreManager {
         "    \"EnableCodeCachingWIP\": \"0\"\n" +
         "  }\n}\n";
 
+    /**
+     * Battle.net's launcher runs its browser in several processes at once. FEX loads code caches into the memory of
+     * each one, which ended the whole app; it only runs without them, all other options stay the container's.
+     */
+    private static final String[] UNCACHED_APP_CONFIG_EXE_NAMES = {
+        "Battle.net.exe",
+        "Battle.net Launcher.exe",
+        "Battle.net Helper.exe",
+    };
+
+    static final String UNCACHED_APP_CONFIG_CONTENT = "{\n  \"Config\": {\n    \"EnableCodeCachingWIP\": \"0\"\n  }\n}\n";
+
     private static final String CONTAINER_CONFIG_PATH = ".fex-emu/Config.json";
 
     FEXCoreManager() {
@@ -178,6 +190,9 @@ public final class FEXCoreManager {
             for (String exeName : PROTECTED_APP_CONFIG_EXE_NAMES) {
                 FileUtils.writeString(new File(appConfigDir, exeName + ".json"), PROTECTED_APP_CONFIG_CONTENT);
             }
+            for (String exeName : UNCACHED_APP_CONFIG_EXE_NAMES) {
+                FileUtils.writeString(new File(appConfigDir, exeName + ".json"), UNCACHED_APP_CONFIG_CONTENT);
+            }
 
             return baseDir;
         } catch (Exception e) {
@@ -204,13 +219,18 @@ public final class FEXCoreManager {
                 return exeName;
             }
         }
+        for (String exeName : UNCACHED_APP_CONFIG_EXE_NAMES) {
+            if (lowerCommand.contains(exeName.toLowerCase(Locale.ENGLISH))) {
+                return exeName;
+            }
+        }
         return null;
     }
 
     /** Whether an image file name (no directory) runs with its own FEX app config, which turns code caching off. */
     public static boolean hasOwnAppConfig(String fileName) {
         if (fileName == null) return false;
-        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES}) {
+        for (String[] names : new String[][] {APP_CONFIG_EXE_NAMES, MONO_APP_CONFIG_EXE_NAMES, PROTECTED_APP_CONFIG_EXE_NAMES, UNCACHED_APP_CONFIG_EXE_NAMES}) {
             for (String exeName : names) {
                 if (exeName.equalsIgnoreCase(fileName)) return true;
             }

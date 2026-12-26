@@ -811,6 +811,14 @@ object PrefManager {
             setPref(TUNED_PROTON_UPDATE, value)
         }
 
+    /** The video memory limit the saved defaults were last given. */
+    private val VIDEO_MEMORY_UPDATE = stringPreferencesKey("video_memory_update")
+    var videoMemoryUpdate: String
+        get() = getPref(VIDEO_MEMORY_UPDATE, "")
+        set(value) {
+            setPref(VIDEO_MEMORY_UPDATE, value)
+        }
+
     private val RENDERER = stringPreferencesKey("renderer")
     var renderer: String
         get() = getPref(RENDERER, "gl")

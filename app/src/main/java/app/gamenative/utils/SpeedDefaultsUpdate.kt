@@ -32,7 +32,10 @@ object SpeedDefaultsUpdate {
     private const val APPLIED_EXTRA = "speedDefaultsUpdate"
     private const val KEPT_EXTRA = "speedDefaultsKept"
     private const val PROTON_EXTRA = "tunedProtonUpdate"
+    private const val VIDEO_MEMORY_EXTRA = "videoMemoryUpdate"
+    private const val VIDEO_MEMORY = "videoMemory"
     private const val WINE = "wine"
+    private const val MAX_DEVICE_MEMORY = "maxDeviceMemory"
     private const val DXVK = "dxvk"
     private const val PRESET = "preset"
     private const val CORES = "cores"
@@ -46,6 +49,10 @@ object SpeedDefaultsUpdate {
         if (PrefManager.tunedProtonUpdate != ContainerUtils.PROTON_TUNED) {
             PrefManager.wineVersion = newerTunedWine(PrefManager.wineVersion)
             PrefManager.tunedProtonUpdate = ContainerUtils.PROTON_TUNED
+        }
+        if (PrefManager.videoMemoryUpdate != Container.DEFAULT_VIDEO_MEMORY) {
+            PrefManager.dxWrapperConfig = limitedVideoMemory(PrefManager.dxWrapperConfig)
+            PrefManager.videoMemoryUpdate = Container.DEFAULT_VIDEO_MEMORY
         }
         if (PrefManager.speedDefaultsUpdate >= CURRENT) return
         PrefManager.wineVersion = updatedWine(PrefManager.wineVersion)
@@ -69,7 +76,7 @@ object SpeedDefaultsUpdate {
             val manager = ContainerManager(context)
             if (!manager.hasContainer(appId)) return
             val container = manager.getContainerById(appId) ?: return
-            if (isApplied(container) && isProtonApplied(container) && GraphicsDefaultsUpdate.isApplied(container)) return
+            if (isUpToDate(container) && GraphicsDefaultsUpdate.isApplied(container)) return
             if (!installComponents(context, container, setLoadingMessage, setLoadingProgress)) {
                 Timber.i("$appId keeps its Proton, DXVK and FEX settings for this launch")
                 return
@@ -132,6 +139,12 @@ object SpeedDefaultsUpdate {
 
     private fun isProtonApplied(container: Container) = container.getExtra(PROTON_EXTRA) == ContainerUtils.PROTON_TUNED
 
+    private fun isVideoMemoryApplied(container: Container) =
+        container.getExtra(VIDEO_MEMORY_EXTRA) == Container.DEFAULT_VIDEO_MEMORY
+
+    private fun isUpToDate(container: Container) =
+        isApplied(container) && isProtonApplied(container) && isVideoMemoryApplied(container)
+
     /** The Proton [container] is on once both updates have run. */
     private fun targetWine(container: Container): String {
         val current = container.wineVersion.orEmpty()
@@ -141,7 +154,7 @@ object SpeedDefaultsUpdate {
     }
 
     fun apply(container: Container) {
-        if (isApplied(container) && isProtonApplied(container)) return
+        if (isUpToDate(container)) return
         val wine = targetWine(container)
         applySettings(container)
         if (container.wineVersion != wine) {
@@ -149,6 +162,10 @@ object SpeedDefaultsUpdate {
             container.wineVersion = wine
         }
         container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        if (!isVideoMemoryApplied(container)) {
+            container.dxWrapperConfig = limitedVideoMemory(container.dxWrapperConfig.orEmpty())
+            container.putExtra(VIDEO_MEMORY_EXTRA, Container.DEFAULT_VIDEO_MEMORY)
+        }
         container.saveData()
     }
 
@@ -178,12 +195,16 @@ object SpeedDefaultsUpdate {
         DXVK to dxvkVersion(container.dxWrapperConfig.orEmpty()),
         PRESET to container.fexCorePreset.orEmpty(),
         CORES to container.getCPUList(false).orEmpty(),
+        VIDEO_MEMORY to KeyValueSet(container.dxWrapperConfig.orEmpty()).get(MAX_DEVICE_MEMORY),
     )
 
     /** Settings chosen while the update is still waiting are the user's: the update leaves those alone. */
     internal fun keepChanges(container: Container, before: Map<String, String>) {
         // A Proton picked before the newer build arrived is a choice too.
         if (before[WINE] != container.wineVersion.orEmpty()) container.putExtra(PROTON_EXTRA, ContainerUtils.PROTON_TUNED)
+        if (before[VIDEO_MEMORY] != settings(container)[VIDEO_MEMORY]) {
+            container.putExtra(VIDEO_MEMORY_EXTRA, Container.DEFAULT_VIDEO_MEMORY)
+        }
         if (isApplied(container)) return
         val changed = settings(container).filter { (name, value) -> before[name] != value }.keys
         if (changed.isNotEmpty()) container.putExtra(KEPT_EXTRA, (keptFields(container) + changed).joinToString(","))
@@ -212,6 +233,14 @@ object SpeedDefaultsUpdate {
         val vulkan = KeyValueSet(driverConfig).get("vulkanVersion")
         if (config.get("version") !in movedDxvk || vulkan == "1.0" || vulkan == "1.1" || vulkan == "1.2") return dxConfig
         config.put("version", default)
+        return config.toString()
+    }
+
+    /** A limit already set, by a game fix or the user, stays. */
+    internal fun limitedVideoMemory(dxConfig: String): String {
+        val config = KeyValueSet(dxConfig)
+        if (config.get(MAX_DEVICE_MEMORY, "0") != "0") return dxConfig
+        config.put(MAX_DEVICE_MEMORY, Container.DEFAULT_VIDEO_MEMORY)
         return config.toString()
     }
 

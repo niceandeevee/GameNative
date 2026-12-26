@@ -5121,7 +5121,7 @@ private suspend fun setupWineSystemFiles(
 
         // As before, only a hive that already existed is checked.
         if (containerSystemRegExisted) {
-            val _ = runCatching { WineUtils.ensureBluetoothServiceDisabled(containerRegEditor) }
+            val _ = runCatching { WineUtils.ensureUnusedServicesDisabled(containerRegEditor) }
         }
     } finally {
         // One write per hive, and only when an edit changed something.

@@ -446,7 +446,8 @@ public abstract class WineUtils {
 
     private static final String[] SERVICE_DEFAULTS = {
             "BITS:3",
-            "Eventlog:2",
+            // Nothing here reads the Windows event log, and its svchost.exe stays running. Disabled in every startup mode.
+            "Eventlog:4",
             "HTTP:3",
             "LanmanServer:3",
             "NDIS:2",
@@ -479,22 +480,22 @@ public abstract class WineUtils {
     }
 
     /**
-     * Keeps the Bluetooth driver service disabled. Checked on every launch: the startup-selection marker
+     * Keeps the Bluetooth driver and event log services disabled. Checked on every launch: the startup-selection marker
      * applies the service list once, and a prefix update (wineboot re-running wine.inf after a Wine
      * change) puts winebth back to auto-start, after which it failed to load on every boot again
      * ("ZwLoadDriver ... winebth: c00000e5", "Auto-start service winebth failed: 1359") while wineboot
      * waited for it. Only reads the hive when nothing needs changing.
      */
-    public static void ensureBluetoothServiceDisabled(Container container) {
+    public static void ensureUnusedServicesDisabled(Container container) {
         File systemRegFile = new File(container.getRootDir(), ".wine/system.reg");
         if (!systemRegFile.isFile()) return;
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
-            ensureBluetoothServiceDisabled(registryEditor);
+            ensureUnusedServicesDisabled(registryEditor);
         }
     }
 
     /** Same, on an editor of the container's system.reg that the caller keeps open. */
-    public static void ensureBluetoothServiceDisabled(WineRegistryEditor registryEditor) {
+    public static void ensureUnusedServicesDisabled(WineRegistryEditor registryEditor) {
         {
             registryEditor.setCreateKeyIfNotExist(false);
             // services.exe auto-starts the service of every ROOT-enumerated device whatever its Start value
@@ -503,11 +504,13 @@ public abstract class WineUtils {
             for (String key : rootDeviceKeys("WINEBTH")) {
                 if (registryEditor.removeKey(key, true)) Log.i("WineUtils", "Removed the " + key + " device so winebth isn't started");
             }
-            for (String key : serviceKeys("winebth")) {
-                Integer start = registryEditor.getDwordValue(key, "Start", null);
-                if (start == null || start == 4) continue;
-                registryEditor.setDwordValue(key, "Start", 4);
-                Log.i("WineUtils", "Disabled the winebth service again (Start was " + start + ")");
+            for (String name : new String[] {"winebth", "Eventlog"}) {
+                for (String key : serviceKeys(name)) {
+                    Integer start = registryEditor.getDwordValue(key, "Start", null);
+                    if (start == null || start == 4) continue;
+                    registryEditor.setDwordValue(key, "Start", 4);
+                    Log.i("WineUtils", "Disabled the " + name + " service again (Start was " + start + ")");
+                }
             }
         }
     }
