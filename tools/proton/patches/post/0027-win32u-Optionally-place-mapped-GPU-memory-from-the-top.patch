@@ -8,20 +8,11 @@ allocations. With WINE_VK_MAP_HIGH=1 it goes to the top of the address space,
 which leaves larger free blocks below. Off by default.
 ---
 diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
-index 32d067db03..5cfd41500f 100644
+index 32d067db03..3954ea6fc2 100644
 --- a/dlls/win32u/vulkan.c
 +++ b/dlls/win32u/vulkan.c
-@@ -336,7 +336,7 @@ static VkResult allocate_external_host_memory( struct vulkan_device *device, VkM
- 
-     if (!once++) FIXME( "Using VK_EXT_external_memory_host\n" );
- 
--    if (NtAllocateVirtualMemory( GetCurrentProcess(), &mapping, zero_bits, &alloc_size, MEM_COMMIT, PAGE_READWRITE ))
-+    if (NtAllocateVirtualMemory( GetCurrentProcess(), &mapping, zero_bits, &alloc_size, get_placed_map_flags(), PAGE_READWRITE ))
-     {
-         ERR( "NtAllocateVirtualMemory failed\n" );
-         return VK_ERROR_OUT_OF_HOST_MEMORY;
-@@ -1890,6 +1890,20 @@ static VkResult win32u_vkGetMemoryWin32HandlePropertiesKHR( VkDevice client_devi
-     return VK_SUCCESS;
+@@ -69,6 +69,20 @@ static BOOL use_external_memory(void)
+     return zero_bits != 0;
  }
  
 +/* Where mapped GPU memory goes in a 32-bit process. With WINE_VK_MAP_HIGH=1 it is placed from the top of the address
@@ -38,9 +29,18 @@ index 32d067db03..5cfd41500f 100644
 +    return high ? MEM_COMMIT | MEM_TOP_DOWN : MEM_COMMIT;
 +}
 +
- static VkResult win32u_vkMapMemory2KHR( VkDevice client_device, const VkMemoryMapInfoKHR *map_info, void **data )
+ struct mempool
  {
-     struct vulkan_device *device = vulkan_device_from_handle( client_device );
+     struct mempool *next;
+@@ -336,7 +350,7 @@ static VkResult allocate_external_host_memory( struct vulkan_device *device, VkM
+ 
+     if (!once++) FIXME( "Using VK_EXT_external_memory_host\n" );
+ 
+-    if (NtAllocateVirtualMemory( GetCurrentProcess(), &mapping, zero_bits, &alloc_size, MEM_COMMIT, PAGE_READWRITE ))
++    if (NtAllocateVirtualMemory( GetCurrentProcess(), &mapping, zero_bits, &alloc_size, get_placed_map_flags(), PAGE_READWRITE ))
+     {
+         ERR( "NtAllocateVirtualMemory failed\n" );
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
 @@ -1921,7 +1935,7 @@ static VkResult win32u_vkMapMemory2KHR( VkDevice client_device, const VkMemoryMa
          info.flags |= VK_MEMORY_MAP_PLACED_BIT_EXT;
  
