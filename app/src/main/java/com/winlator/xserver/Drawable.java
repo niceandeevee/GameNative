@@ -154,11 +154,15 @@ public class Drawable extends XResource {
         forceUpdate();
     }
 
-    public ByteBuffer getImage(short x, short y, short width, short height) {
-        ByteBuffer dstData = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.LITTLE_ENDIAN);
-        if (this.data == null) {
-            return dstData;
+    /** @param dstData holds {@code width * height * 4} bytes up to its limit */
+    public ByteBuffer getImage(short x, short y, short width, short height, ByteBuffer dstData) {
+        if (this.data == null || x < 0 || y < 0 || x + width > this.width || y + height > this.height) {
+            // not all of it is written below
+            while (dstData.remaining() >= 8) dstData.putLong(0);
+            while (dstData.hasRemaining()) dstData.put((byte)0);
+            dstData.rewind();
         }
+        if (this.data == null) return dstData;
         x = (short)Mathf.clamp(x, 0, this.width-1);
         y = (short)Mathf.clamp(y, 0, this.height-1);
         if ((x + width) > this.width) width = (short)(this.width - x);

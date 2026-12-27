@@ -288,6 +288,8 @@ private:
     bool        directShown = false;
     bool        directCursorShown = false;
     int64_t     directHideAt = 0;
+    int64_t     directIdleSince = 0; // render thread: no compositor frame since then
+    bool        swapchainReleased = false; // render thread, or with the surface detached
     int         directLogs = 0;
     VkCommandBuffer directMarkerCmd = VK_NULL_HANDLE;
     VkSemaphore     directMarkerSem = VK_NULL_HANDLE;
@@ -308,6 +310,8 @@ private:
     void        hideDirectLayers();
     bool        stepDirect();
     void        afterCompositorFrame();
+    void        releaseIdleSwapchain();
+    void        restoreSwapchain();
     int64_t     directDeadline();
     void        destroyDirect();
     bool        setWindowAHBLocked(int64_t id, AHardwareBuffer* ahb);

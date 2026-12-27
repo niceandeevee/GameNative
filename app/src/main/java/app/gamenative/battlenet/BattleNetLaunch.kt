@@ -65,6 +65,7 @@ object BattleNetLaunch {
             host.executablePath = BattleNetHost.LAUNCHER
             host.saveData()
         }
+        BattleNetSettings.closeLauncherInGame(host)
         val command = command(host, BattleNetLibrary.game(context, appId), mode)
         Timber.tag("BattleNet").i("$appId ($mode) in ${host.id}: $command")
         return Plan(host.id, format(command))
@@ -103,6 +104,14 @@ object BattleNetLaunch {
         val exe = rest.substringBefore('"', "")
         return if (exe.isEmpty()) null else Command(exe, rest.substringAfter('"').trim())
     }
+
+    /** Whether a window of the launcher's container is a game's, by its class: Wine names it after the program. */
+    fun isGameWindow(windowClass: String): Boolean {
+        val exe = windowClass.substringBefore('\u0000').lowercase()
+        return exe.endsWith(".exe") && exe !in NOT_GAMES && !exe.startsWith("battle.net")
+    }
+
+    private val NOT_GAMES = setOf("agent.exe", "explorer.exe", "winhandler.exe", "wfm.exe", "blizzarderror.exe", "blizzardbrowser.exe")
 
     /** True for arguments that name a program, which only [plan] may write: links and other apps send arguments too. */
     fun isCommand(execArgs: String): Boolean = execArgs.contains(EXE_KEY, ignoreCase = true)

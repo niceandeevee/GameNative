@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 
 /** Versioned gamescope payload (gamescope, XWayland, scaling clients), fetched on the first gamescope launch. */
 object GamescopePayload {
@@ -16,6 +17,24 @@ object GamescopePayload {
     private const val STAMP = ".payload.version"
 
     fun directory(filesDir: File): File = GamescopeSettings.gamescopeDir(filesDir)
+
+    /**
+     * The program that gives game windows the foreground. Ours is an ARM64 one, which runs without the x86 emulator;
+     * an x86-64 Wine needs the payload's.
+     */
+    fun windowHelper(context: Context, native: Boolean): File {
+        val bin = File(directory(context.filesDir), "bin")
+        val payload = File(bin, "gn-activate.exe")
+        if (!native) return payload
+        val helper = File(bin, "gn-activate-arm64.exe")
+        return try {
+            context.assets.open("gamescope/${helper.name}").use { input -> helper.outputStream().use { input.copyTo(it) } }
+            helper
+        } catch (e: IOException) {
+            Timber.w(e, "Could not unpack ${helper.name}")
+            payload
+        }
+    }
 
     fun isReady(filesDir: File): Boolean {
         val dir = directory(filesDir)

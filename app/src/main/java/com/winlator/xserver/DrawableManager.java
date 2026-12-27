@@ -5,14 +5,30 @@ import android.util.SparseArray;
 import com.winlator.core.Callback;
 import com.winlator.renderer.Texture;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 public class DrawableManager extends XResourceManager implements XResourceManager.OnResourceLifecycleListener {
     private final XServer xServer;
     private final SparseArray<Drawable> drawables = new SparseArray<>();
+    private ByteBuffer imageBuffer;
 
     public DrawableManager(XServer xServer) {
         this.xServer = xServer;
         xServer.pixmapManager.addOnResourceLifecycleListener(this);
+    }
+
+    /**
+     * Where a copy of a drawable for a client goes, the same memory each time. Only with DRAWABLE_MANAGER locked, and
+     * until it is unlocked.
+     */
+    public ByteBuffer imageBuffer(int size) {
+        if (imageBuffer == null || imageBuffer.capacity() < size) {
+            imageBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+        }
+        imageBuffer.clear();
+        imageBuffer.limit(size);
+        return imageBuffer;
     }
 
     public Drawable getDrawable(int id) {

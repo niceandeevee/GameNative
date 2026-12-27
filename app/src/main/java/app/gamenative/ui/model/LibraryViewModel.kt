@@ -58,8 +58,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -74,6 +76,20 @@ class LibraryViewModel @Inject constructor(
     private val steamAppDao: SteamAppDao,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
+
+    companion object {
+        private val releasedForGame = MutableStateFlow(false)
+
+        /** Drops the full game list while a game runs. What the library showed stays. */
+        fun releaseForGame() {
+            releasedForGame.value = true
+        }
+    }
+
+    /** The library is on screen (again). */
+    fun onShown() {
+        releasedForGame.value = false
+    }
 
     private val _state = MutableStateFlow(LibraryState(isLoading = true))
     val state: StateFlow<LibraryState> = _state.asStateFlow()
@@ -106,7 +122,7 @@ class LibraryViewModel @Inject constructor(
     @Volatile private var favoriteEligibleAppIds: Set<String> = emptySet()
 
     // Complete and unfiltered app list
-    private var appList: List<SteamApp> = emptyList()
+    @Volatile private var appList: List<SteamApp> = emptyList()
     private var playHistoryByAppId: Map<String, Long> = emptyMap()
 
     @Volatile private var steamCollections: List<SteamCollection>? = null
@@ -146,10 +162,18 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             // Re-create the underlying DAO Flow whenever the EXPIRED filter is toggled,
             // so apps with Expired or missing licenses are surfaced/hidden accordingly.
-            _state
-                .map { it.appInfoSortType.contains(AppFilter.EXPIRED) }
+            // While a game runs the list isn't kept; it is read again when the library shows.
+            combine(
+                _state.map { it.appInfoSortType.contains(AppFilter.EXPIRED) },
+                releasedForGame,
+            ) { includeExpired, released -> includeExpired.takeUnless { released } }
                 .distinctUntilChanged()
                 .flatMapLatest { includeExpired ->
+                    if (includeExpired == null) {
+                        appList = emptyList()
+                        sizeCache.clear()
+                        return@flatMapLatest emptyFlow()
+                    }
                     // Debounced during sync: each PICS batch bumps the count, and every bump
                     // reloads the whole owned list.
                     steamAppDao.getAllOwnedApps(includeExpired = includeExpired, countDebounceMs = 500L)
@@ -470,6 +494,9 @@ class LibraryViewModel @Inject constructor(
         filterJob?.cancel()
         val job = viewModelScope.launch(Dispatchers.IO) {
             if (generation != filterGeneration.get()) return@launch
+            // Read before the check: the flag is up before the list is emptied. The next list filters again.
+            val ownedApps = appList
+            if (releasedForGame.value) return@launch
             _state.update { it.copy(isLoading = true) }
 
             val currentState = _state.value
@@ -488,7 +515,7 @@ class LibraryViewModel @Inject constructor(
             val ownAccountId = PrefManager.steamUserAccountId.takeIf { it != 0 }
                 ?: SteamService.userSteamId?.accountID?.toInt()?.takeIf { it != 0 }
 
-            val steamOwnerTypeFiltered: List<SteamApp> = appList
+            val steamOwnerTypeFiltered: List<SteamApp> = ownedApps
                 .asSequence()
                 .filter { item ->
                     ownAccountId == null || item.ownerAccountId.contains(ownAccountId)

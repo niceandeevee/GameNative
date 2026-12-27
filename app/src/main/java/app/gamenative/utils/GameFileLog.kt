@@ -32,6 +32,15 @@ object GameFileLog {
     private const val MAX_LISTED = 40
     private const val SAMPLE_INTERVAL_MS = 5_000L
 
+    private const val MB = 1024L * 1024
+    private const val SPACE_32BIT = 1L shl 32
+    private val MAPS_SEPARATOR = Regex(" +")
+
+    /** The address space is looked at every 20 s, and only for programs large enough to matter. */
+    private const val SPACE_ROUNDS = 4
+    private const val SPACE_MIN_PRIVATE = 200 * MB
+    private const val LOW_SPACE_BYTES = 128 * MB
+
     /** Android starts ending apps not far below this. */
     private const val LOW_MEMORY_BYTES = 1_200L * 1024 * 1024
 
@@ -101,7 +110,71 @@ object GameFileLog {
         /** Memory only this process uses, swapped out or not: what the phone gets back when it ends. */
         var private = 0L
         var privatePeak = 0L
+
+        /** The latest look at a 32-bit process's 4 GB, and the one with the most in use. */
+        var space: AddressSpace? = null
+        var spacePeak: AddressSpace? = null
+        var spaceLogged = false
     }
+
+    /** What a 32-bit program has in the 4 GB it can address, in bytes by kind, and the largest piece still free. */
+    internal class AddressSpace(val used: Map<String, Long>, val largestFree: Long) {
+        val total = used.values.sum()
+
+        override fun toString(): String = "${total / MB} of 4096 MB of its address space (" +
+            used.entries.sortedByDescending { it.value }.joinToString { (kind, size) -> "$kind ${size / MB}" } +
+            "; largest free piece ${largestFree / MB})"
+    }
+
+    /**
+     * From the lines of /proc/pid/maps; null for a 64-bit process. Space a program only reserved looks like Wine's own
+     * reservation there and counts as free.
+     */
+    internal fun addressSpaceOf(maps: Sequence<String>): AddressSpace? {
+        val used = HashMap<String, Long>()
+        var is32Bit = false
+        var end = 0L
+        var largestFree = 0L
+        for (line in maps) {
+            val fields = line.trim().split(MAPS_SEPARATOR, limit = 6)
+            if (fields.size < 5) continue
+            val path = fields.getOrElse(5) { "" }
+            // Wine's side of 32-bit programs, mapped above the 4 GB
+            if (path.endsWith("/wow64.dll") || path.endsWith("/libwow64fex.dll") || "/i386-windows/" in path) is32Bit = true
+            val from = fields[0].substringBefore('-').toLongOrNull(16) ?: continue
+            val to = fields[0].substringAfter('-').toLongOrNull(16) ?: continue
+            if (from !in 0 until SPACE_32BIT || to > SPACE_32BIT || fields[1].startsWith("---")) continue
+            val kind = when {
+                "kgsl" in path || "dmabuf" in path || "/dev/dma_heap" in path -> "GPU"
+                path.endsWith(".dll", ignoreCase = true) || path.endsWith(".exe", ignoreCase = true) -> "programs"
+                path.startsWith("/memfd:") || "wineserver" in path || path.startsWith("/dev/ashmem") -> "shared"
+                path.startsWith("/") -> "files"
+                else -> "program data"
+            }
+            used[kind] = (used[kind] ?: 0L) + to - from
+            largestFree = maxOf(largestFree, from - end)
+            end = to
+        }
+        largestFree = maxOf(largestFree, SPACE_32BIT - end)
+        return if (is32Bit) AddressSpace(used, largestFree) else null
+    }
+
+    private fun lookAtAddressSpace(context: Context, appId: String, pid: Int, seen: Seen) {
+        val space = try {
+            File("/proc/$pid/maps").useLines(block = ::addressSpaceOf)
+        } catch (_: IOException) {
+            null
+        } ?: return
+        seen.space = space
+        if (space.total > (seen.spacePeak?.total ?: 0L)) seen.spacePeak = space
+        // Written now: an allocation that fails soon after ends the game.
+        if (space.largestFree < LOW_SPACE_BYTES && !seen.spaceLogged) {
+            seen.spaceLogged = true
+            append(context, "$appId ${seen.name} is running out: it uses $space")
+        }
+    }
+
+    private fun spaceText(seen: Seen): String = seen.spacePeak?.let { "; used at most $it, last ${seen.space}" }.orEmpty()
 
     /** Resident, and private with swap, from the text of /proc/pid/status. */
     internal fun memoryOf(status: String): Pair<Long, Long> {
@@ -117,6 +190,7 @@ object GameFileLog {
         val helpers = HashSet<Int>()
         var lowestFree = Long.MAX_VALUE
         var lowLogged = false
+        var round = 0
         try {
             while (true) {
                 val free = freeMemory()
@@ -130,7 +204,7 @@ object GameFileLog {
                             context,
                             "$appId ${seen.name} ended after ${(now - seen.since) / 1000} s; its memory was " +
                                 "${megabytes(seen.memory)} (highest ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}); phone memory free " +
-                                "${megabytes(free)} (lowest ${megabytes(lowestFree)})",
+                                "${megabytes(free)} (lowest ${megabytes(lowestFree)})${spaceText(seen)}",
                         )
                     }
                 }
@@ -152,7 +226,9 @@ object GameFileLog {
                     seen.peak = maxOf(seen.peak, memory)
                     seen.private = private
                     seen.privatePeak = maxOf(seen.privatePeak, private)
+                    if (round % SPACE_ROUNDS == 0 && private >= SPACE_MIN_PRIVATE) lookAtAddressSpace(context, appId, pid, seen)
                 }
+                round++
                 // Written now: when Android ends the app, nothing below runs.
                 if (free in 1 until LOW_MEMORY_BYTES && !lowLogged) {
                     lowLogged = true
@@ -166,7 +242,7 @@ object GameFileLog {
             }
         } catch (_: InterruptedException) {
             for (seen in running.values) {
-                append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}, lowest phone memory free ${megabytes(lowestFree)}")
+                append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}, lowest phone memory free ${megabytes(lowestFree)}${spaceText(seen)}")
             }
         }
     }

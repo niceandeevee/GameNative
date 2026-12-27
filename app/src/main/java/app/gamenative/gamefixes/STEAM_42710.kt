@@ -86,9 +86,12 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
             // re-applies once, and every Wine change re-applies it, so a pinned version undid the player's pick.
             mapOf("async" to "1", "asyncCache" to "1", "maxDeviceMemory" to "1024"),
         ),
+        // Half of DXVK's default: more of the 4 GB stays free for the game.
+        DxvkConfigDefaultFix("textureMemory", "50"),
         // FEX keeps the x86 code it translates in %LOCALAPPDATA%\fex-emu\DiskCache (in the prefix) and reuses it on
         // the next launch, so startup and loads don't translate the same code again (set only when the user hasn't).
-        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "EVSHIM_MAX_PLAYERS" to "0", "FEX_DISKCACHE" to "1")),
+        // Mapped GPU memory goes to the top of the 4 GB, away from the game's own allocations; "0" switches it off.
+        WineEnvVarFix(mapOf("WINE_LARGE_ADDRESS_AWARE" to "1", "WINE_VK_MAP_HIGH" to "1", "EVSHIM_MAX_PLAYERS" to "0", "FEX_DISKCACHE" to "1")),
         // An earlier build set d3d9.samplerAnisotropy = 16 / samplerLodBias = -0.3 here. On Adreno/Turnip that
         // filled surfaces with red and black speckles (anisotropic filtering alone already did it), so remove the
         // value from containers that still carry it; a DXVK_CONFIG the user set is kept.

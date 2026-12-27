@@ -46,6 +46,12 @@
     ],
     "fexcore": [
       {
+        "id": "2612-full-lto-3",
+        "name": "FEX 2612 tuned LTO (3)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/fex-2612-full-lto/FEXCore-2612-full-lto-3.wcp",
+        "variant": "bionic"
+      },
+      {
         "id": "2612-full-lto-2",
         "name": "FEX 2612 tuned LTO (2)",
         "url": "https://github.com/niceandeevee/GameNative/releases/download/fex-2612-full-lto/FEXCore-2612-full-lto-2.wcp",

@@ -1110,7 +1110,11 @@ void VulkanRendererContext::renderLoop() {
             else dirtyCV.wait_until(lk, std::chrono::steady_clock::time_point(std::chrono::nanoseconds(until)), ready);
         }
         if (!isRunning) break;
-        if (stepDirect()) continue;
+        if (stepDirect()) {
+            releaseIdleSwapchain();
+            continue;
+        }
+        restoreSwapchain();
 
         if (swapchain == VK_NULL_HANDLE || cmdBufs.empty()) {
             // Nothing to draw on. Without this the loop spun on one core, with the pointer moved while the app was
@@ -1631,6 +1635,7 @@ bool VulkanRendererContext::reattachSurface(ANativeWindow* newWindow) {
             createFramebuffers();
             createCmdBufs();
             imgInFlight.assign(swapchainImages.size(), VK_NULL_HANDLE);
+            swapchainReleased = false;
         } catch (...) {
             __android_log_print(ANDROID_LOG_ERROR, "Winlator_Renderer", "reattachSurface: swapchain recreate failed");
             return false;

@@ -142,6 +142,7 @@ fun HomeLibraryScreen(
     isOffline: Boolean = false,
     isSteamConnected: Boolean = false,
 ) {
+    LaunchedEffect(viewModel) { viewModel.onShown() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val sheetState = rememberBottomSheetState(

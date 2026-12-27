@@ -1055,17 +1055,21 @@ fun XServerScreen(
         val targetExecutable = extractExecutableBasename(
             if (container.isLaunchRealSteam && realSteamGameExecutable.isNotEmpty()) realSteamGameExecutable else container.executablePath,
         )
+        // The launcher closes when a game starts, so the end of the game is the end of the session.
+        val isBattleNetGame = BattleNetHost.isHost(container) && BattleNetLaunch.isGameWindow(window.className)
         if (!windowMatchesExecutable(window, targetExecutable, LinuxFexHybrid.isEnabled(container)) &&
             !(ContainerUtils.extractGameSourceFromContainerId(appId) == GameSource.STEAM &&
                 !windowIsSetupProgram(window) &&
-                windowIsInstallExecutable(window, runCatching { SteamService.getAppDirPath(gameId) }.getOrDefault("")))
+                windowIsInstallExecutable(window, runCatching { SteamService.getAppDirPath(gameId) }.getOrDefault(""))) &&
+            !isBattleNetGame
         ) {
             return
         }
         Timber.i("Exit watch started for $targetExecutable (unmapped class=${window.className})")
 
         ui.exitWatchJob = CoroutineScope(Dispatchers.IO).launch {
-            val allowlist = buildEssentialProcessAllowlist(container.isLaunchRealSteam)
+            val allowlist = buildEssentialProcessAllowlist(container.isLaunchRealSteam) +
+                (if (isBattleNetGame) setOf(normalizeProcessName(BattleNetHost.UPDATER)) else emptySet())
             val previousListener = winHandler.getOnGetProcessInfoListener()
             val lock = Any()
             var pendingSnapshot: CompletableDeferred<List<ProcessInfo>?>? = null
@@ -3438,7 +3442,8 @@ internal fun explicitAffinityMask(cpuList: String?, vararg defaults: String): In
  * measured, X focus and the EWMH/ICCCM activation messages are all accepted and
  * leave wine's foreground at <none>.
  *
- * The helper is `bin/gn-activate.exe` from the gamescope payload: it sets the
+ * The helper is ours from the assets (tools/gamescope-helper), or `bin/gn-activate.exe`
+ * from the gamescope payload under an x86-64 Wine: it sets the
  * foreground window, then watches for later ones. The app launches it because
  * the app is what starts a session.
  *
@@ -3462,7 +3467,7 @@ private fun armGamescopeWindowHelper(
     serverTimeout: Long = 120_000L, /** How long to wait for the guest's wineserver. */
 ) {
     val bionic = launcher as? BionicProgramLauncherComponent ?: return
-    val exe = File(GamescopePayload.directory(context.filesDir), "bin/gn-activate.exe")
+    val exe = GamescopePayload.windowHelper(context, native = bionic.wineInfo?.isArm64EC == true)
     if (!exe.isFile) {
         Timber.w("gn-activate.exe missing from the gamescope payload")
         return
@@ -3805,6 +3810,7 @@ private fun setupXEnvironment(
     GameFileLog.startWatching(context, appId)
     // A game runs in the same activity, so nothing else frees the library's cover art for it.
     app.gamenative.MainActivity.releaseImageCaches()
+    app.gamenative.ui.model.LibraryViewModel.releaseForGame()
     try {
         GameFixesRegistry.applyFor(context, appId, container)
     } catch (e: Exception) {

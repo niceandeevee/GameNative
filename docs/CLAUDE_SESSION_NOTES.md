@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-9` (containers on tuned-7 and 8 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-10` (containers on tuned-7 to 9 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -190,3 +190,18 @@ Short state so a lost conversation context costs one file read, not a transcript
   launch. The storage list now calls such a build removable, and removing it moves those containers first
   (`AppFilesInventory.moveContainersOff`), which keeps the registry merge of `refreshSkeleton`. Deleting in the Proton
   manager does the same.
+
+## Memory (2026-12-27)
+
+- Proton patch 0026 maps the read-only sections of Wine's DLLs from their files (`WINE_SHARE_IMAGES=0` turns it off).
+  Measured before: 11 to 23 MB of private DLL copies in each process of a prefix, 106 MB over 8 processes.
+- vkBasalt: one set of images for the game, then two images shared by all effects, whatever their number.
+- Compositor: its swapchain is freed after 3 s of direct display and made again when it has to draw
+  (`releaseIdleSwapchain`, `restoreSwapchain`).
+- Battle.net exits when a game starts (`BattleNetSettings`, set once). The session then ends with the game: windows of
+  other programs in that container start the exit watch too.
+- `tools/gamescope-helper`: ARM64 gn-activate. The payload's x86 one is only for an x86-64 Wine.
+- The library's full game list is dropped at launch and read again when the library shows (`LibraryViewModel.releaseForGame`).
+- `game_files.log` has the use of the 4 GB of 32-bit games: at most, last, and once when less than 128 MB is free in
+  one piece. Needs tuned-10: 32-bit programs are told by `wow64.dll` in their maps.
+- Black Ops 1: `textureMemory=50` in the DXVK settings. All Black Ops games: `WINE_VK_MAP_HIGH=1` (Proton patch 0027).

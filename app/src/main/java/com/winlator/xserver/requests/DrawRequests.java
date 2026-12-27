@@ -78,7 +78,8 @@ public abstract class DrawRequests {
         Drawable drawable =  client.xServer.drawableManager.getDrawable(drawableId);
         if (drawable == null) throw new BadDrawable(drawableId);
         int visualId = client.xServer.pixmapManager.getPixmap(drawableId) == null ? drawable.visual.id : 0;
-        ByteBuffer data = drawable.getImage(x, y, width, height);
+        ByteBuffer data = client.xServer.drawableManager.imageBuffer((width & 0xffff) * (height & 0xffff) * 4);
+        drawable.getImage(x, y, width, height, data);
         int length = data.limit();
 
         try (XStreamLock lock = outputStream.lock()) {

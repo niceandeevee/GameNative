@@ -12,6 +12,9 @@ object BattleNetHost {
     const val LAUNCHER = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"
     const val SETUP_EXE = "Battle.net-Setup.exe"
 
+    /** Installs and updates games; stays for a while after the launcher closed. */
+    const val UPDATER = "Agent.exe"
+
     private const val LAUNCHER_FILE = "drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
 
     fun winePrefix(container: Container): File = File(container.rootDir, ".wine")

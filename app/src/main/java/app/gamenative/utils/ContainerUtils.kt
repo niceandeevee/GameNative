@@ -40,8 +40,9 @@ object ContainerUtils {
     val wrapperDriverDefaults: List<String> = listOf(WRAPPER_TURNIP_A7XX)
 
     /** Our tuned FEX and Proton builds use ARMv8.6 instructions; older CPUs keep the upstream builds. */
-    internal const val FEXCORE_TUNED = "2612-full-lto-2"
-    internal const val FEXCORE_TUNED_PREVIOUS = "2612-full-lto-1"
+    internal const val FEXCORE_TUNED = "2612-full-lto-3"
+    internal const val FEXCORE_TUNED_PREVIOUS = "2612-full-lto-2"
+    internal val FEXCORE_TUNED_FORMER = setOf(FEXCORE_TUNED_PREVIOUS, "2612-full-lto-1")
     internal const val FEXCORE_GENERIC = "2611-gn-9"
     internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-10"
     /** The same builds without the latest fixes: containers on them move to the current ones once. */

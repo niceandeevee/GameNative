@@ -17,6 +17,7 @@
 
 static constexpr int     DIRECT_STREAK   = 10;            // eligible frames in a row before the layer is used
 static constexpr int64_t DIRECT_HIDE_NS  = 35'000'000;    // time for the compositor's frame to reach the screen
+static constexpr int64_t DIRECT_IDLE_NS  = 3'000'000'000; // without a compositor frame, before its images are freed
 static constexpr int64_t DIRECT_STALE_NS = 1'000'000'000; // a replaced buffer is released well before this
 static constexpr int8_t  TRANSPARENCY_OPAQUE = 2;
 
@@ -517,7 +518,50 @@ bool VulkanRendererContext::stepDirect() {
 
 /** After a compositor frame: the game layer may go once that frame is on screen. */
 void VulkanRendererContext::afterCompositorFrame() {
+    directIdleSince = 0;
     if (directShown && !directActive.load() && directHideAt == 0) directHideAt = nowNs() + DIRECT_HIDE_NS;
+}
+
+/**
+ * While the display shows the game's own buffers the compositor draws nothing, but its swapchain kept five or six
+ * screen-sized images. The last picture it presented stays with the display underneath.
+ */
+void VulkanRendererContext::releaseIdleSwapchain() {
+    if (!directActive.load() || !directShown || swapchain == VK_NULL_HANDLE) {
+        directIdleSince = 0;
+        return;
+    }
+    const int64_t now = nowNs();
+    if (directIdleSince == 0) directIdleSince = now;
+    if (now - directIdleSince < DIRECT_IDLE_NS) return;
+    directIdleSince = 0;
+    // detachSurface() raises the flag, then waits for this lock before it takes the swapchain apart
+    std::shared_lock<std::shared_mutex> frameLock(frameMutex);
+    if (surfaceDetached.load() || fbResized.load()) return;
+    for (auto& f : inFlightFences)
+        if (f != VK_NULL_HANDLE) vk_.WaitForFences(device, 1, &f, VK_TRUE, UINT64_MAX);
+    DIRECT_LOG("freeing the compositor's %zu images", swapchainImages.size());
+    cleanupSwapchain();
+    swapchainImages.clear();
+    imgInFlight.clear();
+    swapchainReleased = true;
+}
+
+/** The compositor draws again. The game's layer stays up until its frame is on screen. */
+void VulkanRendererContext::restoreSwapchain() {
+    if (!swapchainReleased) return;
+    std::shared_lock<std::shared_mutex> frameLock(frameMutex);
+    if (surfaceDetached.load()) return;
+    swapchainReleased = false;
+    if (swapchain != VK_NULL_HANDLE || fbResized.load()) return; // made already, or by renderFrame() in the new size
+    try {
+        createSwapchain();
+        createFramebuffers();
+        createCmdBufs();
+        imgInFlight.assign(swapchainImages.size(), VK_NULL_HANDLE);
+    } catch (...) {
+        fbResized.store(true); // tried again there
+    }
 }
 
 /** When the render loop has to look again without being woken, or 0. */

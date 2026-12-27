@@ -70,4 +70,23 @@ class GameFileLogTest {
         assertEquals(setOf("zone/a.ff"), files.keys)
         assertEquals(3L, files.getValue("zone/a.ff").size)
     }
+
+    @Test
+    fun `adds up the address space of 32-bit programs only`() {
+        val low = """
+            00010000-00110000 rw-p 00000000 00:00 0
+            00400000-01400000 r-xp 00000000 fd:05 11 /data/x/BlackOps.exe
+            01400000-7fff0000 ---p 00000000 00:00 0
+            7fff0000-8fff0000 rw-s 00000000 00:10 7 /dev/kgsl-3d0
+            90000000-90100000 rw-s 00000000 00:01 3 /memfd:wine section (deleted)
+        """.trimIndent().lines()
+        val above = listOf("7f0000000000-7f0000100000 rw-p 00000000 00:00 0 [anon:libc_malloc]")
+        val wow64 = listOf("6fffff000000-6fffff001000 r-xp 00000000 fd:05 12 /data/x/lib/wine/aarch64-windows/wow64.dll")
+        assertNull(GameFileLog.addressSpaceOf((low + above).asSequence()))
+        val space = GameFileLog.addressSpaceOf((low + above + wow64).asSequence())!!
+        val mb = 1024L * 1024
+        assertEquals(mapOf("program data" to mb, "programs" to 16 * mb, "GPU" to 256 * mb, "shared" to mb), space.used)
+        assertEquals(0x7fff0000L - 0x01400000L, space.largestFree)
+        assertTrue(space.toString(), space.toString().startsWith("274 of 4096 MB of its address space (GPU 256, programs 16,"))
+    }
 }

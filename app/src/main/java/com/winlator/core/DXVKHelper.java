@@ -55,6 +55,11 @@ public class DXVKHelper {
             // dxgi.* only covers D3D10/11; D3D9 titles read their reported VRAM from this one.
             appendOption(content, "d3d9.maxAvailableMemory = " + maxDeviceMemory);
         }
+        // How much of a 32-bit D3D9 game's address space its textures may take while it writes to them (MB).
+        String textureMemory = config.get("textureMemory");
+        if (isOn(textureMemory) && !userConfig.contains("d3d9.textureMemory")) {
+            appendOption(content, "d3d9.textureMemory = " + textureMemory);
+        }
 
         String maxFeatureLevel = config.get("maxFeatureLevel");
         if (!maxFeatureLevel.isEmpty() && !maxFeatureLevel.equals("0")) {
