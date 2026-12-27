@@ -762,6 +762,8 @@ namespace vkBasalt
             }
             if (sample)
                 r.samplers.insert(image - 1);
+            else
+                r.sizes.insert(image - 1);
             bool top = false; // certainly level 0 (or above it, which reads level 0)
             if (op == spv::OpImageGather || op == spv::OpImageQuerySize)
                 top = true;

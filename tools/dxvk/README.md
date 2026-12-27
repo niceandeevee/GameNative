@@ -14,3 +14,12 @@ chunk kept per memory type instead of four. Resources too large for a chunk get 
 
 `dxvk-2.7.1-memory-reserve.patch` keeps `DXVK_MEMORY_RESERVE_MB` (0 by default) out of the memory budget games see. The
 app sets it under gamescope, whose Vulkan driver bypasses the wrapper that does this otherwise (`tools/wrapper`).
+
+`dxvk-2.7.1-drop-texture-copies.patch` (32-bit D3D9 only) frees the system memory copy of a managed texture once the
+image on the GPU has everything: the least recently used ones over `d3d9.textureMemory`, and the rest after 600 frames
+without a texture being loaded. DXVK only unmapped them before, so they stayed in Wine's memfds, where no process's memory
+shows them. Locking such a texture reads it back from the GPU, and it then keeps its copy; so does a texture edited after
+its upload, one locked with `D3DLOCK_NO_DIRTY_UPDATE`, one with a converted format or automatic mips. After 64 read backs
+the device stops freeing copies. Off: `DXVK_DROP_TEXTURE_COPIES=0` or `d3d9.dropTextureCopies = False`. Chunks are 4 MB
+instead of 64 MB, and the unused end of a chunk is freed with its last texture (it kept whole chunks alive for good).
+Test: `tests/texture-copies.c`.

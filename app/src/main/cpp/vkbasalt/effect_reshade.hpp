@@ -107,6 +107,7 @@ namespace vkBasalt
 
         std::vector<bool>               runsOnce;       // by pass of the technique
         std::unordered_set<std::string> unreadTextures; // drawn into, but no pass reads them
+        std::unordered_set<std::string> emptyTextures;  // of these, the ones made 1x1 and left out of render passes
 
         void          createReshadeModule();
         void          dropPointlessPasses();

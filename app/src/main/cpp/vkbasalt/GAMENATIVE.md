@@ -85,7 +85,7 @@ Changes from upstream:
     the picture back unchanged or discards every pixel is left out; one whose result never changes (no
     inputs, uniforms or blending, or only textures from files) is drawn in the first frame only. The log
     names them ("left out", "runs once").
-  - Likewise for textures: one that no remaining pass reads is not drawn into (and a pass that draws only
+  - Likewise for textures: one that no remaining pass reads is not drawn into and gets no memory (and a pass that draws only
     such textures is left out), and mip levels are made only for textures some shader reads below the top
     level ("no smaller copies made of"). DH_UBER_RT with reflections off needs 2 of its 8 mip chains.
   - Between two effects the image stays in SHADER_READ_ONLY with no barrier of its own (`Effect::setPlace`);

@@ -69,6 +69,21 @@ namespace vkBasalt
             const size_t name = unique.rfind("__");
             return name == std::string::npos ? unique : unique.substr(name + 2);
         }
+
+        uint32_t bytesPerPixel(reshadefx::texture_format format)
+        {
+            switch (format)
+            {
+                case reshadefx::texture_format::r8: return 1;
+                case reshadefx::texture_format::r16f:
+                case reshadefx::texture_format::rg8: return 2;
+                case reshadefx::texture_format::rg32f:
+                case reshadefx::texture_format::rgba16:
+                case reshadefx::texture_format::rgba16f: return 8;
+                case reshadefx::texture_format::rgba32f: return 16;
+                default: return 4;
+            }
+        }
     } // namespace
 
     ReshadeEffect::ReshadeEffect(LogicalDevice*       pLogicalDevice,
@@ -169,7 +184,10 @@ namespace vkBasalt
                 textureFormatsSRGB[module.textures[i].unique_name]  = inputOutputFormatSRGB;
                 continue;
             }
-            VkExtent3D textureExtent = {module.textures[i].width, module.textures[i].height, 1};
+            // a sampler of an empty texture still needs a valid view, though no pass uses it
+            if (emptyTextures.count(module.textures[i].unique_name))
+                textureExtents[module.textures[i].unique_name] = {1, 1, 1};
+            VkExtent3D textureExtent = textureExtents[module.textures[i].unique_name];
             // TODO handle mip map levels correctly
             // TODO handle pooled textures better
             if (const auto source = std::find_if(
@@ -484,11 +502,15 @@ namespace vkBasalt
                     break;
                 }
 
-                attachmentDescriptions.push_back(attachmentDescription);
+                // An empty texture keeps its place among the shader's outputs, with no image behind it.
+                const bool empty = emptyTextures.count(target) != 0;
 
                 VkAttachmentReference attachmentReference;
-                attachmentReference.attachment = i;
+                attachmentReference.attachment = empty ? VK_ATTACHMENT_UNUSED : static_cast<uint32_t>(attachmentDescriptions.size());
                 attachmentReference.layout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+                if (!empty)
+                    attachmentDescriptions.push_back(attachmentDescription);
 
                 attachmentReferences.push_back(attachmentReference);
 
@@ -503,6 +525,9 @@ namespace vkBasalt
                 colorBlendAttachment.colorWriteMask      = pLogicalDevice->independentBlend && unreadTextures.count(target) ? 0 : pass.color_write_mask;
 
                 attachmentBlendStates.push_back(colorBlendAttachment);
+
+                if (empty)
+                    continue;
 
                 attachmentImageViews.push_back(pass.srgb_write_enable ? renderImageViewsSRGB[target] : renderImageViewsUNORM[target]);
                 if (target != "")
@@ -537,7 +562,7 @@ namespace vkBasalt
                 attachmentImageViews.push_back(std::vector<VkImageView>(inputImages.size(), stencilImageView));
 
                 VkAttachmentReference attachmentReference;
-                attachmentReference.attachment = attachmentReferences.size();
+                attachmentReference.attachment = attachmentDescriptions.size();
                 attachmentReference.layout     = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
                 attachmentReferences.push_back(attachmentReference);
@@ -1007,10 +1032,11 @@ namespace vkBasalt
 
         // Textures no pass reads any more, with these settings, don't need writing either; leaving such a pass
         // out can free others. A sampler that adds to the level reads below the top one.
-        std::unordered_set<std::string> read, mipped;
+        std::unordered_set<std::string> read, mipped, measured;
         const auto                      survey = [&]() {
             read.clear();
             mipped.clear();
+            measured.clear();
             for (const auto& pass : passes)
                 for (const auto& entry : {pass.vs_entry_point, pass.ps_entry_point})
                 {
@@ -1019,6 +1045,8 @@ namespace vkBasalt
                     {
                         if (reads.unknown || reads.samplers.count(sampler.binding))
                             read.insert(sampler.texture_name);
+                        if (reads.sizes.count(sampler.binding))
+                            measured.insert(sampler.texture_name);
                         if (reads.unknown || reads.mips.count(sampler.binding)
                             || (reads.samplers.count(sampler.binding) && (sampler.lod_bias > 0 || sampler.min_lod > 0)))
                             mipped.insert(sampler.texture_name);
@@ -1041,13 +1069,25 @@ namespace vkBasalt
             pass = passes.begin();
         }
 
+        // Such a texture gets no memory, unless a shader asks for its size. A pass that also draws to the stencil
+        // may have nothing else to draw to, so it keeps its targets.
+        for (const auto& pass : passes)
+            if (pass.stencil_enable)
+                measured.insert(std::begin(pass.render_target_names), std::end(pass.render_target_names));
+
         std::string single, unread;
+        uint64_t    saved = 0;
         for (auto& texture : module.textures)
         {
             if (texture.semantic.empty() && !fromFile[texture.unique_name] && !read.count(texture.unique_name))
             {
                 unreadTextures.insert(texture.unique_name);
                 unread += " " + shortName(texture.unique_name);
+                if (!measured.count(texture.unique_name))
+                {
+                    emptyTextures.insert(texture.unique_name);
+                    saved += uint64_t(texture.width) * texture.height * bytesPerPixel(texture.format);
+                }
             }
             if (texture.levels > 1 && !fromFile[texture.unique_name] && !mipped.count(texture.unique_name))
             {
@@ -1056,7 +1096,7 @@ namespace vkBasalt
             }
         }
         if (!unread.empty())
-            Logger::info(effectName + ": not drawn into, as nothing reads them:" + unread);
+            Logger::info(effectName + ": not drawn into, as nothing reads them:" + unread + " (" + std::to_string(saved >> 20) + " MB saved)");
         if (!single.empty())
             Logger::info(effectName + ": no smaller copies made of" + single + ": nothing reads them");
 

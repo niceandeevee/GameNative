@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-10` (containers on tuned-7 to 9 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-2`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-10` (containers on tuned-7 to 9 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-3`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -209,3 +209,11 @@ Short state so a lost conversation context costs one file read, not a transcript
   caused it: the first run on new builds also compiled ~14,500 shaders. Proton patch 0027 stays, off by default.
 - FEX patch 0003 (`2612-full-lto-3`): 87 instead of 201 bytes of records per translated block. Links live in the block's own
   list, so a branch is only linked while its destination is in the shared block list.
+- DXVK `2.7.1-gplasync-arm64ec-tuned-3` frees the RAM copies of 32-bit D3D9 games' textures (`tools/dxvk/README.md`). Test
+  with 540 MB of textures in 32-bit Wine on lavapipe: 540 MB of copies before, 91 MB after loading and 3 MB after 600
+  frames now, same load time, contents the same in 18 formats. Not measured in Black Ops yet: its window of mapped copies
+  was full in both logs (47 of 50 MB, 101 of 100 MB), so it has more of them than that. Off: `DXVK_DROP_TEXTURE_COPIES=0`.
+- vkBasalt: textures nothing reads are 1x1 and `VK_ATTACHMENT_UNUSED` (14 MB in DH_UBER_RT at 1280x720).
+- `game_files.log` also has the phone's memory and our processes before the game, and a breakdown at the moment with the
+  least free: app, games, helpers, Wine's memfds, whole phone, and an estimate of the GPU's. Black Ops MP started with
+  2.3 GB free on 2026-12-27 against 4.9 GB the evening before, with no other app open; the cause is not known.

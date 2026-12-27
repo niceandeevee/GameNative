@@ -12,6 +12,12 @@
     ],
     "dxvk": [
       {
+        "id": "2.7.1-gplasync-arm64ec-tuned-3",
+        "name": "DXVK 2.7.1-gplasync tuned (3)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/dxvk-2.7.1-gplasync-tuned-3/dxvk-2.7.1-gplasync-arm64ec-tuned-3.tzst",
+        "variant": "bionic"
+      },
+      {
         "id": "2.7.1-gplasync-arm64ec-tuned-2",
         "name": "DXVK 2.7.1-gplasync tuned (2)",
         "url": "https://github.com/niceandeevee/GameNative/releases/download/dxvk-2.7.1-gplasync-tuned-2/dxvk-2.7.1-gplasync-arm64ec-tuned-2.tzst",

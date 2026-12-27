@@ -297,7 +297,7 @@ object SpeedDefaultsUpdate {
         if (version in ContainerUtils.FEXCORE_TUNED_FORMER && default == ContainerUtils.FEXCORE_TUNED) default else version
 
     internal fun newerTunedDxvk(dxConfig: String, default: String = DefaultVersion.DXVK): String {
-        if (dxvkVersion(dxConfig) != ContainerUtils.DXVK_TUNED_PREVIOUS || default != ContainerUtils.DXVK_TUNED) return dxConfig
+        if (dxvkVersion(dxConfig) !in ContainerUtils.DXVK_TUNED_FORMER || default != ContainerUtils.DXVK_TUNED) return dxConfig
         return KeyValueSet(dxConfig).apply { put("version", default) }.toString()
     }
 

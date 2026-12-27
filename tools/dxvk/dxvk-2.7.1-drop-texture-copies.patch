@@ -1,0 +1,404 @@
+diff --git a/src/d3d9/d3d9_common_texture.cpp b/src/d3d9/d3d9_common_texture.cpp
+index f3fa068..1108181 100644
+--- a/src/d3d9/d3d9_common_texture.cpp
++++ b/src/d3d9/d3d9_common_texture.cpp
+@@ -284,6 +284,46 @@ namespace dxvk {
+   }
+ 
+ 
++  bool D3D9CommonTexture::CanDropData() const {
++    if (m_mapMode != D3D9_COMMON_TEXTURE_MAP_MODE_UNMAPPABLE
++     || m_keepData || m_dataDropped || !m_data
++     || m_image == nullptr || m_buffer != nullptr)
++      return false;
++
++    if (!IsManaged() || IsDynamic() || IsAutomaticMip() || IsDepthStencil())
++      return false;
++
++    // The converter only works in one direction.
++    if (m_mapping.ConversionFormatInfo.FormatType != D3D9ConversionFormat_None)
++      return false;
++
++    auto formatInfo = lookupFormatInfo(m_image->info().format);
++
++    if (formatInfo->aspectMask != VK_IMAGE_ASPECT_COLOR_BIT
++     || m_image->info().sampleCount != VK_SAMPLE_COUNT_1_BIT)
++      return false;
++
++    return !m_needsUpload.any() && !m_needsReadback.any() && !m_locked.any();
++  }
++
++
++  void D3D9CommonTexture::RestoreData(const Rc<DxvkBuffer>& Buffer) {
++    m_dataDropped = false;
++    m_keepData = true;
++
++    m_data = m_device->GetAllocator()->Alloc(m_totalSize);
++    m_data.Map();
++
++    if (likely(m_data.Ptr() != nullptr)) {
++      std::memcpy(m_data.Ptr(), Buffer->mapPtr(0), m_totalSize);
++    } else {
++      // No address space left for it: use the buffer that is mapped already.
++      m_data = {};
++      m_buffer = Buffer;
++    }
++  }
++
++
+   void D3D9CommonTexture::CreateBuffer(bool Initialize) {
+     if (likely(m_buffer != nullptr))
+       return;
+diff --git a/src/d3d9/d3d9_common_texture.h b/src/d3d9/d3d9_common_texture.h
+index 8becfc6..777d86f 100644
+--- a/src/d3d9/d3d9_common_texture.h
++++ b/src/d3d9/d3d9_common_texture.h
+@@ -246,6 +246,44 @@ namespace dxvk {
+       m_data.Unmap();
+     }
+ 
++    /**
++     * \brief Whether the image on the GPU has everything the system memory copy has
++     *
++     * Only true for managed textures that were uploaded completely, and that
++     * can be read back the way they were uploaded.
++     */
++    bool CanDropData() const;
++
++    /**
++     * \brief Frees the system memory copy
++     */
++    void DropData() {
++      m_data = {};
++      m_dataDropped = true;
++    }
++
++    /**
++     * \brief Whether the contents are only on the GPU
++     */
++    bool IsDataDropped() const { return m_dataDropped; }
++
++    /**
++     * \brief Brings the system memory copy back
++     * \param [in] Buffer All subresources, read back from the image
++     */
++    void RestoreData(const Rc<DxvkBuffer>& Buffer);
++
++    /**
++     * \brief Keeps the system memory copy for good
++     *
++     * For textures the game touches again after they were uploaded.
++     */
++    void KeepData() { m_keepData = true; }
++
++    bool IsDataKept() const { return m_keepData; }
++
++    VkDeviceSize GetMemoryOffset(UINT Subresource) const { return m_memoryOffset[Subresource]; }
++
+     /**
+      * \brief Destroys a buffer
+      * Destroys mapping and staging buffers for a given subresource
+@@ -502,6 +540,10 @@ namespace dxvk {
+     
+     uint32_t                      m_totalSize = 0;
+ 
++    bool                          m_dataDropped = false;
++
++    bool                          m_keepData = false;
++
+     D3D9_VK_FORMAT_MAPPING        m_mapping;
+ 
+     bool                          m_shadow; //< Depth Compare-ness
+diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
+index 42b51a9..cdcbd7a 100644
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -95,6 +95,8 @@ namespace dxvk {
+ 
+     m_dxsoOptions = DxsoOptions(this, m_d3d9Options);
+ 
++    m_dropTextureCopies = m_d3d9Options.dropTextureCopies;
++
+     // Check if VK_EXT_robustness2 is supported, so we can optimize the number of constants we need to copy.
+     // Also check the required alignments.
+     const bool supportsRobustness2 = m_dxvkDevice->features().extRobustness2.robustBufferAccess2;
+@@ -4961,6 +4963,18 @@ namespace dxvk {
+     if (desc.Usage & D3DUSAGE_WRITEONLY)
+       Flags &= ~D3DLOCK_READONLY;
+ 
++    if (unlikely(pResource->IsDataDropped()))
++      RestoreTextureData(pResource);
++
++    // Edited after it was uploaded, so likely again. And what isn't
++    // marked dirty is in system memory only.
++    if (!(Flags & D3DLOCK_READONLY)
++     && (!pResource->NeedsUpload(Subresource) || (Flags & D3DLOCK_NO_DIRTY_UPDATE)))
++      pResource->KeepData();
++
++    if (pResource->IsManaged() && !pResource->IsDataKept())
++      m_framesWithoutTextureLoad = 0;
++
+     // If we recently wrote to the texture on the gpu,
+     // then we need to copy -> buffer
+     // We are also always dirty if we are a render target,
+@@ -5183,6 +5197,13 @@ namespace dxvk {
+         D3D9CommonTexture*      pResource,
+         UINT                    Subresource) {
+ 
++    // Only marked dirty again, not locked: the image has everything already.
++    if (unlikely(pResource->IsDataDropped()))
++      return D3D_OK;
++
++    if (pResource->IsManaged() && !pResource->IsDataKept())
++      m_framesWithoutTextureLoad = 0;
++
+     const Rc<DxvkImage> image = pResource->GetImage();
+     auto formatInfo  = lookupFormatInfo(image->info().format);
+     auto subresource = pResource->GetSubresourceFromIndex(
+@@ -8858,13 +8879,96 @@ namespace dxvk {
+         iter++;
+         continue;
+       }
+-      (*iter)->UnmapData();
++
++      if (m_dropTextureCopies && (*iter)->CanDropData())
++        (*iter)->DropData();
++      else
++        (*iter)->UnmapData();
+ 
+       iter = m_mappedTextures.remove(iter);
+     }
+ #endif
+   }
+ 
++
++  void D3D9DeviceEx::DropIdleTextureCopies() {
++    // Will only be called inside the device lock
++
++#ifdef D3D9_ALLOW_UNMAPPING
++    // One frame past the limit means that there is nothing left to free.
++    if (!m_dropTextureCopies || m_framesWithoutTextureLoad > IdleTextureFrames)
++      return;
++
++    if (m_framesWithoutTextureLoad < IdleTextureFrames) {
++      m_framesWithoutTextureLoad++;
++      return;
++    }
++
++    uint32_t dropped = 0;
++
++    auto iter = m_mappedTextures.leastRecentlyUsedIter();
++    while (iter != m_mappedTextures.leastRecentlyUsedEndIter() && dropped < IdleTexturesPerFrame) {
++      if ((*iter)->CanDropData()) {
++        (*iter)->DropData();
++        iter = m_mappedTextures.remove(iter);
++        dropped++;
++      } else {
++        iter++;
++      }
++    }
++
++    if (dropped < IdleTexturesPerFrame)
++      m_framesWithoutTextureLoad++;
++#endif
++  }
++
++
++  void D3D9DeviceEx::RestoreTextureData(D3D9CommonTexture* pTexture) {
++    // Will only be called inside the device lock
++
++    DxvkBufferCreateInfo info;
++    info.size   = pTexture->GetTotalSize();
++    info.usage  = VK_BUFFER_USAGE_TRANSFER_SRC_BIT
++                | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
++    info.stages = VK_PIPELINE_STAGE_TRANSFER_BIT
++                | VK_PIPELINE_STAGE_HOST_BIT;
++    info.access = VK_ACCESS_TRANSFER_READ_BIT
++                | VK_ACCESS_TRANSFER_WRITE_BIT
++                | VK_ACCESS_HOST_WRITE_BIT
++                | VK_ACCESS_HOST_READ_BIT;
++
++    Rc<DxvkBuffer> buffer = m_dxvkDevice->createBuffer(info,
++      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
++
++    const Rc<DxvkImage> image = pTexture->GetImage();
++    const VkImageAspectFlags aspect = lookupFormatInfo(image->info().format)->aspectMask;
++
++    for (uint32_t i = 0; i < pTexture->CountSubresources(); i++) {
++      VkImageSubresource subresource = pTexture->GetSubresourceFromIndex(aspect, i);
++
++      EmitCs([
++        cBuffer      = buffer,
++        cOffset      = pTexture->GetMemoryOffset(i),
++        cImage       = image,
++        cSubresource = vk::makeSubresourceLayers(subresource),
++        cExtent      = pTexture->GetExtentMip(subresource.mipLevel)
++      ] (DxvkContext* ctx) {
++        ctx->copyImageToBuffer(cBuffer, cOffset, 4, 0, VK_FORMAT_UNDEFINED,
++          cImage, cSubresource, VkOffset3D { 0, 0, 0 }, cExtent);
++      });
++    }
++
++    WaitForResource(*buffer, GetCurrentSequenceNumber(), 0);
++    pTexture->RestoreData(buffer);
++
++    // Every read back waits for the GPU. A game that keeps editing its
++    // textures is better off with the copies.
++    if (m_dropTextureCopies && ++m_restoredTextures == MaxRestoredTextures) {
++      Logger::info("D3D9: The game keeps editing its textures, their system memory copies stay from now on");
++      m_dropTextureCopies = false;
++    }
++  }
++
+   ////////////////////////////////////
+   // D3D9 Device Lost
+   ////////////////////////////////////
+diff --git a/src/d3d9/d3d9_device.h b/src/d3d9/d3d9_device.h
+index 0e0eb03..4bc2c0d 100644
+--- a/src/d3d9/d3d9_device.h
++++ b/src/d3d9/d3d9_device.h
+@@ -1174,6 +1174,11 @@ namespace dxvk {
+      */
+     void RemoveMappedTexture(D3D9CommonTexture* pTexture);
+ 
++    /**
++     * \brief Frees the copies UnmapTextures leaves, a few per frame, once the game is done loading
++     */
++    void DropIdleTextureCopies();
++
+     /**
+      * \brief Returns whether the device is currently recording a StateBlock
+      */
+@@ -1500,6 +1505,11 @@ namespace dxvk {
+      */
+     void UnmapTextures();
+ 
++    /**
++     * \brief Reads a texture back whose system memory copy was freed
++     */
++    void RestoreTextureData(D3D9CommonTexture* pTexture);
++
+     /**
+      * \brief Get the swapchain that was used the most recently for presenting
+      * Has to be externally synchronized.
+@@ -1686,6 +1696,14 @@ namespace dxvk {
+     lru_list<D3D9CommonTexture*>    m_mappedTextures;
+ #endif
+ 
++    static constexpr uint32_t       MaxRestoredTextures   = 64;
++    static constexpr uint32_t       IdleTextureFrames     = 600;
++    static constexpr uint32_t       IdleTexturesPerFrame  = 8;
++
++    bool                            m_dropTextureCopies = false;
++    uint32_t                        m_restoredTextures = 0;
++    uint32_t                        m_framesWithoutTextureLoad = 0;
++
+     // m_state should be declared last (i.e. freed first), because it
+     // references objects that can call back into the device when freed.
+     Direct3DState9                  m_state;
+diff --git a/src/d3d9/d3d9_mem.cpp b/src/d3d9/d3d9_mem.cpp
+index db2744d..0ca85ae 100644
+--- a/src/d3d9/d3d9_mem.cpp
++++ b/src/d3d9/d3d9_mem.cpp
+@@ -205,8 +205,10 @@ namespace dxvk {
+       }
+     }
+ 
++    // With the piece too small for an allocation of its own that was cut off
++    // above: if it isn't freed again, the chunk never counts as empty.
+     if (size != 0)
+-      return D3D9Memory(this, offset, Size);
++      return D3D9Memory(this, offset, size);
+ 
+     return {};
+   }
+diff --git a/src/d3d9/d3d9_mem.h b/src/d3d9/d3d9_mem.h
+index 396e67a..894b745 100644
+--- a/src/d3d9/d3d9_mem.h
++++ b/src/d3d9/d3d9_mem.h
+@@ -23,7 +23,9 @@ namespace dxvk {
+ 
+   class D3D9MemoryChunk;
+ 
+-  constexpr uint32_t D3D9ChunkSize = 64 << 20;
++  // Memory is only given back once a whole chunk is unused. With 64 MB
++  // chunks, the textures of an earlier level kept most of theirs.
++  constexpr uint32_t D3D9ChunkSize = 4 << 20;
+ 
+   struct D3D9MemoryRange {
+     uint32_t offset;
+diff --git a/src/d3d9/d3d9_options.cpp b/src/d3d9/d3d9_options.cpp
+index 8cdcabe..154a12c 100644
+--- a/src/d3d9/d3d9_options.cpp
++++ b/src/d3d9/d3d9_options.cpp
+@@ -1,3 +1,4 @@
++#include "../util/util_env.h"
+ #include "../util/util_math.h"
+ 
+ #include "d3d9_options.h"
+@@ -70,6 +71,8 @@ namespace dxvk {
+     this->allowDirectBufferMapping      = config.getOption<bool>        ("d3d9.allowDirectBufferMapping",      true);
+     this->seamlessCubes                 = config.getOption<bool>        ("d3d9.seamlessCubes",                 false);
+     this->textureMemory                 = config.getOption<int32_t>     ("d3d9.textureMemory",                 100) << 20;
++    this->dropTextureCopies             = config.getOption<bool>        ("d3d9.dropTextureCopies",
++                                                                        env::getEnvVar("DXVK_DROP_TEXTURE_COPIES") != "0");
+     this->deviceLossOnFocusLoss         = config.getOption<bool>        ("d3d9.deviceLossOnFocusLoss",         false);
+     this->samplerLodBias                = config.getOption<float>       ("d3d9.samplerLodBias",                0.0f);
+     this->clampNegativeLodBias          = config.getOption<bool>        ("d3d9.clampNegativeLodBias",          false);
+diff --git a/src/d3d9/d3d9_options.h b/src/d3d9/d3d9_options.h
+index 55af824..8baf34b 100644
+--- a/src/d3d9/d3d9_options.h
++++ b/src/d3d9/d3d9_options.h
+@@ -148,6 +148,10 @@ namespace dxvk {
+     /// How much virtual memory will be used for textures (in MB).
+     int32_t textureMemory;
+ 
++    /// Free the system memory copy of a managed texture once the GPU has it
++    /// and it is no longer among the recently used ones. Read back if locked.
++    bool dropTextureCopies;
++
+     /// Shader dump path
+     std::string shaderDumpPath;
+ 
+diff --git a/src/d3d9/d3d9_swapchain.cpp b/src/d3d9/d3d9_swapchain.cpp
+index 1daaaa6..f876398 100644
+--- a/src/d3d9/d3d9_swapchain.cpp
++++ b/src/d3d9/d3d9_swapchain.cpp
+@@ -112,6 +112,7 @@ namespace dxvk {
+     D3D9DeviceLock lock = m_parent->LockDevice();
+ 
+     m_parent->SetMostRecentlyUsedSwapchain(this);
++    m_parent->DropIdleTextureCopies();
+ 
+     if (unlikely(m_parent->IsDeviceLost()))
+       return D3DERR_DEVICELOST;
+diff --git a/src/d3d9/d3d9_texture.cpp b/src/d3d9/d3d9_texture.cpp
+index b1b7839..aaa3974 100644
+--- a/src/d3d9/d3d9_texture.cpp
++++ b/src/d3d9/d3d9_texture.cpp
+@@ -101,8 +101,11 @@ namespace dxvk {
+     // Some games keep using the pointer returned in LockRect() after calling Unlock()
+     // and purely rely on AddDirtyRect to notify D3D9 that contents have changed.
+     // We have no way of knowing which mip levels were actually changed.
+-    if (m_texture.IsManaged())
++    if (m_texture.IsManaged()) {
++      if (!m_texture.NeedsAnyUpload())
++        m_texture.KeepData();
+       m_texture.SetAllNeedUpload();
++    }
+ 
+     m_parent->TouchMappedTexture(&m_texture);
+     return D3D_OK;
+@@ -195,8 +198,11 @@ namespace dxvk {
+     // Some games keep using the pointer returned in LockBox() after calling Unlock()
+     // and purely rely on AddDirtyBox to notify D3D9 that contents have changed.
+     // We have no way of knowing which mip levels were actually changed.
+-    if (m_texture.IsManaged())
++    if (m_texture.IsManaged()) {
++      if (!m_texture.NeedsAnyUpload())
++        m_texture.KeepData();
+       m_texture.SetAllNeedUpload();
++    }
+ 
+     m_parent->TouchMappedTexture(&m_texture);
+     return D3D_OK;

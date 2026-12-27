@@ -71,6 +71,63 @@ class GameFileLogTest {
         assertEquals(3L, files.getValue("zone/a.ff").size)
     }
 
+    private val mb = 1024L * 1024
+
+    @Test
+    fun `reads the sizes in meminfo and names what the GPU holds`() {
+        val info = GameFileLog.memInfoOf(
+            """
+            MemTotal:       11534336 kB
+            MemAvailable:    2097152 kB
+            Active(anon):       1024 kB
+            SwapTotal:       4194304 kB
+            SwapFree:        3145728 kB
+            KgslShmemUsage:   524288 kB
+            HugePages_Total:       7
+            broken
+            """.trimIndent(),
+        )
+        assertEquals(setOf("MemTotal", "MemAvailable", "Active(anon)", "SwapTotal", "SwapFree", "KgslShmemUsage"), info.keys)
+        assertEquals(2048 * mb, info["MemAvailable"])
+        assertEquals(
+            "MemAvailable 2048 MB, Shmem 0 MB, used swap 1024 MB, KgslShmemUsage 512 MB",
+            GameFileLog.memInfoText(info, "MemAvailable", "Shmem"),
+        )
+        assertEquals(emptyMap<String, Long>(), GameFileLog.memInfoOf(""))
+    }
+
+    @Test
+    fun `tells how old a process is, whatever its name`() {
+        val stat = "4321 (a) game (x.exe) S 1 4321 4321 0 -1 4194304 100 0 0 0 50 20 0 0 20 0 9 0 360000 1000000 500 18446744073709551615"
+        assertEquals(400L, GameFileLog.ageSeconds(stat, 4_000_000L))
+        assertEquals(0L, GameFileLog.ageSeconds(stat, 3_599_000L))
+        assertNull(GameFileLog.ageSeconds("", 4_000_000L))
+        assertNull(GameFileLog.ageSeconds("4321 (x.exe) S 1", 4_000_000L))
+    }
+
+    @Test
+    fun `estimates what the phone lost beyond what was counted`() {
+        assertEquals(1300 * mb, GameFileLog.uncountedMemory(5000 * mb, 1000 * mb, 500 * mb, 3200 * mb))
+        // Android closed other apps, so more is free than what was counted would leave
+        assertEquals(0L, GameFileLog.uncountedMemory(5000 * mb, 3000 * mb, 500 * mb, 3200 * mb))
+    }
+
+    @Test
+    fun `adds up private and shared memory in the breakdown`() {
+        val status = "Name:\tapp\nVmRSS:\t  921600 kB\nRssAnon:\t  512000 kB\nRssFile:\t  307200 kB\nRssShmem:\t  102400 kB\nVmSwap:\t  102400 kB\n"
+        assertEquals(900 * mb to 600 * mb, GameFileLog.memoryOf(status))
+        assertEquals(400 * mb, GameFileLog.sharedOf(status))
+
+        fun use(freeMb: Long, gamesMb: Long, filesMb: Long) = GameFileLog.MemoryUse(
+            time = 0L, info = mapOf("MemAvailable" to freeMb * mb), app = 600 * mb, appShared = 400 * mb, games = gamesMb * mb,
+            helpers = 100 * mb, helperCount = 5, wineFiles = GameFileLog.MemoryFiles(filesMb * mb, 12), otherFiles = GameFileLog.MemoryFiles(0L, 0),
+        )
+        val text = use(1000, 2000, 700).describe(start = use(5000, 0, 0))
+        assertTrue(text, text.startsWith("app 600 MB private and 400 MB shared; games 2000 MB private; 5 helper processes 100 MB private; "))
+        assertTrue(text, "Wine shared memory 700 MB in 12 pieces; whole phone: MemAvailable 1000 MB, " in text)
+        assertTrue(text, text.endsWith("GPU and other, estimated: 1300 MB"))
+    }
+
     @Test
     fun `adds up the address space of 32-bit programs only`() {
         val low = """
@@ -84,7 +141,6 @@ class GameFileLogTest {
         val wow64 = listOf("6fffff000000-6fffff001000 r-xp 00000000 fd:05 12 /data/x/lib/wine/aarch64-windows/wow64.dll")
         assertNull(GameFileLog.addressSpaceOf((low + above).asSequence()))
         val space = GameFileLog.addressSpaceOf((low + above + wow64).asSequence())!!
-        val mb = 1024L * 1024
         assertEquals(mapOf("program data" to mb, "programs" to 16 * mb, "GPU" to 256 * mb, "shared" to mb), space.used)
         assertEquals(0x7fff0000L - 0x01400000L, space.largestFree)
         assertTrue(space.toString(), space.toString().startsWith("274 of 4096 MB of its address space (GPU 256, programs 16,"))

@@ -2,6 +2,9 @@ package app.gamenative.utils
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
 import com.winlator.container.Container
 import com.winlator.core.AppUtils
 import com.winlator.core.DXVKHelper
@@ -43,6 +46,15 @@ object GameFileLog {
 
     /** Android starts ending apps not far below this. */
     private const val LOW_MEMORY_BYTES = 1_200L * 1024 * 1024
+
+    /** All memory is added up every 20 s: that lists the open files of the Wine server. */
+    private const val MEMORY_ROUNDS = 4
+
+    /** Unit of the start times in /proc/pid/stat, the same on every Android phone. */
+    private const val CLOCK_TICKS_PER_SECOND = 100L
+
+    /** Lines some phones add to /proc/meminfo for what the GPU holds; any of these in the name. */
+    private val GPU_MEMORY_NAMES = listOf("kgsl", "gpu", "systemheap", "ion", "dmabuf")
 
     /** Written by the app or the downloader itself, on purpose, all the time. */
     private val IGNORED_DIRS = setOf(".DepotDownloader", ".DownloadInfo", ".steam_ceg")
@@ -177,10 +189,154 @@ object GameFileLog {
     private fun spaceText(seen: Seen): String = seen.spacePeak?.let { "; used at most $it, last ${seen.space}" }.orEmpty()
 
     /** Resident, and private with swap, from the text of /proc/pid/status. */
-    internal fun memoryOf(status: String): Pair<Long, Long> {
-        fun field(name: String) = status.lineSequence().firstOrNull { it.startsWith("$name:") }
-            ?.filter { it.isDigit() }?.toLongOrNull()?.times(1024) ?: 0L
-        return field("VmRSS") to field("RssAnon") + field("VmSwap")
+    internal fun memoryOf(status: String): Pair<Long, Long> =
+        statusField(status, "VmRSS") to statusField(status, "RssAnon") + statusField(status, "VmSwap")
+
+    /** Resident memory that is not private: mapped files, libraries and shared memory. */
+    internal fun sharedOf(status: String): Long = statusField(status, "RssFile") + statusField(status, "RssShmem")
+
+    private fun statusField(status: String, name: String): Long = status.lineSequence().firstOrNull { it.startsWith("$name:") }
+        ?.filter { it.isDigit() }?.toLongOrNull()?.times(1024) ?: 0L
+
+    /** The lines of /proc/meminfo that are sizes, in bytes. */
+    internal fun memInfoOf(text: String): Map<String, Long> = buildMap {
+        for (line in text.lineSequence()) {
+            val value = line.substringAfter(':', "").trim()
+            if (!value.endsWith(" kB")) continue
+            put(line.substringBefore(':').trim(), (value.removeSuffix(" kB").trim().toLongOrNull() ?: continue) * 1024)
+        }
+    }
+
+    /** How long a process has been running, from its /proc/pid/stat and the time since the phone started; null if unreadable. */
+    internal fun ageSeconds(stat: String, sinceBootMs: Long): Long? {
+        // The name comes second, in brackets, and can hold spaces and brackets itself. The start time is field 22.
+        val ticks = stat.substringAfterLast(')', "").trim().split(' ').getOrNull(19)?.toLongOrNull() ?: return null
+        return (sinceBootMs / 1000 - ticks / CLOCK_TICKS_PER_SECOND).coerceAtLeast(0)
+    }
+
+    /**
+     * What the phone lost since the start beyond the growth of what can be counted, which leaves mostly the GPU's memory.
+     * Too low if Android closed other apps meanwhile, so never below 0.
+     */
+    internal fun uncountedMemory(freeAtStart: Long, freeNow: Long, countedAtStart: Long, countedNow: Long): Long =
+        ((freeAtStart - freeNow) - (countedNow - countedAtStart)).coerceAtLeast(0)
+
+    /** The named lines of /proc/meminfo, the swap in use, and whatever the phone says about the GPU. */
+    internal fun memInfoText(info: Map<String, Long>, vararg names: String): String {
+        val swap = (info["SwapTotal"] ?: 0L) - (info["SwapFree"] ?: 0L)
+        val gpu = info.filterKeys { name -> GPU_MEMORY_NAMES.any { name.contains(it, ignoreCase = true) } }
+        return (names.map { "$it ${megabytes(info[it] ?: 0L)}" } + "used swap ${megabytes(swap)}" + gpu.map { (name, size) -> "$name ${megabytes(size)}" })
+            .joinToString()
+    }
+
+    /** Files that exist only in memory. */
+    internal class MemoryFiles(val size: Long, val count: Int)
+
+    /** All memory that can be counted at one moment, in bytes. */
+    internal class MemoryUse(
+        val time: Long,
+        val info: Map<String, Long>,
+        val app: Long,
+        val appShared: Long,
+        val games: Long,
+        val helpers: Long,
+        val helperCount: Int,
+        val wineFiles: MemoryFiles,
+        val otherFiles: MemoryFiles,
+    ) {
+        val free = info["MemAvailable"] ?: 0L
+        val counted = app + games + helpers + wineFiles.size + otherFiles.size
+
+        fun describe(start: MemoryUse): String = buildString {
+            append("app ${megabytes(app)} private and ${megabytes(appShared)} shared; games ${megabytes(games)} private; ")
+            append("$helperCount helper processes ${megabytes(helpers)} private; ")
+            append("Wine shared memory ${megabytes(wineFiles.size)} in ${wineFiles.count} pieces; ")
+            if (otherFiles.count > 0) append("other shared memory ${megabytes(otherFiles.size)} in ${otherFiles.count} pieces; ")
+            append("whole phone: ${memInfoText(info, "MemAvailable", "Shmem", "AnonPages", "Cached")}; ")
+            append("GPU and other, estimated: ${megabytes(uncountedMemory(start.free, free, start.counted, counted))}")
+        }
+    }
+
+    private fun isGame(name: String) = name.contains(".exe", ignoreCase = true) && !WineProcessSnapshotHelper.isSystemProcessName(name)
+
+    private fun lookAtMemory(myPid: Int, pids: Set<Int>): MemoryUse {
+        val info = memInfoOf(readProc("meminfo"))
+        val appStatus = readProc(myPid, "status")
+        var games = 0L
+        var helpers = 0L
+        var helperCount = 0
+        val servers = ArrayList<Int>()
+        for (pid in pids) {
+            if (pid == myPid) continue
+            val name = readProc(pid, "comm").trim()
+            val private = memoryOf(readProc(pid, "status")).second
+            if (isGame(name)) {
+                games += private
+            } else {
+                helpers += private
+                helperCount++
+                if (name.startsWith("wineserver")) servers += pid
+            }
+        }
+        val (wineFiles, otherFiles) = memoryFiles(servers)
+        return MemoryUse(
+            System.currentTimeMillis(), info, memoryOf(appStatus).second, sharedOf(appStatus),
+            games, helpers, helperCount, wineFiles, otherFiles,
+        )
+    }
+
+    /**
+     * Wine's shared memory, then any other the Wine server has open. DXVK's copies of textures are in the first: they belong
+     * to no process, so no process's memory shows them unless it has them mapped.
+     */
+    private fun memoryFiles(servers: List<Int>): Pair<MemoryFiles, MemoryFiles> {
+        val seen = HashSet<Long>()
+        var wineSize = 0L
+        var wineCount = 0
+        var otherSize = 0L
+        var otherCount = 0
+        for (pid in servers) {
+            val dir = "/proc/$pid/fd"
+            val fds = try {
+                File(dir).list()
+            } catch (_: SecurityException) {
+                null
+            }
+            for (fd in fds.orEmpty()) {
+                try {
+                    val target = Os.readlink("$dir/$fd")
+                    if (!target.startsWith("/memfd:")) continue
+                    val stat = Os.stat("$dir/$fd")
+                    if (!seen.add(stat.st_ino)) continue
+                    // Only what was really written to takes memory, not the size it was made with. Always in units of 512 bytes.
+                    val size = stat.st_blocks * 512
+                    if (target.startsWith("/memfd:wine-mapping")) {
+                        wineSize += size
+                        wineCount++
+                    } else {
+                        otherSize += size
+                        otherCount++
+                    }
+                } catch (_: ErrnoException) {
+                    // closed meanwhile
+                } catch (_: SecurityException) {
+                    // not ours to look at
+                }
+            }
+        }
+        return MemoryFiles(wineSize, wineCount) to MemoryFiles(otherSize, otherCount)
+    }
+
+    /** The phone before the game, and our processes that are there already: old ones are left over from an earlier session. */
+    private fun startText(start: MemoryUse, myPid: Int, pids: Set<Int>): String {
+        val sinceBoot = SystemClock.elapsedRealtime()
+        val processes = pids.filter { it != myPid }.sorted().mapNotNull { pid ->
+            val name = readProc(pid, "comm").trim().ifEmpty { return@mapNotNull null }
+            val age = ageSeconds(readProc(pid, "stat"), sinceBoot)?.let { "$it s old" } ?: "age unknown"
+            "$name (pid $pid, $age, ${megabytes(memoryOf(readProc(pid, "status")).second)} private)"
+        }
+        return "phone memory before the game: ${memInfoText(start.info, "MemTotal", "MemFree", "MemAvailable", "Cached", "Shmem", "AnonPages")}" +
+            "; already running: ${processes.joinToString().ifEmpty { "nothing" }}"
     }
 
     private fun watch(context: Context, appId: String) {
@@ -191,11 +347,21 @@ object GameFileLog {
         var lowestFree = Long.MAX_VALUE
         var lowLogged = false
         var round = 0
+        val firstPids = runningPids()
+        val start = lookAtMemory(myPid, firstPids)
+        append(context, "$appId ${startText(start, myPid, firstPids)}")
+        // The look with the least phone memory free
+        var worst = start
+        fun lookAgain(pids: Set<Int>) {
+            val use = lookAtMemory(myPid, pids)
+            if (use.free in 1 until worst.free || worst.free == 0L) worst = use
+        }
+        fun worstText() = "memory in use when the phone had the least free (${stamp(worst.time)}): ${worst.describe(start)}"
         try {
             while (true) {
                 val free = freeMemory()
                 lowestFree = minOf(lowestFree, free)
-                val pids = File("/proc").list().orEmpty().mapNotNullTo(HashSet()) { it.toIntOrNull() }
+                val pids = runningPids()
                 val now = System.currentTimeMillis()
                 running.entries.removeAll { (pid, seen) ->
                     (pid !in pids).also { ended ->
@@ -228,6 +394,7 @@ object GameFileLog {
                     seen.privatePeak = maxOf(seen.privatePeak, private)
                     if (round % SPACE_ROUNDS == 0 && private >= SPACE_MIN_PRIVATE) lookAtAddressSpace(context, appId, pid, seen)
                 }
+                if (round > 0 && round % MEMORY_ROUNDS == 0) lookAgain(pids)
                 round++
                 // Written now: when Android ends the app, nothing below runs.
                 if (free in 1 until LOW_MEMORY_BYTES && !lowLogged) {
@@ -237,6 +404,8 @@ object GameFileLog {
                         "$appId phone memory is down to ${megabytes(free)}; app ${megabytes(memoryOf(readProc(myPid, "status")).second)} private; " +
                             running.values.sortedByDescending { it.private }.joinToString { "${it.name} ${megabytes(it.private)} private" },
                     )
+                    lookAgain(pids)
+                    append(context, "$appId ${worstText()}")
                 }
                 Thread.sleep(SAMPLE_INTERVAL_MS)
             }
@@ -244,11 +413,17 @@ object GameFileLog {
             for (seen in running.values) {
                 append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}, lowest phone memory free ${megabytes(lowestFree)}${spaceText(seen)}")
             }
+            append(context, "$appId ${worstText()}")
         }
     }
 
-    private fun readProc(pid: Int, name: String): String = try {
-        File("/proc/$pid/$name").readText()
+    /** Android shows an app only its own processes here, the Windows ones among them. */
+    private fun runningPids(): Set<Int> = File("/proc").list().orEmpty().mapNotNullTo(HashSet()) { it.toIntOrNull() }
+
+    private fun readProc(pid: Int, name: String): String = readProc("$pid/$name")
+
+    private fun readProc(path: String): String = try {
+        File("/proc/$path").readText()
     } catch (_: IOException) {
         ""
     }

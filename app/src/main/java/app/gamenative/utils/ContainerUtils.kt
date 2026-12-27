@@ -53,8 +53,9 @@ object ContainerUtils {
         "proton-11.0-3-arm64ec-tuned-7",
     )
     /** DXVK 2.7.1-gplasync: native ARM64EC for 64-bit games, LTO/SSE4.2 build for 32-bit ones. */
-    internal const val DXVK_TUNED = "2.7.1-gplasync-arm64ec-tuned-2"
-    internal const val DXVK_TUNED_PREVIOUS = "2.7.1-gplasync-arm64ec-tuned"
+    internal const val DXVK_TUNED = "2.7.1-gplasync-arm64ec-tuned-3"
+    internal const val DXVK_TUNED_PREVIOUS = "2.7.1-gplasync-arm64ec-tuned-2"
+    internal val DXVK_TUNED_FORMER = setOf(DXVK_TUNED_PREVIOUS, "2.7.1-gplasync-arm64ec-tuned")
     internal const val PROTON_GENERIC = "proton-11.0-3-arm64ec-2"
 
     /** True when /proc/cpuinfo's Features list i8mm and bf16, which every ARMv8.6 CPU has. */

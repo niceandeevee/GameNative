@@ -34,6 +34,7 @@ namespace vkBasalt
         {
             std::unordered_set<uint32_t> samplers;         // bindings it samples
             std::unordered_set<uint32_t> mips;             // bindings it may sample below the top mip level
+            std::unordered_set<uint32_t> sizes;            // bindings it asks the size of
             bool                         uniforms = false; // the uniform buffer (time, frame count, ...)
             bool                         discards = false;
             bool                         unknown  = false; // not understood: assume it depends on everything
