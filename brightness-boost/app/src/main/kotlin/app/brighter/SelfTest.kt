@@ -14,10 +14,11 @@ object SelfTest {
     /** Brighter's own screen shows HDR squares, which must be off while judging the overlay alone. */
     var wantsHdrActivity = true
 
-    fun begin(display: Display) {
+    fun begin(display: Display, wholeScreen: Boolean) {
         isRunning = true
-        wantsHdrActivity = true
+        wantsHdrActivity = wholeScreen
         report = "Brighter ${BuildConfig.VERSION_NAME}, ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}\n"
+        add(if (wholeScreen) "Mode: whole phone" else "Mode: one app")
         if (Build.VERSION.SDK_INT >= 36) add("Highest possible: %.2f×".format(display.highestHdrSdrRatio))
         record("Before capture", display, null)
     }

@@ -98,7 +98,7 @@ class BoostService : Service() {
         power = getSystemService(PowerManager::class.java)
         // Android drops touches that pass through anything more opaque than its limit.
         opacity = Gain.touchSafeOpacity(getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch)
-        SelfTest.begin(display)
+        SelfTest.begin(display, wholeScreen)
 
         granted.registerCallback(projectionCallback, main)
         val bounds = windows.maximumWindowMetrics.bounds
@@ -157,16 +157,21 @@ class BoostService : Service() {
     private fun onChecked(capturesItself: Boolean) {
         Log.i(TAG, "wholeScreen=$wholeScreen capturesItself=$capturesItself")
         if (capturesItself) {
-            if (wholeScreen) Gain.useSingleApp(this)
+            if (wholeScreen) Gain.setWholeScreen(this, false)
             Toast.makeText(this, R.string.pick_single_app, Toast.LENGTH_LONG).show()
             return stopSelf()
         }
-        if (wholeScreen) main.postDelayed(::testCaptureAlone, SETTLE_MS) else show()
+        if (wholeScreen) {
+            main.postDelayed(::testCaptureAlone, SETTLE_MS)
+        } else {
+            showAndTest()
+        }
     }
 
-    private fun show() {
+    private fun showAndTest() {
         checkedForFeedback = true
         updateVisibility()
+        main.postDelayed({ testFormat("8-bit", HardwareBuffer.RGBA_1010102) }, SETTLE_MS)
     }
 
     // --- Self-test: find out what this phone does to HDR while the screen is captured ------------
@@ -176,16 +181,23 @@ class BoostService : Service() {
         SelfTest.wantsHdrActivity = false
         main.postDelayed({
             SelfTest.record("Capturing, no HDR", display, pipe)
-            show()
-            main.postDelayed({ testFormat("8-bit", HardwareBuffer.RGBA_1010102) }, SETTLE_MS)
+            showAndTest()
         }, SETTLE_MS)
     }
 
     /** Judges the format in use; if the display gave it no headroom, tries [next]. */
     private fun testFormat(name: String, next: Int?) {
+        if (!contentVisible) { // The chosen app is not on screen, so there is nothing to judge yet.
+            main.postDelayed({ testFormat(name, next) }, SETTLE_MS)
+            return
+        }
         val works = SelfTest.record("Boosting, $name", display, pipe) > WORKING_HEADROOM
         if (works || next == null) {
             SelfTest.finish(if (works) "Boost is working ($name)." else "The boost got no extra brightness.")
+            if (!works) {
+                Toast.makeText(this, R.string.no_headroom, Toast.LENGTH_LONG).show()
+                stopSelf()
+            }
             return
         }
         format = next

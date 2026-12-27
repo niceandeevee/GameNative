@@ -11,7 +11,7 @@ object Gain {
     const val DEFAULT = 2f
     const val STEP = 0.25f
     private const val KEY = "gain"
-    private const val KEY_WHOLE_SCREEN = "wholeScreen"
+    private const val KEY_WHOLE_SCREEN = "wholePhone"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences("brighter", Context.MODE_PRIVATE)
@@ -21,11 +21,12 @@ object Gain {
     fun save(context: Context, gain: Float) =
         prefs(context).edit().putFloat(KEY, gain.coerceIn(MIN, MAX)).apply()
 
-    /** Whether to boost the whole phone; false once this phone has turned out not to allow it. */
+    /** Whether to boost the whole phone rather than one app. Off by default: some phones turn HDR off for it. */
     fun wholeScreen(context: Context) =
-        CaptureExclusion.isSupported && prefs(context).getBoolean(KEY_WHOLE_SCREEN, true)
+        CaptureExclusion.isSupported && prefs(context).getBoolean(KEY_WHOLE_SCREEN, false)
 
-    fun useSingleApp(context: Context) = prefs(context).edit().putBoolean(KEY_WHOLE_SCREEN, false).apply()
+    fun setWholeScreen(context: Context, on: Boolean) =
+        prefs(context).edit().putBoolean(KEY_WHOLE_SCREEN, on).apply()
 
     /**
      * The most opaque each of two stacked layers can be while Android still lets touches through

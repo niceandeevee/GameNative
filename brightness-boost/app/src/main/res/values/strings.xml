@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">Brighter</string>
-    <string name="mode_whole_screen">Boosts the whole phone. Android asks for permission to share the screen; nothing is saved or sent anywhere.</string>
-    <string name="pick_single_app">This phone can only boost one app at a time. When Android asks, choose \"A single app\", not the entire screen.</string>
+    <string name="whole_phone">Boost the whole phone</string>
+    <string name="mode_whole_screen">Android asks to share the entire screen; nothing is saved or sent anywhere. Some phones, including Samsung ones, may switch off extra brightness in this mode.</string>
+    <string name="mode_single_app">Choose \"Share one app\" when Android asks, then pick the app to brighten. It is boosted while it is full screen.</string>
+    <string name="pick_single_app">This phone can only boost one app at a time. When Android asks, choose one app, not the entire screen.</string>
+    <string name="no_headroom">Your phone gave no extra brightness, so Brighter has stopped. Open Brighter to see the test result.</string>
 </resources>

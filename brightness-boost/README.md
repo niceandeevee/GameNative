@@ -1,7 +1,7 @@
 # Brighter
 
-A small standalone Android app (Android 14+) that shows the whole phone brighter than the brightness
-slider allows. It is not part of the GameNative build.
+A small standalone Android app (Android 14+) that shows an app, or the whole phone, brighter than the
+brightness slider allows. It is not part of the GameNative build.
 
 ## How it works
 
@@ -22,6 +22,12 @@ versions count the window and the picture inside it separately, two layers at 54
 
 Starting a boost runs a short self-test that records how much HDR headroom the display gives at each
 step, because some phones may turn HDR off while the screen is being captured.
+
+## Modes
+
+One app (the default) or the whole phone. On a Galaxy S24+ (SM-S926U1, Android 17) the display dropped
+its HDR headroom to 1× the moment the whole screen was captured, so whole-phone mode does nothing
+there. If the display gives no headroom, Brighter says so and stops.
 
 ## Limits
 

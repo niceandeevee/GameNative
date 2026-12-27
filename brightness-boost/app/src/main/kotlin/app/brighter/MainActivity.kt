@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import java.util.function.Consumer
 import kotlin.math.roundToInt
@@ -34,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var patches: PatchView
     private lateinit var gainBar: SeekBar
     private lateinit var button: Button
+    private lateinit var wholeSwitch: Switch
     private lateinit var modeText: TextView
     private lateinit var reportText: TextView
     private lateinit var copyButton: Button
@@ -73,6 +75,18 @@ class MainActivity : Activity() {
             })
             column.addView(this)
         }
+        wholeSwitch = Switch(this).apply {
+            text = getString(R.string.whole_phone)
+            textSize = 16f
+            setPadding(0, dp(12), 0, dp(12))
+            visibility = if (CaptureExclusion.isSupported) View.VISIBLE else View.GONE
+            setOnCheckedChangeListener { _, on ->
+                Gain.setWholeScreen(context, on)
+                refresh()
+            }
+            column.addView(this)
+        }
+        modeText = text(14f)
         button = Button(this).apply {
             setOnClickListener { onButton() }
             column.addView(this)
@@ -86,7 +100,6 @@ class MainActivity : Activity() {
             }
             column.addView(this)
         }
-        modeText = text(14f)
         text(14f, "Protected screens such as Netflix and banking apps go dark while boosting: pull down the notifications and tap Stop. Boosting uses more battery and heat, and long sessions raise the risk of screen burn-in.")
 
         setContentView(ScrollView(this).apply {
@@ -121,6 +134,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        wholeSwitch.isChecked = Gain.wholeScreen(this)
         gainBar.progress = ((Gain.load(this) - Gain.MIN) / Gain.STEP).roundToInt()
         tick()
     }
@@ -136,13 +150,14 @@ class MainActivity : Activity() {
         }
         gainText.text = "Boost target: %.2f×".format(gain)
         patches.gain = gain.coerceAtMost(maxOf(1f, headroom))
-        modeText.setText(if (Gain.wholeScreen(this)) R.string.mode_whole_screen else R.string.pick_single_app)
+        modeText.setText(if (Gain.wholeScreen(this)) R.string.mode_whole_screen else R.string.mode_single_app)
         val colorMode = if (SelfTest.wantsHdrActivity) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
         if (window.colorMode != colorMode) window.colorMode = colorMode
         reportText.text = SelfTest.report
         copyButton.visibility = if (SelfTest.report.isEmpty() || SelfTest.isRunning) View.GONE else View.VISIBLE
+        wholeSwitch.isEnabled = !BoostService.running
         button.text = when {
-            SelfTest.isRunning -> "Testing, stay on this screen…"
+            SelfTest.isRunning && Gain.wholeScreen(this) -> "Testing, stay on this screen…"
             BoostService.running -> "Stop boosting"
             !Settings.canDrawOverlays(this) -> "Allow display over other apps"
             else -> "Start boosting"

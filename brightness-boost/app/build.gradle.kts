@@ -9,8 +9,8 @@ android {
         applicationId = "app.brighter"
         minSdk = 34 // extended-range HDR windows and single-app capture both need Android 14
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
     buildFeatures { buildConfig = true }
     compileOptions {
