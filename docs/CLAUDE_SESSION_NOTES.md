@@ -204,6 +204,8 @@ Short state so a lost conversation context costs one file read, not a transcript
 - The library's full game list is dropped at launch and read again when the library shows (`LibraryViewModel.releaseForGame`).
 - `game_files.log` has the use of the 4 GB of 32-bit games: at most, last, and once when less than 128 MB is free in
   one piece. Needs tuned-10: 32-bit programs are told by `wow64.dll` in their maps.
-- Black Ops 1: `textureMemory=50` in the DXVK settings. All Black Ops games: `WINE_VK_MAP_HIGH=1` (Proton patch 0027).
+- Black Ops: `d3d9.textureMemory=50` (games 1 SP/MP) and `WINE_VK_MAP_HIGH=1` (all) were tried and taken out again: aiming
+  stuttered in Black Ops 1, and it used at most 1300 of its 4096 MB (largest free piece 1851 MB). Not proven which part
+  caused it: the first run on new builds also compiled ~14,500 shaders. Proton patch 0027 stays, off by default.
 - FEX patch 0003 (`2612-full-lto-3`): 87 instead of 201 bytes of records per translated block. Links live in the block's own
   list, so a branch is only linked while its destination is in the shared block list.
