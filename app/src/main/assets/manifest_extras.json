@@ -66,6 +66,12 @@
     ],
     "proton": [
       {
+        "id": "proton-11.0-3-arm64ec-tuned-10",
+        "name": "Proton 11.0-3 ARM64ec tuned (10)",
+        "url": "https://github.com/niceandeevee/GameNative/releases/download/proton-11.0-3-arm64ec-10-tuned/proton-11.0-3-arm64ec-10-tuned.wcp",
+        "variant": "bionic"
+      },
+      {
         "id": "proton-11.0-3-arm64ec-tuned-9",
         "name": "Proton 11.0-3 ARM64ec tuned (9)",
         "url": "https://github.com/niceandeevee/GameNative/releases/download/proton-11.0-3-arm64ec-9-tuned/proton-11.0-3-arm64ec-9-tuned.wcp",

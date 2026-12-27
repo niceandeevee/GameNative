@@ -413,12 +413,15 @@ namespace vkBasalt
         {
             textureMemory.push_back(VK_NULL_HANDLE);
             backBufferImages = createImages(pLogicalDevice,
-                                            inputImages.size(),
+                                            1,
                                             {imageExtent.width, imageExtent.height, 1},
                                             format, // TODO search for format and save it
                                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                             textureMemory.back());
+
+            // nothing in it outlives a frame, so all swapchain images use the same one
+            backBufferImages.resize(inputImages.size(), backBufferImages[0]);
 
             backBufferImageViewsSRGB  = createImageViews(pLogicalDevice, inputOutputFormatSRGB, backBufferImages);
             backBufferImageViewsUNORM = createImageViews(pLogicalDevice, inputOutputFormatUNORM, backBufferImages);
@@ -1287,10 +1290,8 @@ namespace vkBasalt
             }
         }
 
-        for (auto& image : backBufferImages)
-        {
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, image, nullptr);
-        }
+        if (!backBufferImages.empty())
+            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, backBufferImages[0], nullptr);
 
         pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, stencilImage, nullptr);
 

@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 12:00:00 +0000
+Subject: [PATCH] ntdll: Map the read-only sections of native DLLs from their files
+
+Images are read into anonymous memory, so each process had its own copy of
+every DLL: 11 to 23 MB in the background processes of a prefix. The sections
+of our ARM64 DLLs are page aligned, so what is read-only in them is mapped
+from the file and shared. A page is copied when it is written to, and pages
+that must become executable after that are replaced by an anonymous copy
+(patch 0024). WINE_SHARE_IMAGES=0 turns this off.
+---
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index afe555f070..f3e0180ec6 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2039,13 +2039,13 @@ static NTSTATUS get_vprot_flags( DWORD protect, unsigned int *vprot, BOOL image
+ }
+ 
+ 
+-static BOOL image_cache_used;  /* some image section is mapped from the image cache */
++static BOOL image_cache_used;  /* some image section is mapped from the image cache or from its own file */
+ 
+ /***********************************************************************
+  *           replace_image_cache_pages
+  *
+  * Android doesn't let a private file mapping become executable once it has been written to. When that
+- * happens to image pages mapped from the image cache, put an anonymous copy in their place.
++ * happens to image pages mapped from a file, put an anonymous copy in their place.
+  * virtual_mutex must be held by caller.
+  */
+ static int replace_image_cache_pages( void *base, size_t size, int unix_prot )
+@@ -3578,6 +3578,39 @@ failed:
+     return -1;
+ }
+ 
++/* Wine's own DLLs and other native ones have page aligned sections, so what is read-only in them can be mapped from
++ * the DLL itself: all processes share it, and the kernel can drop it when memory gets low. A page is only copied when
++ * something writes to it (relocations, import tables, hooks). See replace_image_cache_pages for the Android side. */
++static BOOL is_shareable_image( const struct pe_image_info *image_info, BOOL removable )
++{
++#ifdef __linux__
++    static int enabled = -1;
++
++    if (enabled == -1)
++    {
++        const char *str = getenv( "WINE_SHARE_IMAGES" );
++        enabled = !str || atoi( str );
++    }
++    if (!enabled || removable) return FALSE;
++    if (image_info->image_flags & IMAGE_FLAGS_ImageMappedFlat) return FALSE;
++    return image_info->wine_builtin || image_info->is_hybrid || image_info->machine == IMAGE_FILE_MACHINE_ARM64;
++#else
++    return FALSE;
++#endif
++}
++
++/* map the whole pages of a read-only section from the image file; return the size that was mapped */
++static SIZE_T map_shared_image_section( int fd, char *ptr, const IMAGE_SECTION_HEADER *sec, SIZE_T start, SIZE_T size )
++{
++    size &= ~host_page_mask;
++    if (!size || (start & host_page_mask) || (sec->VirtualAddress & host_page_mask)) return 0;
++    if (sec->Characteristics & (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_SHARED)) return 0;
++    if (mmap( ptr + sec->VirtualAddress, size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE,
++              fd, start ) == MAP_FAILED) return 0;
++    image_cache_used = TRUE;
++    return size;
++}
++
+ static BOOL map_image_cache_section( int fd, char *ptr, SIZE_T start, SIZE_T size )
+ {
+     if (mmap( ptr + start, size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE, fd, start ) == MAP_FAILED) return FALSE;
+@@ -3612,7 +3645,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     struct image_cache_header cache_header;
+     char cache_name[PATH_MAX];
+     SIZE_T *cache_sizes = NULL;  /* size of the part of each section that belongs in the cache */
+-    BOOL use_cache, from_cache = FALSE;
++    BOOL use_cache, from_cache = FALSE, share = is_shareable_image( image_info, removable );
+     int cache_fd = -1;
+ 
+     TRACE_(module)( "mapping PE file %s at %p-%p\n", debugstr_us(nt_name), ptr, ptr + total_size );
+@@ -3682,7 +3715,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+     for (i = pos = 0; i < nt->FileHeader.NumberOfSections; i++)
+     {
+         static const SIZE_T sector_align = 0x1ff;
+-        SIZE_T map_size, file_start, file_size, end;
++        SIZE_T map_size, file_start, file_size, end, shared_size;
+ 
+         if (!sec[i].Misc.VirtualSize)
+             map_size = ROUND_SIZE( 0, sec[i].SizeOfRawData, align_mask );
+@@ -3755,12 +3788,16 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+                 cache_sizes[i] = 0;  /* read and relocate this one as usual */
+             }
+         }
++        shared_size = 0;
++        if (share && end > file_start && end <= st.st_size)
++            shared_size = map_shared_image_section( fd, ptr, &sec[i], file_start, file_size );
+         if (sec[i].PointerToRawData >= st.st_size ||
+             end > ((st.st_size + sector_align) & ~sector_align) ||
+             end < file_start ||
+-            map_file_into_view( view, fd, sec[i].VirtualAddress, file_size, file_start,
+-                                VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
+-                                removable, force_anon ) != STATUS_SUCCESS)
++            (shared_size < file_size &&
++             map_file_into_view( view, fd, sec[i].VirtualAddress + shared_size, file_size - shared_size,
++                                 file_start + shared_size, VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
++                                 removable, force_anon ) != STATUS_SUCCESS))
+         {
+             ERR_(module)( "Could not map %s section %.8s, file probably truncated\n",
+                           debugstr_us(nt_name), sec[i].Name );
+@@ -4045,7 +4082,8 @@ static NTSTATUS virtual_map_image( HANDLE mapping, void **addr_ptr, SIZE_T *size
+ 
+     /* Force PE images to come up as anonymous memory so later mprotect() calls
+      * that flip text sections to PROT_EXEC succeed on strict-W^X kernels
+-     * (e.g. Android arm64) and noexec filesystems (e.g. an SD card). */
++     * (e.g. Android arm64) and noexec filesystems (e.g. an SD card). The read-only
++     * sections of native DLLs are the exception, see is_shareable_image. */
+     status = map_image_into_view( view, nt_name, unix_fd, image_info, machine, shared_fd,
+                                   needs_close, TRUE );
+     if (status == STATUS_SUCCESS)

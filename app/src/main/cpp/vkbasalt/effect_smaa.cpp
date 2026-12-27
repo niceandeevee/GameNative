@@ -37,15 +37,16 @@ namespace vkBasalt
 
         // create Images for the first and second pass at once -> less memory fragmentation
         std::vector<VkImage> edgeAndBlendImages = createImages(pLogicalDevice,
-                                                               inputImages.size() * 2,
+                                                               2,
                                                                {imageExtent.width, imageExtent.height, 1},
                                                                VK_FORMAT_B8G8R8A8_UNORM, // TODO search for format and save it
                                                                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                                                imageMemory);
 
-        edgeImages  = std::vector<VkImage>(edgeAndBlendImages.begin(), edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2);
-        blendImages = std::vector<VkImage>(edgeAndBlendImages.begin() + edgeAndBlendImages.size() / 2, edgeAndBlendImages.end());
+        // nothing in them outlives a frame, so all swapchain images use the same two
+        edgeImages  = std::vector<VkImage>(inputImages.size(), edgeAndBlendImages[0]);
+        blendImages = std::vector<VkImage>(inputImages.size(), edgeAndBlendImages[1]);
 
         inputImageViews = createImageViews(pLogicalDevice, format, inputImages);
         Logger::debug("created input ImageViews");
@@ -307,9 +308,9 @@ namespace vkBasalt
             pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, edgeImageViews[i], nullptr);
             pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, blendImageViews[i], nullptr);
             pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, outputImageViews[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, edgeImages[i], nullptr);
-            pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, blendImages[i], nullptr);
         }
+        pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, edgeImages[0], nullptr);
+        pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, blendImages[0], nullptr);
         Logger::debug("after DestroyImageView");
         pLogicalDevice->vkd.DestroyImageView(pLogicalDevice->device, areaImageView, nullptr);
         pLogicalDevice->vkd.DestroyImage(pLogicalDevice->device, areaImage, nullptr);

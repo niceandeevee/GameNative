@@ -485,12 +485,23 @@ namespace vkBasalt
 
         std::vector<std::string> effectStrings = pConfig->getOption<std::vector<std::string>>("effects", {"cas"});
 
-        // create 1 more set of images when we can't use the swapchain it self
-        uint32_t fakeImageCount = pLogicalSwapchain->imageCount * (effectStrings.size() + !pLogicalDevice->supportsMutableFormat);
+        // The game draws into the first set, one image per swapchain image. Between two effects one image is enough
+        // for all of them: every write waits for what read it before, in this frame and in the last one. An effect
+        // reads one while it writes the next, so two take turns however many effects there are.
+        // One more is needed when we can't write to the swapchain itself.
+        const uint32_t betweenEffects = effectStrings.size() - 1 + !pLogicalDevice->supportsMutableFormat;
+        const uint32_t fakeImageCount = pLogicalSwapchain->imageCount + std::min(betweenEffects, 2u);
 
         pLogicalSwapchain->fakeImages =
             createFakeSwapchainImages(pLogicalDevice, pLogicalSwapchain->swapchainCreateInfo, fakeImageCount, pLogicalSwapchain->fakeImageMemory);
         Logger::debug("created fake swapchain images");
+
+        // the images before effect i
+        auto imagesBefore = [&](uint32_t i) {
+            const auto first = pLogicalSwapchain->fakeImages.begin();
+            return i == 0 ? std::vector<VkImage>(first, first + pLogicalSwapchain->imageCount)
+                          : std::vector<VkImage>(pLogicalSwapchain->imageCount, first[pLogicalSwapchain->imageCount + (i - 1) % 2]);
+        };
 
         VkFormat unormFormat = convertToUNORM(pLogicalSwapchain->format);
         VkFormat srgbFormat  = convertToSRGB(pLogicalSwapchain->format);
@@ -498,22 +509,17 @@ namespace vkBasalt
         for (uint32_t i = 0; i < effectStrings.size(); i++)
         {
             Logger::debug("current effectString " + effectStrings[i]);
-            std::vector<VkImage> firstImages(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * i,
-                                             pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1));
+            std::vector<VkImage> firstImages = imagesBefore(i);
             Logger::debug(std::to_string(firstImages.size()) + " images in firstImages");
             std::vector<VkImage> secondImages;
             if (i == effectStrings.size() - 1)
             {
-                secondImages = pLogicalDevice->supportsMutableFormat
-                                   ? pLogicalSwapchain->images
-                                   : std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount,
-                                                          pLogicalSwapchain->fakeImages.end());
+                secondImages = pLogicalDevice->supportsMutableFormat ? pLogicalSwapchain->images : imagesBefore(i + 1);
                 Logger::debug("using swapchain images as second images");
             }
             else
             {
-                secondImages = std::vector<VkImage>(pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 1),
-                                                    pLogicalSwapchain->fakeImages.begin() + pLogicalSwapchain->imageCount * (i + 2));
+                secondImages = imagesBefore(i + 1);
                 Logger::debug("not using swapchain images as second images");
             }
             Logger::debug(std::to_string(secondImages.size()) + " images in secondImages");
@@ -582,7 +588,7 @@ namespace vkBasalt
                 pLogicalDevice,
                 pLogicalSwapchain->format,
                 pLogicalSwapchain->imageExtent,
-                std::vector<VkImage>(pLogicalSwapchain->fakeImages.end() - pLogicalSwapchain->imageCount, pLogicalSwapchain->fakeImages.end()),
+                imagesBefore(effectStrings.size()),
                 pLogicalSwapchain->images,
                 pConfig.get())));
         }
