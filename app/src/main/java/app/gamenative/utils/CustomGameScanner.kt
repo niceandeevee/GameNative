@@ -23,8 +23,10 @@ import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
 import kotlin.collections.component1
@@ -663,6 +665,24 @@ object CustomGameScanner {
      */
     fun isManagedFolder(folderPath: String): Boolean =
         scanRootPaths.any { folderPath.startsWith("$it/") }
+
+    /**
+     * Takes a custom game out of the library. Its files go too when they are in the app's own storage; a folder
+     * the player added from elsewhere stays. Returns false when files that should be gone are still there.
+     */
+    suspend fun removeGame(folderPath: String): Boolean {
+        val deleted = !isManagedFolder(folderPath) || com.winlator.core.FileUtils.delete(File(folderPath))
+        val manualFolders = PrefManager.customGameManualFolders
+        if (folderPath in manualFolders) {
+            PrefManager.customGameManualFolders = manualFolders - folderPath
+            // Settings are written in the background; a scan before that would list the folder again.
+            withTimeoutOrNull(2_000) {
+                while (folderPath in PrefManager.customGameManualFolders) delay(20)
+            }
+        }
+        invalidateCache()
+        return deleted
+    }
 
     /** Manually added folders plus every immediate subfolder of the scan roots. */
     private fun candidateFolders(): Set<String> {

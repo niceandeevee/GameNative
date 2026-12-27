@@ -102,6 +102,7 @@
     <string name="container_config_invalid_drive_path">Invalid drive path</string>
     <string name="custom_game_delete_title">Delete Game</string>
     <string name="custom_game_delete_message">Are you sure you want to uninstall %1$s?</string>
+    <string name="custom_game_delete_incomplete">Some files of %1$s could not be deleted. Try again after restarting the app.</string>
     <string name="custom_game_unknown_developer">Unknown</string>
 
     <!--Winlator-->

@@ -10,8 +10,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
-import app.gamenative.PrefManager
 import app.gamenative.R
+import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.events.AndroidEvent
 import app.gamenative.PluviaApp
@@ -469,24 +469,24 @@ class CustomGameAppScreen : BaseAppScreen() {
                                         ContainerUtils.deleteContainer(context, libraryItem.appId)
                                     }
 
-                                    // Remove from manual folders list and invalidate cache
-                                    withContext(Dispatchers.IO) {
+                                    val deleted = withContext(Dispatchers.IO) {
                                         val folderPath = CustomGameScanner.getFolderPathFromAppId(libraryItem.appId)
                                         cleanupNexusModsForApp(context, libraryItem, folderPath?.let(::File))
-                                        if (folderPath != null) {
-                                            if (CustomGameScanner.isManagedFolder(folderPath)) {
-                                                File(folderPath).deleteRecursively()
-                                            }
-                                            val manualFolders = PrefManager.customGameManualFolders.toMutableSet()
-                                            manualFolders.remove(folderPath)
-                                            PrefManager.customGameManualFolders = manualFolders
-                                        }
-                                        CustomGameScanner.invalidateCache()
+                                        folderPath == null || CustomGameScanner.removeGame(folderPath)
                                     }
 
                                     withContext(Dispatchers.Main) {
-                                        // Navigate back and show notification
-                                        SnackbarManager.show("\"${libraryItem.name}\" has been deleted")
+                                        // The library keeps its list until it is told that something changed
+                                        PluviaApp.events.emit(
+                                            AndroidEvent.LibraryInstallStatusChanged(libraryItem.gameId, GameSource.CUSTOM_GAME),
+                                        )
+                                        SnackbarManager.show(
+                                            if (deleted) {
+                                                "\"${libraryItem.name}\" has been deleted"
+                                            } else {
+                                                context.getString(R.string.custom_game_delete_incomplete, libraryItem.name)
+                                            },
+                                        )
 
                                         // Small delay to ensure file system updates are complete
                                         // before navigating back (list will auto-refresh when displayed)
