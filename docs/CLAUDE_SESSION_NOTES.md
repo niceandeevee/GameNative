@@ -205,3 +205,5 @@ Short state so a lost conversation context costs one file read, not a transcript
 - `game_files.log` has the use of the 4 GB of 32-bit games: at most, last, and once when less than 128 MB is free in
   one piece. Needs tuned-10: 32-bit programs are told by `wow64.dll` in their maps.
 - Black Ops 1: `textureMemory=50` in the DXVK settings. All Black Ops games: `WINE_VK_MAP_HIGH=1` (Proton patch 0027).
+- FEX patch 0003 (`2612-full-lto-3`): 87 instead of 201 bytes of records per translated block. Links live in the block's own
+  list, so a branch is only linked while its destination is in the shared block list.

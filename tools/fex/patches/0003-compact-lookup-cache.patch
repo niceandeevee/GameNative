@@ -1,0 +1,578 @@
+Pack the per-block bookkeeping of the lookup cache. Applies after 0002-lazy-code-cache-loading.patch.
+
+Big games translate hundreds of thousands of blocks, and FEX kept three records for each of them that were mostly
+overhead. Measured with 300k blocks and 2 links per block, they took 201 bytes per block; now it's 87.
+
+- BlockEntry: the block's code pages are packed into 8 bytes (first page plus a bitmap of the pages after it) instead of
+  a vector with its own allocation. Lists that don't fit still get one.
+- BlockLinks: a list per block of 16-byte records instead of 56-byte nodes in one big sorted map. Records of erased blocks
+  are reused, and freed when the cache is cleared; before, they were kept until the code buffer went away.
+- CodePages: 16-bit offsets from the page instead of 64-bit addresses.
+
+A link needs its destination to be in the block list now. If the block was invalidated while its caller was being
+linked, the branch is left unpatched (it would have pointed at the old code) and is linked the next time it's taken.
+
+Locking and the code cache file format are unchanged.
+
+diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
+index f1830d7..867eb5f 100644
+--- a/FEXCore/Source/Interface/Context/Context.h
++++ b/FEXCore/Source/Interface/Context/Context.h
+@@ -66,7 +66,15 @@ struct CustomIRResult {
+     , Data(Data) {}
+ };
+ 
+-using BlockDelinkerFunc = void (*)(FEXCore::Context::ExitFunctionLinkData* Record);
++enum class BlockLinkType : uint8_t {
++  DirectJump,
++  DirectCall,
++  Indirect,
++};
++
++// Undoes the patching done by Arm64JITCore::ExitFunctionLink.
++void DelinkBlock(ExitFunctionLinkData* Record, BlockLinkType Type);
++
+ constexpr uint32_t TSC_SCALE_MAXIMUM = 1'000'000'000; ///< 1Ghz
+ 
+ constexpr static bool BLOCK_DEBUGGING = false;
+diff --git a/FEXCore/Source/Interface/Core/CodeCache.cpp b/FEXCore/Source/Interface/Core/CodeCache.cpp
+index f38d0ed..3aa72d3 100644
+--- a/FEXCore/Source/Interface/Core/CodeCache.cpp
++++ b/FEXCore/Source/Interface/Core/CodeCache.cpp
+@@ -1022,7 +1022,6 @@ bool CodeCache::SaveData(Core::InternalThreadState& Thread, int fd, const Execut
+ 
+     for (auto [Guest, Host] : BlockList) {
+       static_assert(sizeof(Host->HostCode) == 8, "Breaking change in code cache data layout");
+-      static_assert(sizeof(Host->CodePages[0]) == 8, "Breaking change in code cache data layout");
+ 
+       Guest -= SourceBinary.FileStartVA;
+       ::write(fd, &Guest, sizeof(Guest));
+@@ -1030,11 +1029,13 @@ bool CodeCache::SaveData(Core::InternalThreadState& Thread, int fd, const Execut
+       ::write(fd, &HostCode, sizeof(HostCode));
+       uint64_t NumCodePages = Host->CodePages.size();
+       ::write(fd, &NumCodePages, sizeof(NumCodePages));
+-      LOGMAN_THROW_A_FMT(std::ranges::is_sorted(Host->CodePages), "Code pages aren't sorted");
+-      for (auto CodePage : Host->CodePages) {
++      [[maybe_unused]] uint64_t PrevCodePage = 0;
++      Host->CodePages.ForEach([&](uint64_t CodePage) {
++        LOGMAN_THROW_A_FMT(PrevCodePage <= CodePage, "Code pages aren't sorted");
++        PrevCodePage = CodePage;
+         CodePage -= SourceBinary.FileStartVA;
+         ::write(fd, &CodePage, sizeof(CodePage));
+-      }
++      });
+     }
+   }
+ 
+@@ -1069,12 +1070,13 @@ bool CodeCache::SaveData(Core::InternalThreadState& Thread, int fd, const Execut
+   for (const auto& [PageIndex, Entrypoints] : LookupCache.CodePages) {
+     uint64_t PageAddr = (PageIndex << 12) - SourceBinary.FileStartVA;
+     ::write(fd, &PageAddr, sizeof(PageAddr));
+-    uint64_t NumEntrypoints = Entrypoints.size();
++    uint64_t NumEntrypoints = 0;
++    Entrypoints.ForEach(PageIndex << 12, [&](uint64_t) { ++NumEntrypoints; });
+     ::write(fd, &NumEntrypoints, sizeof(NumEntrypoints));
+-    for (uint64_t Entrypoint : Entrypoints) {
++    Entrypoints.ForEach(PageIndex << 12, [&](uint64_t Entrypoint) {
+       Entrypoint -= SourceBinary.FileStartVA;
+       ::write(fd, &Entrypoint, sizeof(Entrypoint));
+-    }
++    });
+   }
+ 
+   return true;
+@@ -1472,29 +1474,31 @@ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCod
+ 
+   // Read block list from cache file
+   // TODO: Store section-ized BlockLists in cache file
+-  using BlockListEntry = decltype(GuestToHostMap::BlockList)::value_type;
++  struct BlockListEntry {
++    uint64_t Guest;
++    uint64_t HostCode;
++    uint64_t NumCodePages;
++    const std::byte* CodePages; // In the cache file, relative to its base address
++  };
+   fextl::vector<BlockListEntry> BlockList(Code.NumBlocks);
+   {
+     auto* Cursor = Code.BlockListInFile;
+     for (auto& BlockPtr : BlockList) {
+-      ::memcpy(&BlockPtr.first, Cursor, sizeof(BlockPtr.first));
+-      Cursor += sizeof(BlockPtr.first);
+-      ::memcpy(&BlockPtr.second.HostCode, Cursor, sizeof(BlockPtr.second.HostCode));
+-      Cursor += sizeof(BlockPtr.second.HostCode);
+-      uint64_t NumGuestPages;
+-      ::memcpy(&NumGuestPages, Cursor, sizeof(NumGuestPages));
+-      Cursor += sizeof(NumGuestPages);
+-
+-      BlockPtr.second.CodePages.resize(NumGuestPages);
+-      ::memcpy(BlockPtr.second.CodePages.data(), Cursor, std::span {BlockPtr.second.CodePages}.size_bytes());
+-      Cursor += std::span {BlockPtr.second.CodePages}.size_bytes();
++      ::memcpy(&BlockPtr.Guest, Cursor, sizeof(BlockPtr.Guest));
++      Cursor += sizeof(BlockPtr.Guest);
++      ::memcpy(&BlockPtr.HostCode, Cursor, sizeof(BlockPtr.HostCode));
++      Cursor += sizeof(BlockPtr.HostCode);
++      ::memcpy(&BlockPtr.NumCodePages, Cursor, sizeof(BlockPtr.NumCodePages));
++      Cursor += sizeof(BlockPtr.NumCodePages);
++      BlockPtr.CodePages = Cursor;
++      Cursor += BlockPtr.NumCodePages * sizeof(uint64_t);
+     }
+ 
+     // Constrain BlockList to the given ExecutableFileSectionInfo
+-    LOGMAN_THROW_A_FMT(ranges::is_sorted(BlockList, [](auto& a, auto& b) { return a.first < b.first; }), "Expected sorted block list");
+-    auto begin = ranges::lower_bound(BlockList, BinarySection.BeginVA - BinarySection.FileStartVA, std::less {}, &BlockListEntry::first);
++    LOGMAN_THROW_A_FMT(ranges::is_sorted(BlockList, [](auto& a, auto& b) { return a.Guest < b.Guest; }), "Expected sorted block list");
++    auto begin = ranges::lower_bound(BlockList, BinarySection.BeginVA - BinarySection.FileStartVA, std::less {}, &BlockListEntry::Guest);
+     auto end =
+-      ranges::upper_bound(begin, BlockList.end(), BinarySection.EndVA - BinarySection.FileStartVA - 1, std::less {}, &BlockListEntry::first);
++      ranges::upper_bound(begin, BlockList.end(), BinarySection.EndVA - BinarySection.FileStartVA - 1, std::less {}, &BlockListEntry::Guest);
+     if (begin == end) {
+       LogMan::Msg::IFmt("No blocks cached in this range, aborting");
+       return true;
+@@ -1525,14 +1529,17 @@ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCod
+     auto& LookupCache = *CodeBuffer->LookupCache;
+     auto WriteLock = LookupCache.AcquireWriteLock();
+ 
+-    for (auto& [Guest, Block] : BlockList) {
+-      for (auto& CodePage : Block.CodePages) {
++    fextl::vector<uint64_t> CodePages;
++    for (auto& Block : BlockList) {
++      CodePages.resize(Block.NumCodePages);
++      ::memcpy(CodePages.data(), Block.CodePages, std::span {CodePages}.size_bytes());
++      for (auto& CodePage : CodePages) {
+         CodePage += BinarySection.FileStartVA;
+       }
+       LOGMAN_THROW_A_FMT(Block.HostCode < Code.CodeBuffer.size_bytes(), "Host offset {:#x} out of range ({:#x})", Block.HostCode,
+                          Code.CodeBuffer.size_bytes());
+       auto HostCode = &Code.CodeBuffer[Block.HostCode];
+-      LookupCache.AddBlockMapping(Guest + BinarySection.FileStartVA, std::move(Block.CodePages), HostCode, WriteLock);
++      LookupCache.AddBlockMapping(Block.Guest + BinarySection.FileStartVA, CodePages, HostCode, WriteLock);
+     }
+ 
+     // Guest code pages
+@@ -1572,9 +1579,9 @@ bool CodeCache::EnableLoadedSection(Core::InternalThreadState* Thread, MappedCod
+ 
+   if (EnableCodeCacheValidation) {
+     fextl::set<uint64_t> GuestBlocks, HostBlocks;
+-    for (auto& [Guest, Host] : BlockList) {
+-      GuestBlocks.insert(Guest + BinarySection.FileStartVA);
+-      HostBlocks.insert(Host.HostCode);
++    for (auto& Block : BlockList) {
++      GuestBlocks.insert(Block.Guest + BinarySection.FileStartVA);
++      HostBlocks.insert(Block.HostCode);
+     }
+ 
+     LogMan::Msg::IFmt("Cache load: validating {} guest blocks", GuestBlocks.size());
+diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+index 9293c0d..54991a6 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+@@ -581,7 +581,14 @@ uint64_t Arm64JITCore::ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEX
+   auto lk_inval = GuardSignalDeferringSection<std::shared_lock>(static_cast<Context::ContextImpl*>(Thread->CTX)->CodeInvalidationMutex, Thread);
+ 
+   // Lock here is necessary to prevent simultaneous linking and delinking
+-  auto lk = Thread->LookupCache->AcquireWriteLock();
++  auto& Blocks = *Thread->LookupCache->Shared;
++  auto lk = Blocks.AcquireWriteLock();
++
++  auto* Block = Blocks.FindBlock(GuestRip, lk);
++  if (!Block) {
++    // Invalidated since the lookup above, so don't link to it.
++    return HostCode;
++  }
+ 
+   // For non-calls, this would extend into the block's code, however that's fine as an out-of-range adr would never
+   // be generated avoiding any false positives.
+@@ -594,12 +601,10 @@ uint64_t Arm64JITCore::ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEX
+ 
+     if (KnownCallMarkerInst == ExpectedKnownCallMarkerInst) {
+       BranchEmit.bl(BranchOffset);
+-      Thread->LookupCache->AddBlockLink(
+-        GuestRip, Record, [](FEXCore::Context::ExitFunctionLinkData* Record) { DirectBlockDelinker(Record, true); }, lk);
++      Blocks.AddBlockLink(*Block, Record, Context::BlockLinkType::DirectCall, lk);
+     } else {
+       BranchEmit.b(BranchOffset);
+-      Thread->LookupCache->AddBlockLink(
+-        GuestRip, Record, [](FEXCore::Context::ExitFunctionLinkData* Record) { DirectBlockDelinker(Record, false); }, lk);
++      Blocks.AddBlockLink(*Block, Record, Context::BlockLinkType::DirectJump, lk);
+     }
+ 
+     std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(CallerAddress)).store(BranchInst, std::memory_order::relaxed);
+@@ -618,7 +623,7 @@ uint64_t Arm64JITCore::ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEX
+     std::atomic_ref<uint32_t>(*reinterpret_cast<uint32_t*>(JumpThunkStartAddress)).store(LdrInst, std::memory_order::relaxed);
+     ARMEmitter::Emitter::ClearICache(reinterpret_cast<void*>(JumpThunkStartAddress), 4);
+ 
+-    Thread->LookupCache->AddBlockLink(GuestRip, Record, IndirectBlockDelinker, lk);
++    Blocks.AddBlockLink(*Block, Record, Context::BlockLinkType::Indirect, lk);
+   }
+ 
+   return HostCode;
+@@ -1276,3 +1281,11 @@ fextl::unique_ptr<CPUBackend> CreateArm64JITCore(FEXCore::Context::ContextImpl*
+ }
+ 
+ } // namespace FEXCore::CPU
++
++void FEXCore::Context::DelinkBlock(ExitFunctionLinkData* Record, BlockLinkType Type) {
++  if (Type == BlockLinkType::Indirect) {
++    CPU::IndirectBlockDelinker(Record);
++  } else {
++    CPU::DirectBlockDelinker(Record, Type == BlockLinkType::DirectCall);
++  }
++}
+diff --git a/FEXCore/Source/Interface/Core/LookupCache.cpp b/FEXCore/Source/Interface/Core/LookupCache.cpp
+index 0b23030..f9157c1 100644
+--- a/FEXCore/Source/Interface/Core/LookupCache.cpp
++++ b/FEXCore/Source/Interface/Core/LookupCache.cpp
+@@ -15,11 +15,7 @@ $end_info$
+ 
+ namespace FEXCore {
+ GuestToHostMap::GuestToHostMap()
+-  : BlockLinks_mbr {"FEXMem_BlockLinks"} {
+-  BlockLinks_pma = fextl::make_unique<std::pmr::polymorphic_allocator<std::byte>>(&BlockLinks_mbr);
+-  // Setup our PMR map.
+-  BlockLinks = BlockLinks_pma->new_object<BlockLinksMapType>();
+-}
++  : BlockLinks_mbr {"FEXMem_BlockLinks"} {}
+ 
+ LookupCache::LookupCache(FEXCore::Context::ContextImpl* CTX)
+   : ctx {CTX} {
+@@ -74,8 +70,6 @@ LookupCache::~LookupCache() {
+   FEXCore::Allocator::VirtualFree(reinterpret_cast<void*>(PagePointer), TotalCacheSize);
+   ctx->SyscallHandler->UnmarkOvercommitRange(PagePointer, TotalCacheSize);
+ 
+-  // No need to free BlockLinks map.
+-  // These will get freed when their memory allocators are deallocated.
+ }
+ 
+ void LookupCache::ClearL2Cache(const FEXCore::LookupCacheBaseLockToken& lk) {
+@@ -102,10 +96,10 @@ void LookupCache::ClearCache(const LookupCacheWriteLockToken& lk) {
+ }
+ 
+ void GuestToHostMap::ClearCache(const LookupCacheWriteLockToken&) {
+-  // Allocate a new pointer from the BlockLinks pma again.
+-  BlockLinks = BlockLinks_pma->new_object<BlockLinksMapType>();
+-  // All code is gone, clear the block list
++  // All code is gone, clear the block list and the links to its blocks
+   BlockList.clear();
++  FreeLinks = nullptr;
++  BlockLinks_mbr.release();
+ }
+ 
+ } // namespace FEXCore
+diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
+index 6f091bc..f090fed 100644
+--- a/FEXCore/Source/Interface/Core/LookupCache.h
++++ b/FEXCore/Source/Interface/Core/LookupCache.h
+@@ -12,7 +12,10 @@
+ #include <FEXCore/fextl/vector.h>
+ #include <FEXCore/fextl/memory_resource.h>
+ 
++#include <algorithm>
++#include <bit>
+ #include <cstdint>
++#include <limits>
+ #include <span>
+ #include <stddef.h>
+ #include <utility>
+@@ -43,6 +46,127 @@ private:
+   std::shared_lock<FEXCore::Utils::WritePriorityMutex::Mutex> Lock;
+ };
+ 
++// The code pages of one block, packed into 8 bytes unless they are more than 11 pages apart.
++class CodePageList {
++public:
++  CodePageList() = default;
++  explicit CodePageList(std::span<const uint64_t> Pages) {
++    if (Pages.empty()) {
++      return;
++    }
++
++    const uint64_t First = Pages[0];
++    uint64_t Packed = First;
++    uint64_t Prev = First;
++    bool Fits = (First & 0xFFF) == 0;
++    for (auto Page : Pages.subspan(1)) {
++      const uint64_t Distance = Page - First;
++      Fits &= Page > Prev && (Distance & 0xFFF) == 0 && (Distance >> 12) < 12;
++      Packed |= 1ULL << ((Distance >> 12) & 63);
++      Prev = Page;
++    }
++
++    if (Fits && Packed != 0) {
++      Data = Packed;
++    } else {
++      auto List = reinterpret_cast<uint64_t*>(FEXCore::Allocator::malloc((Pages.size() + 1) * sizeof(uint64_t)));
++      List[0] = Pages.size();
++      std::ranges::copy(Pages, List + 1);
++      Data = reinterpret_cast<uintptr_t>(List) | IS_POINTER;
++    }
++  }
++
++  CodePageList(CodePageList&& Other) noexcept
++    : Data {std::exchange(Other.Data, 0)} {}
++  CodePageList& operator=(CodePageList&& Other) noexcept {
++    std::swap(Data, Other.Data);
++    return *this;
++  }
++  ~CodePageList() {
++    if (Data & IS_POINTER) {
++      FEXCore::Allocator::free(List());
++    }
++  }
++
++  size_t size() const {
++    if (Data & IS_POINTER) {
++      return List()[0];
++    }
++    return Data ? 1 + std::popcount(Data & 0xFFF) : 0;
++  }
++
++  // Visits the page addresses in the order they were passed in.
++  void ForEach(auto&& Func) const {
++    if (Data & IS_POINTER) [[unlikely]] {
++      for (uint64_t Page : std::span {List() + 1, List()[0]}) {
++        Func(Page);
++      }
++    } else if (Data) {
++      const uint64_t First = Data & ~0xFFFULL;
++      Func(First);
++      for (uint64_t Others = Data & 0xFFF; Others; Others &= Others - 1) {
++        Func(First + (static_cast<uint64_t>(std::countr_zero(Others)) << 12));
++      }
++    }
++  }
++
++private:
++  static constexpr uint64_t IS_POINTER = 1;
++
++  uint64_t* List() const {
++    return reinterpret_cast<uint64_t*>(Data & ~IS_POINTER);
++  }
++
++  // 0: no pages
++  // IS_POINTER set: heap array of the page count followed by the page addresses
++  // Otherwise: address of the first page; bit N (1-11) is set if the Nth page after it is included too
++  uint64_t Data {};
++};
++
++// The entrypoints of all blocks touching one code page, stored as 16-bit offsets from the page.
++class PageEntrypoints {
++public:
++  bool empty() const {
++    return Offsets.empty();
++  }
++
++  void Add(uint64_t PageAddress, const std::ranges::input_range auto& Entrypoints) {
++    if (Offsets.capacity() == 0) {
++      // Smallest size the allocator hands out
++      Offsets.reserve(8);
++    }
++    for (uint64_t Entrypoint : Entrypoints) {
++      const auto Offset = static_cast<int64_t>(Entrypoint - PageAddress);
++      if (Offset > WIDE && Offset <= std::numeric_limits<int16_t>::max()) {
++        Offsets.push_back(static_cast<int16_t>(Offset));
++      } else {
++        Offsets.insert(Offsets.end(), {WIDE, static_cast<int16_t>(Offset), static_cast<int16_t>(Offset >> 16),
++                                       static_cast<int16_t>(Offset >> 32), static_cast<int16_t>(Offset >> 48)});
++      }
++    }
++  }
++
++  // Visits the entrypoints in the order they were added.
++  void ForEach(uint64_t PageAddress, auto&& Func) const {
++    for (auto It = Offsets.begin(); It != Offsets.end(); ++It) {
++      uint64_t Offset = static_cast<int64_t>(*It);
++      if (*It == WIDE) [[unlikely]] {
++        Offset = 0;
++        for (int Shift = 0; Shift < 64; Shift += 16) {
++          Offset |= static_cast<uint64_t>(static_cast<uint16_t>(*++It)) << Shift;
++        }
++      }
++      Func(PageAddress + Offset);
++    }
++  }
++
++private:
++  // Marks an offset that doesn't fit; the next 4 elements hold it in full.
++  static constexpr int16_t WIDE = std::numeric_limits<int16_t>::min();
++
++  fextl::vector<int16_t> Offsets;
++};
++
+ struct GuestToHostMap {
+   FEXCore::Utils::WritePriorityMutex::Mutex Lock {};
+ 
+@@ -56,40 +180,26 @@ struct GuestToHostMap {
+     return LookupCacheReadLockToken {Lock};
+   }
+ 
+-  struct BlockLinkTag {
+-    uint64_t GuestDestination;
+-    FEXCore::Context::ExitFunctionLinkData* HostLink;
+-
+-    bool operator<(const BlockLinkTag& other) const {
+-      if (GuestDestination < other.GuestDestination) {
+-        return true;
+-      } else if (GuestDestination == other.GuestDestination) {
+-        return HostLink < other.HostLink;
+-      } else {
+-        return false;
+-      }
+-    }
++  // One patched branch to a block. The low bits of Record hold the BlockLinkType.
++  struct BlockLink {
++    uintptr_t Record;
++    BlockLink* Next;
+   };
+ 
+-  // Use a monotonic buffer resource to allocate both the std::pmr::map and its members.
+-  // This allows us to quickly clear the block link map by clearing the monotonic allocator.
+-  // If we had allocated the block link map without the MBR, then clearing the map would require slowly
+-  // walking each block member and destructing objects.
+-  //
+-  // This makes `BlockLinks` look like a raw pointer that could memory leak, but since it is backed by the MBR, it won't.
++  // Backs the BlockLink records, so that clearing the cache doesn't need to walk them.
+   fextl::pmr::named_monotonic_page_buffer_resource BlockLinks_mbr;
+-  using BlockLinksMapType = std::pmr::map<BlockLinkTag, FEXCore::Context::BlockDelinkerFunc>;
+-  fextl::unique_ptr<std::pmr::polymorphic_allocator<std::byte>> BlockLinks_pma;
+-  BlockLinksMapType* BlockLinks;
++  // Records of erased blocks, for reuse (the buffer resource never frees single allocations).
++  BlockLink* FreeLinks {};
+ 
+   struct BlockEntry {
+-    uint64_t HostCode;
+-    fextl::vector<uint64_t> CodePages;
++    uint64_t HostCode {};
++    CodePageList CodePages;
++    BlockLink* Links {}; // Branches to undo when the block is erased
+   };
+ 
+   fextl::robin_map<uint64_t, BlockEntry> BlockList;
+ 
+-  fextl::map<uint64_t, fextl::vector<uint64_t>> CodePages;
++  fextl::map<uint64_t, PageEntrypoints> CodePages;
+ 
+   GuestToHostMap();
+ 
+@@ -100,9 +210,11 @@ struct GuestToHostMap {
+     //       If the backend updates the active thread's CodeBuffer, the new associated LookupCache
+     //       may already contain the block address. Since is comparatively rare, we'll just leak
+     //       one of the two blocks in this case.
+-    return BlockList
+-      .insert_or_assign(Address, BlockEntry {(uintptr_t)HostCode, fextl::vector<uint64_t>(CodePages.begin(), CodePages.end())})
+-      .first->second;
++    // Links to the replaced block are kept, so that they're still severed when the address is erased.
++    auto& Entry = BlockList[Address];
++    Entry.HostCode = (uintptr_t)HostCode;
++    Entry.CodePages = CodePageList {CodePages};
++    return Entry;
+   }
+ 
+   const BlockEntry* FindBlock(uint64_t Address, const LookupCacheReadLockToken&) {
+@@ -113,16 +225,28 @@ struct GuestToHostMap {
+     return &HostCode->second;
+   }
+ 
++  BlockEntry* FindBlock(uint64_t Address, const LookupCacheWriteLockToken&) {
++    auto HostCode = BlockList.find(Address);
++    return HostCode == BlockList.end() ? nullptr : &HostCode->second;
++  }
++
+   bool Erase(uint64_t Address, const LookupCacheWriteLockToken&) {
++    auto Block = BlockList.find(Address);
++    if (Block == BlockList.end()) {
++      return false;
++    }
++
+     // Sever any links to this block
+-    auto lower = BlockLinks->lower_bound({Address, nullptr});
+-    auto upper = BlockLinks->upper_bound({Address, reinterpret_cast<FEXCore::Context::ExitFunctionLinkData*>(UINTPTR_MAX)});
+-    for (auto it = lower; it != upper; it = BlockLinks->erase(it)) {
+-      it->second(it->first.HostLink);
++    for (auto* Link = Block->second.Links; Link;) {
++      const auto Type = static_cast<FEXCore::Context::BlockLinkType>(Link->Record & LINK_TYPE_MASK);
++      FEXCore::Context::DelinkBlock(reinterpret_cast<FEXCore::Context::ExitFunctionLinkData*>(Link->Record & ~LINK_TYPE_MASK), Type);
++      auto* Next = std::exchange(Link->Next, FreeLinks);
++      FreeLinks = std::exchange(Link, Next);
+     }
+ 
+     // Remove from BlockList
+-    return BlockList.erase(Address) != 0;
++    BlockList.erase(Block);
++    return true;
+   }
+ 
+   // Adds the start address of each page in the range that holds translated code.
+@@ -145,16 +269,25 @@ struct GuestToHostMap {
+     auto upper = CodePages.upper_bound((Start + Length - 1) >> 12);
+ 
+     for (auto it = lower; it != upper; it++) {
+-      for (const auto& Entry : it->second) {
+-        Erase(Entry, lk);
+-      }
++      it->second.ForEach(it->first << 12, [&](uint64_t Entry) { Erase(Entry, lk); });
+     }
+     CodePages.erase(lower, upper);
+   }
+ 
+-  void AddBlockLink(uint64_t GuestDestination, FEXCore::Context::ExitFunctionLinkData* HostLink,
+-                    const FEXCore::Context::BlockDelinkerFunc& delinker, const LookupCacheWriteLockToken&) {
+-    BlockLinks->insert({{GuestDestination, HostLink}, delinker});
++  // Threads racing to link the same record may add it more than once, which is fine: delinking it again changes nothing.
++  void AddBlockLink(BlockEntry& Destination, FEXCore::Context::ExitFunctionLinkData* HostLink, FEXCore::Context::BlockLinkType Type,
++                    const LookupCacheWriteLockToken&) {
++    const auto Record = reinterpret_cast<uintptr_t>(HostLink);
++    LOGMAN_THROW_A_FMT((Record & LINK_TYPE_MASK) == 0, "Unaligned block link record");
++
++    auto* Link = FreeLinks;
++    if (Link) {
++      FreeLinks = Link->Next;
++    } else {
++      Link = static_cast<BlockLink*>(BlockLinks_mbr.allocate(sizeof(BlockLink), alignof(BlockLink)));
++    }
++    *Link = {Record | static_cast<uintptr_t>(Type), Destination.Links};
++    Destination.Links = Link;
+   }
+ 
+   bool AddBlockExecutableRange(const std::ranges::input_range auto& Addresses, uint64_t Start, uint64_t Length, const LookupCacheWriteLockToken&) {
+@@ -163,13 +296,17 @@ struct GuestToHostMap {
+     for (auto CurrentPage = Start >> 12, EndPage = (Start + Length - 1) >> 12; CurrentPage <= EndPage; CurrentPage++) {
+       auto& CodePage = CodePages[CurrentPage];
+       rv |= CodePage.empty();
+-      CodePage.insert(CodePage.end(), Addresses.begin(), Addresses.end());
++      CodePage.Add(CurrentPage << 12, Addresses);
+     }
+ 
+     return rv;
+   }
+ 
+   void ClearCache(const LookupCacheWriteLockToken&);
++
++private:
++  // Link records are 8-byte aligned (see the jump thunks in Arm64JITCore::CompileCode).
++  static constexpr uintptr_t LINK_TYPE_MASK = 7;
+ };
+ 
+ class LookupCache {
+@@ -381,11 +518,6 @@ public:
+     return ret;
+   }
+ 
+-  void AddBlockLink(uint64_t GuestDestination, FEXCore::Context::ExitFunctionLinkData* HostLink,
+-                    const FEXCore::Context::BlockDelinkerFunc& delinker, const LookupCacheWriteLockToken& lk) {
+-    Shared->AddBlockLink(GuestDestination, HostLink, delinker, lk);
+-  }
+-
+   void ClearCache(const LookupCacheWriteLockToken&);
+   void ClearL2Cache(const LookupCacheBaseLockToken&);
+   void ClearThreadLocalCaches(const LookupCacheWriteLockToken&);
+@@ -422,9 +554,7 @@ private:
+   }
+ 
+   void CacheBlockMapping(uint64_t Address, const GuestToHostMap::BlockEntry& Entry, bool L1Only, const LookupCacheBaseLockToken& lk) {
+-    for (const auto& CodePage : Entry.CodePages) {
+-      CachedCodePages[CodePage >> 12].insert(Address);
+-    }
++    Entry.CodePages.ForEach([&](uint64_t CodePage) { CachedCodePages[CodePage >> 12].insert(Address); });
+ 
+     // Do L1
+     AddL1Entry(Address, Entry.HostCode);

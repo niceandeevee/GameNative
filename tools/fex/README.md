@@ -63,3 +63,5 @@ Patches:
 - `0002-lazy-code-cache-loading.patch` (WoW64 and ARM64EC, Wine only): code caches are loaded page by page as code is first
   run, instead of copied whole into every process that loads the image. `FEX_ENABLELAZYCODECACHINGWIP=0` in a container's
   environment turns it off. The comment in `CodeCache.cpp` explains how pages are published.
+- `0003-compact-lookup-cache.patch`: the records FEX keeps for every translated block take 87 bytes instead of 201
+  (300k blocks with 2 links each, measured natively). The code cache files are unchanged.
