@@ -4,7 +4,7 @@
 # 16 KB pages, Release, and installs them into jniLibs:
 #   main:   libasurface_renderer.so, libahbimage.so (asurfacerenderer/), libevshim.so (evshim/),
 #           liblsfg-vk-layer.so (lsfg-vk-android submodule), lib7zx.so (sevenzx/build.sh)
-#   modern: libwinlator.so (CMakeLists.txt; winlator/drawable.c is the copy it shipped with),
+#   modern: libxconnectorpatch.so (xconnectorpatch/), libwinlator.so (CMakeLists.txt; winlator/drawable.c is the copy it shipped with),
 #           libmain_hook.so (adrenotools submodule, built through extras/)
 # Exported symbols and NEEDED entries match the files these builds replaced.
 # Prerequisites: git submodule update --init --recursive app/src/main/cpp/extras/adrenotools
@@ -30,6 +30,9 @@ install_so "$B/asr/libasurface_renderer.so" "$MAIN"; install_so "$B/asr/libahbim
 mkdir -p "$B/inc"; ln -sfn "$B/sdl/include" "$B/inc/SDL2"
 cmake -S "$CPP/evshim" -B "$B/evshim" "${COMMON[@]}" -DANDROID_PLATFORM=android-26 -DCMAKE_C_FLAGS="-I$B/inc"
 ninja -C "$B/evshim"; install_so "$B/evshim/libevshim.so" "$MAIN"
+
+cmake -S "$CPP/xconnectorpatch" -B "$B/xc" "${COMMON[@]}" -DANDROID_PLATFORM=android-26
+ninja -C "$B/xc"; install_so "$B/xc/libxconnectorpatch.so" "$MODERN"
 
 cmake -S "$CPP" -B "$B/root" "${COMMON[@]}" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
 ninja -C "$B/root" winlator; install_so "$B/root/libwinlator.so" "$MODERN"

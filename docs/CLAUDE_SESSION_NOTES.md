@@ -255,7 +255,7 @@ Short state so a lost conversation context costs one file read, not a transcript
   hash and offset (its test fails then). Measured with the real Xwayland: 300 of 300 kept before, 0 after.
 - `GameFileLog` writes every 5 minutes what the game's private memory is used for, and files, mappings and threads of the game,
   Xwayland, gamescope, wineserver and the app. AA.exe's own memory (357 MB after 6 min, 746 after 39) is not explained yet.
-- Core files are off (`xconnectorpatch.c`, JNI_OnLoad): that crash left a 998 MB `core` in the game's folder.
+- Core files are off (`xconnectorpatch.c`, JNI_OnLoad; the APK takes the prebuilt `.so`, rebuild it with tools/build-lto-libs.sh): that crash left a 998 MB `core` in the game's folder.
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.
 - First start after a Proton update took 36 s, 18 s of it Wine's prefix update. It is skipped when source version, prefix pack, wine.inf
   and `share/wine/prefix-number` are the same (ContainerOverlayMigrator). Raise that number in the workflow when a patch changes what a
