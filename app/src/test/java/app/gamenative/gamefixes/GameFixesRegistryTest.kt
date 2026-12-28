@@ -169,4 +169,24 @@ class GameFixesRegistryTest {
         GameFixesRegistry.applyFor(context, "CUSTOM_GAME_7", c)
         assertEquals("PERFORMANCE", c.fexCorePreset)
     }
+
+    @Test
+    fun axisAndAlliesGetsAVideoMemoryLimit() {
+        val installDir = createTempDirectory(prefix = "registry-axis").toFile()
+        val root = createTempDirectory(prefix = "registry-axis-container").toFile()
+        every { CustomGameScanner.getFolderPathFromAppId("CUSTOM_GAME_9") } returns installDir.absolutePath
+        val c = Container("CUSTOM_GAME_9").apply {
+            setRootDir(root)
+            drives = "A:${installDir.absolutePath}"
+            dxWrapper = "dxvk"
+            dxWrapperConfig = "version=2.7.1-gplasync-arm64ec-tuned-3,maxDeviceMemory=4096,async=1"
+            envVars = "WINEESYNC=1"
+        }
+        every { CustomGameScanner.getLaunchExecutable(c) } returns "Game Files/AA.exe"
+
+        GameFixesRegistry.applyFor(context, "CUSTOM_GAME_9", c)
+        assertEquals("version=2.7.1-gplasync-arm64ec-tuned-3,maxDeviceMemory=512,async=1", c.dxWrapperConfig)
+        assertEquals("d3d9.memoryTrackTest=True", com.winlator.core.envvars.EnvVars(c.envVars).get("DXVK_CONFIG"))
+        assertEquals("1", com.winlator.core.envvars.EnvVars(c.envVars).get("WINEESYNC"))
+    }
 }

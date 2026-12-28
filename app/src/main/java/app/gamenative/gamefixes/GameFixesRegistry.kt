@@ -56,6 +56,7 @@ object GameFixesRegistry {
         STEAM_Fix_4320000,
         STEAM_Fix_990080,
         CUSTOM_GAME_Fix_WowB_ARM64,
+        CUSTOM_GAME_Fix_AxisAndAllies,
         *CUSTOM_GAME_Fixes_BattleNet,
     ).associateBy { it.gameSource to it.gameId }
 

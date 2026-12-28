@@ -221,3 +221,6 @@ Short state so a lost conversation context costs one file read, not a transcript
   processes 454 MB, whole phone's Shmem +144 MB (texture copies are in it), ~850 MB not identified. That log's "Wine shared
   memory 0 MB" was a bug: the server runs as `linker64`.
 - High or Extra textures in Black Ops multiplayer are no longer reset at launch (`CodTextureQualityCapFix`); single player's are.
+- Axis & Allies 2004 (custom game, AA.exe, 2026-12-27): Android ended the app (LOW_MEMORY) 5 s after the game started, with
+  the GPU's memory at 5573 MB. It takes video memory until refused; fixed with a 512 MB limit and `d3d9.memoryTrackTest`.
+- `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.
