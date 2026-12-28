@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] gdiplus: Use the caller's memory in GdipCreateBitmapFromGdiDib
+
+On Windows the bitmap shares the memory it was created from, for every format:
+the first row is the last one in memory for a bottom-up DIB, with a negative
+stride. Wine copied it, so a program that lets GDI+ draw text into its own DIB
+never saw the text (the menu of Axis & Allies, 2004).
+---
+diff --git a/dlls/gdiplus/image.c b/dlls/gdiplus/image.c
+index 2449e2ec86..27fe640cb7 100644
+--- a/dlls/gdiplus/image.c
++++ b/dlls/gdiplus/image.c
+@@ -1464,6 +1464,18 @@ GpStatus WINGDIPAPI GdipCreateBitmapFromFile(GDIPCONST WCHAR* filename,
+     return stat;
+ }
+ 
++static BOOL dib_layout_matches_format(const BITMAPINFO *info, PixelFormat format)
++{
++    const DWORD *masks = (const DWORD *)((const BYTE *)info + sizeof(BITMAPINFOHEADER));
++
++    if (info->bmiHeader.biBitCount != PIXELFORMATBPP(format)) return FALSE;
++    if (info->bmiHeader.biCompression == BI_RGB) return TRUE;
++    if (info->bmiHeader.biCompression != BI_BITFIELDS) return FALSE;
++    /* the format of 16 bpp bitmaps was chosen by their masks */
++    return info->bmiHeader.biBitCount == 16 ||
++           (info->bmiHeader.biBitCount == 32 && masks[0] == 0xff0000 && masks[1] == 0xff00 && masks[2] == 0xff);
++}
++
+ GpStatus WINGDIPAPI GdipCreateBitmapFromGdiDib(GDIPCONST BITMAPINFO* info,
+                                                VOID *bits, GpBitmap **bitmap)
+ {
+@@ -1490,6 +1502,23 @@ GpStatus WINGDIPAPI GdipCreateBitmapFromGdiDib(GDIPCONST BITMAPINFO* info,
+     status = GdipCreateBitmapFromHBITMAP(hbm, NULL, bitmap);
+     DeleteObject(hbm);
+ 
++    /* The bitmap uses the caller's memory: what is drawn on it is visible there. */
++    if (status == Ok && dib_layout_matches_format(info, (*bitmap)->format))
++    {
++        free((*bitmap)->own_bits);
++        (*bitmap)->own_bits = NULL;
++        if (info->bmiHeader.biHeight > 0)
++        {
++            (*bitmap)->bits = (BYTE *)bits + (height - 1) * stride;
++            (*bitmap)->stride = -(INT)stride;
++        }
++        else
++        {
++            (*bitmap)->bits = bits;
++            (*bitmap)->stride = stride;
++        }
++    }
++
+     return status;
+ }
+ 
+@@ -6095,6 +6124,13 @@ static GpStatus create_optimal_palette(ColorPalette *palette, INT desired,
+     status = GdipBitmapLockBits(bitmap, NULL, ImageLockModeRead, PixelFormat24bppRGB, &data);
+     if (status != Ok) return status;
+ 
++    if (data.Stride < 0)
++    {
++        /* the order of the rows makes no difference to the palette */
++        data.Scan0 = (BYTE *)data.Scan0 + data.Stride * (INT)(data.Height - 1);
++        data.Stride = -data.Stride;
++    }
++
+     hr = WICCreateImagingFactory_Proxy(WINCODEC_SDK_VERSION, &factory);
+     if (hr != S_OK)
+     {
+diff --git a/dlls/gdiplus/tests/image.c b/dlls/gdiplus/tests/image.c
+index e3602ceb50..f0e1060adf 100644
+--- a/dlls/gdiplus/tests/image.c
++++ b/dlls/gdiplus/tests/image.c
+@@ -310,6 +310,12 @@ static void test_FromGdiDib(void)
+         expect(Ok, stat);
+         expect(PixelFormat32bppRGB, format);
+ 
++        /* the bitmap uses the caller's memory */
++        memset(buff, 0, sizeof(buff));
++        stat = GdipBitmapSetPixel(bm, 3, 0, 0xff112233);
++        expect(Ok, stat);
++        ok((((DWORD *)buff)[93] & 0xffffff) == 0x112233, "got %#lx\n", ((DWORD *)buff)[93]);
++
+         GdipDisposeImage((GpImage*)bm);
+     }
+ 

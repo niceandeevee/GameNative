@@ -3,9 +3,9 @@
 `.github/workflows/build-proton-tuned.yml` builds GameNative/proton-wine at tag `proton-11.0-3-20261222`, moved
 onto a newer Valve commit (`experimental_11.0`, 99e19772ac, 2026-12-18; the tag itself sits on `proton_11.0`
 957ac7cfa4), for arm64ec only. It follows the steps of that repository's `build-proton.yml` and adds the patches in
-this directory. It publishes `proton-11.0-3-arm64ec-10-tuned.wcp` as the release `proton-11.0-3-arm64ec-10-tuned`.
-In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-10`
-(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 10).
+this directory. It publishes `proton-11.0-3-arm64ec-11-tuned.wcp` as the release `proton-11.0-3-arm64ec-11-tuned`.
+In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-11`
+(`versionName` 11.0-3-arm64ec-tuned, `versionCode` 11).
 
 ## Newer Valve base
 
@@ -72,6 +72,8 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      processes share it. A page that is written to is copied. `WINE_SHARE_IMAGES=0` turns it off.
    - 0027 (ours): `WINE_VK_MAP_HIGH=1` puts mapped GPU memory at the top of a 32-bit process, away from the program's
      own allocations. Off by default; set for the Black Ops games.
+   - 0028 (ours): a GDI+ bitmap made from a caller's DIB (`GdipCreateBitmapFromGdiDib`) uses that memory, as on Windows,
+     so what is drawn on it is visible to the program. Axis & Allies (2004) draws its menu text this way.
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`.
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and

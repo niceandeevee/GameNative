@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-10` (containers on tuned-7 to 9 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-3`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-11` (containers on tuned-7 to 10 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-3`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -223,4 +223,6 @@ Short state so a lost conversation context costs one file read, not a transcript
 - High or Extra textures in Black Ops multiplayer are no longer reset at launch (`CodTextureQualityCapFix`); single player's are.
 - Axis & Allies 2004 (custom game, AA.exe, 2026-12-27): Android ended the app (LOW_MEMORY) 5 s after the game started, with
   the GPU's memory at 5573 MB. It takes video memory until refused; fixed with a 512 MB limit and `d3d9.memoryTrackTest`.
+  Its menu buttons were blank because Wine's GDI+ copied the DIB it was given and drew on the copy; Proton patch 0028
+  (tuned-11) shares it. Reproduced and checked with the official demo. Missing fonts (GulimChe, Arial) were not the cause.
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.

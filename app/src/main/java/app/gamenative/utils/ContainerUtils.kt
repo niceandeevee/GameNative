@@ -44,11 +44,12 @@ object ContainerUtils {
     internal const val FEXCORE_TUNED_PREVIOUS = "2612-full-lto-2"
     internal val FEXCORE_TUNED_FORMER = setOf(FEXCORE_TUNED_PREVIOUS, "2612-full-lto-1")
     internal const val FEXCORE_GENERIC = "2611-gn-9"
-    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-10"
+    internal const val PROTON_TUNED = "proton-11.0-3-arm64ec-tuned-11"
     /** The same builds without the latest fixes: containers on them move to the current ones once. */
-    internal const val PROTON_TUNED_PREVIOUS = "proton-11.0-3-arm64ec-tuned-9"
+    internal const val PROTON_TUNED_PREVIOUS = "proton-11.0-3-arm64ec-tuned-10"
     internal val PROTON_TUNED_FORMER = setOf(
         PROTON_TUNED_PREVIOUS,
+        "proton-11.0-3-arm64ec-tuned-9",
         "proton-11.0-3-arm64ec-tuned-8",
         "proton-11.0-3-arm64ec-tuned-7",
     )
