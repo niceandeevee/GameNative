@@ -8,6 +8,8 @@ on:
     branches-ignore: [ "master" ]
     paths-ignore:
       - '**.md'
+  # For a push GitHub starts no run for (seen on 2026-12-27)
+  workflow_dispatch:
 
 # One group per commit and never cancel: every pushed commit gets a full compile result.
 concurrency:
