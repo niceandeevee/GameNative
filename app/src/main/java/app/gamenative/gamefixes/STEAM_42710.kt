@@ -127,8 +127,9 @@ val STEAM_Fix_42710: KeyedGameFix = KeyedCompositeGameFix(
         // Plutonium mod tools built on .NET 8 (e.g. the Zombies Declassified updater): CoreCLR's write-xor-execute
         // double-maps its JIT code, which crashes it under FEX ("internal error in the .NET Runtime").
         WineEnvVarFix(mapOf("DOTNET_EnableWriteXorExecute" to "0")),
-        // Texture quality set by hand to Extra (and then High) froze the intro movie: back to automatic.
-        CodTextureQualityCapFix(listOf("players/config.cfg", "players/config_mp.cfg")),
+        // Texture quality set by hand to Extra (and then High) froze the intro movie: back to automatic. Single player
+        // only: multiplayer ran with it.
+        CodTextureQualityCapFix(listOf("players/config.cfg")),
         ControlProfileDefaultFix("Call of Duty (Console Layout)"),
     ),
 )

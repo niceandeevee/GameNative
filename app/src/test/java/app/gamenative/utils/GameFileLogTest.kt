@@ -120,12 +120,19 @@ class GameFileLogTest {
 
         fun use(freeMb: Long, gamesMb: Long, filesMb: Long) = GameFileLog.MemoryUse(
             time = 0L, info = mapOf("MemAvailable" to freeMb * mb), app = 600 * mb, appShared = 400 * mb, games = gamesMb * mb,
-            helpers = 100 * mb, helperCount = 5, wineFiles = GameFileLog.MemoryFiles(filesMb * mb, 12), otherFiles = GameFileLog.MemoryFiles(0L, 0),
+            helperList = listOf("wineserver" to 20 * mb, "explorer.exe" to 80 * mb), wineFiles = GameFileLog.MemoryFiles(filesMb * mb, 12), otherFiles = GameFileLog.MemoryFiles(0L, 0),
         )
         val text = use(1000, 2000, 700).describe(start = use(5000, 0, 0))
-        assertTrue(text, text.startsWith("app 600 MB private and 400 MB shared; games 2000 MB private; 5 helper processes 100 MB private; "))
+        assertTrue(text, text.startsWith("app 600 MB private and 400 MB shared; games 2000 MB private; 2 helper processes 100 MB private (explorer.exe 80, wineserver 20); "))
         assertTrue(text, "Wine shared memory 700 MB in 12 pieces; whole phone: MemAvailable 1000 MB, " in text)
         assertTrue(text, text.endsWith("GPU and other, estimated: 1300 MB"))
+    }
+
+    @Test
+    fun `names programs that the linker started`() {
+        assertEquals("explorer.exe", GameFileLog.processName("explorer.exe\n", "C:\\windows\\explorer.exe\u0000"))
+        assertEquals("wineserver", GameFileLog.processName("linker64\n", "/system/bin/linker64\u0000/data/x/bin/wineserver\u0000"))
+        assertEquals("linker64", GameFileLog.processName("linker64\n", ""))
     }
 
     @Test

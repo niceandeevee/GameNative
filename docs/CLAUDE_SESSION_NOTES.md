@@ -217,3 +217,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 - `game_files.log` also has the phone's memory and our processes before the game, and a breakdown at the moment with the
   least free: app, games, helpers, Wine's memfds, whole phone, and an estimate of the GPU's. Black Ops MP started with
   2.3 GB free on 2026-12-27 against 4.9 GB the evening before, with no other app open; the cause is not known.
+- First log with tuned-3 (MP, 2026-12-27 18:01): lowest 2751 MB free, from 5246 MB at the start. Black Ops ~980 MB, 11 helper
+  processes 454 MB, whole phone's Shmem +144 MB (texture copies are in it), ~850 MB not identified. That log's "Wine shared
+  memory 0 MB" was a bug: the server runs as `linker64`.
+- High or Extra textures in Black Ops multiplayer are no longer reset at launch (`CodTextureQualityCapFix`); single player's are.

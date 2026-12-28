@@ -53,6 +53,11 @@ object GameFileLog {
     /** Unit of the start times in /proc/pid/stat, the same on every Android phone. */
     private const val CLOCK_TICKS_PER_SECOND = 100L
 
+    /** What Android's kernel itself holds, and the file memory it can't or won't soon give back. */
+    private val KERNEL_MEMORY = arrayOf(
+        "Mapped", "Active(file)", "Inactive(file)", "Unevictable", "SReclaimable", "SUnreclaim", "KernelStack", "PageTables", "VmallocUsed",
+    )
+
     /** Lines some phones add to /proc/meminfo for what the GPU holds; any of these in the name. */
     private val GPU_MEMORY_NAMES = listOf("kgsl", "gpu", "systemheap", "ion", "dmabuf")
 
@@ -239,22 +244,35 @@ object GameFileLog {
         val app: Long,
         val appShared: Long,
         val games: Long,
-        val helpers: Long,
-        val helperCount: Int,
+        /** Every other process of ours, by name and private memory: Wine's services, its server, the sound server... */
+        val helperList: List<Pair<String, Long>>,
         val wineFiles: MemoryFiles,
         val otherFiles: MemoryFiles,
     ) {
         val free = info["MemAvailable"] ?: 0L
+        val helpers = helperList.sumOf { it.second }
         val counted = app + games + helpers + wineFiles.size + otherFiles.size
 
         fun describe(start: MemoryUse): String = buildString {
             append("app ${megabytes(app)} private and ${megabytes(appShared)} shared; games ${megabytes(games)} private; ")
-            append("$helperCount helper processes ${megabytes(helpers)} private; ")
+            append("${helperList.size} helper processes ${megabytes(helpers)} private")
+            append(helperList.sortedByDescending { it.second }.joinToString(prefix = " (", postfix = "); ") { "${it.first} ${it.second / MB}" })
             append("Wine shared memory ${megabytes(wineFiles.size)} in ${wineFiles.count} pieces; ")
             if (otherFiles.count > 0) append("other shared memory ${megabytes(otherFiles.size)} in ${otherFiles.count} pieces; ")
-            append("whole phone: ${memInfoText(info, "MemAvailable", "Shmem", "AnonPages", "Cached")}; ")
+            append("whole phone: ${memInfoText(info, "MemAvailable", "MemFree", "Shmem", "AnonPages", "Cached", *KERNEL_MEMORY)}; ")
             append("GPU and other, estimated: ${megabytes(uncountedMemory(start.free, free, start.counted, counted))}")
         }
+    }
+
+    /**
+     * The name of a process, from its /proc/pid/comm and cmdline. Linux programs are started through Android's linker, whose
+     * name they then have: theirs is the first argument.
+     */
+    internal fun processName(comm: String, cmdline: String): String {
+        val name = comm.trim()
+        if (!name.startsWith("linker")) return name
+        val program = cmdline.split('\u0000').drop(1).firstOrNull { it.isNotBlank() && !it.startsWith("-") } ?: return name
+        return program.substringAfterLast('/')
     }
 
     private fun isGame(name: String) = name.contains(".exe", ignoreCase = true) && !WineProcessSnapshotHelper.isSystemProcessName(name)
@@ -263,25 +281,23 @@ object GameFileLog {
         val info = memInfoOf(readProc("meminfo"))
         val appStatus = readProc(myPid, "status")
         var games = 0L
-        var helpers = 0L
-        var helperCount = 0
+        val helpers = ArrayList<Pair<String, Long>>()
         val servers = ArrayList<Int>()
         for (pid in pids) {
             if (pid == myPid) continue
-            val name = readProc(pid, "comm").trim()
+            val name = processName(readProc(pid, "comm"), readProc(pid, "cmdline"))
             val private = memoryOf(readProc(pid, "status")).second
             if (isGame(name)) {
                 games += private
             } else {
-                helpers += private
-                helperCount++
+                helpers += name to private
                 if (name.startsWith("wineserver")) servers += pid
             }
         }
         val (wineFiles, otherFiles) = memoryFiles(servers)
         return MemoryUse(
             System.currentTimeMillis(), info, memoryOf(appStatus).second, sharedOf(appStatus),
-            games, helpers, helperCount, wineFiles, otherFiles,
+            games, helpers, wineFiles, otherFiles,
         )
     }
 
@@ -331,11 +347,11 @@ object GameFileLog {
     private fun startText(start: MemoryUse, myPid: Int, pids: Set<Int>): String {
         val sinceBoot = SystemClock.elapsedRealtime()
         val processes = pids.filter { it != myPid }.sorted().mapNotNull { pid ->
-            val name = readProc(pid, "comm").trim().ifEmpty { return@mapNotNull null }
+            val name = processName(readProc(pid, "comm"), readProc(pid, "cmdline")).ifEmpty { return@mapNotNull null }
             val age = ageSeconds(readProc(pid, "stat"), sinceBoot)?.let { "$it s old" } ?: "age unknown"
             "$name (pid $pid, $age, ${megabytes(memoryOf(readProc(pid, "status")).second)} private)"
         }
-        return "phone memory before the game: ${memInfoText(start.info, "MemTotal", "MemFree", "MemAvailable", "Cached", "Shmem", "AnonPages")}" +
+        return "phone memory before the game: ${memInfoText(start.info, "MemTotal", "MemFree", "MemAvailable", "Cached", "Shmem", "AnonPages", *KERNEL_MEMORY)}" +
             "; already running: ${processes.joinToString().ifEmpty { "nothing" }}"
     }
 
@@ -352,8 +368,10 @@ object GameFileLog {
         append(context, "$appId ${startText(start, myPid, firstPids)}")
         // The look with the least phone memory free
         var worst = start
+        var last = start
         fun lookAgain(pids: Set<Int>) {
             val use = lookAtMemory(myPid, pids)
+            last = use
             if (use.free in 1 until worst.free || worst.free == 0L) worst = use
         }
         fun worstText() = "memory in use when the phone had the least free (${stamp(worst.time)}): ${worst.describe(start)}"
@@ -414,6 +432,7 @@ object GameFileLog {
                 append(context, "$appId ${seen.name} was running at exit; highest memory ${megabytes(seen.peak)}, private ${megabytes(seen.privatePeak)}, lowest phone memory free ${megabytes(lowestFree)}${spaceText(seen)}")
             }
             append(context, "$appId ${worstText()}")
+            if (last !== worst) append(context, "$appId memory in use at the end (${stamp(last.time)}): ${last.describe(start)}")
         }
     }
 
