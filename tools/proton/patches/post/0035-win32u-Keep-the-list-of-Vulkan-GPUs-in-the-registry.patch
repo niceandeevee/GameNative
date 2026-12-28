@@ -1,0 +1,331 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] win32u: Keep the list of Vulkan GPUs in the registry
+
+The desktop process started the Vulkan driver on every launch, only to list
+the GPUs. Use the list of an earlier launch while the phone and its system
+version, the driver's settings and the driver's files are the same, and ask
+the driver when any of them changed or can't be told. Android only.
+---
+--- a/dlls/win32u/d3dkmt.c
++++ b/dlls/win32u/d3dkmt.c
+@@ -24,6 +24,12 @@
+ 
+ #include <assert.h>
+ #include <pthread.h>
++#include <stdarg.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#ifdef __ANDROID__
++#include <sys/system_properties.h>
++#endif
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -1010,7 +1016,276 @@
+     return memcmp( &d1->id.deviceUUID, &d2->id.deviceUUID, sizeof(d1->id.deviceUUID) );
+ }
+ 
+-BOOL get_vulkan_gpus( struct list *gpus )
++#if defined(__ANDROID__) && defined(SONAME_LIBVULKAN)
++
++/* The desktop process only needs the list of the GPUs, and starting the Vulkan driver to get it takes a
++ * while. Keep the list in the registry together with everything it depends on: the phone and its system
++ * version, the settings of the driver, and the files that it's made of. If any of that is different, or
++ * can't be told, the driver is asked. */
++
++#define GPU_LIST_VERSION 1
++
++static const char gpu_list_keyA[] = "\\Registry\\Machine\\Software\\Wine\\Vulkan GPUs";
++
++struct gpu_list_header
++{
++    UINT version;
++    UINT key_size;
++    UINT count;
++    UINT pad;
++};
++
++struct gpu_list_entry
++{
++    struct pci_id pci_id;
++    GUID          uuid;
++    ULONGLONG     memory;
++    char          name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
++};
++
++struct gpu_list_key
++{
++    char   buffer[0x8000];
++    SIZE_T len;
++    BOOL   valid;
++};
++
++static void __attribute__((format(printf, 2, 3))) append_gpu_list_key( struct gpu_list_key *key, const char *format, ... )
++{
++    va_list args;
++    int len;
++
++    if (!key->valid) return;
++    va_start( args, format );
++    len = vsnprintf( key->buffer + key->len, sizeof(key->buffer) - key->len, format, args );
++    va_end( args );
++    if (len < 0 || len >= sizeof(key->buffer) - key->len) key->valid = FALSE;
++    else key->len += len;
++}
++
++static BOOL append_file( struct gpu_list_key *key, const char *path )
++{
++    struct stat st;
++
++    if (stat( path, &st ) || !S_ISREG( st.st_mode )) return FALSE;
++    append_gpu_list_key( key, "%s %llu %llu %lld %lld.%09ld\n", path, (unsigned long long)st.st_dev,
++                         (unsigned long long)st.st_ino, (long long)st.st_size, (long long)st.st_mtime,
++                         (long)st.st_mtim.tv_nsec );
++    return TRUE;
++}
++
++/* find a library the way the dynamic linker does */
++static BOOL append_library( struct gpu_list_key *key, const char *name )
++{
++    const char *dirs = getenv( "LD_LIBRARY_PATH" ), *end;
++    char path[PATH_MAX];
++
++    if (strchr( name, '/' )) return append_file( key, name );
++    while (dirs && *dirs)
++    {
++        if (!(end = strchr( dirs, ':' ))) end = dirs + strlen( dirs );
++        if (end != dirs && snprintf( path, sizeof(path), "%.*s/%s", (int)(end - dirs), dirs, name ) < sizeof(path) &&
++            append_file( key, path )) return TRUE;
++        dirs = *end ? end + 1 : end;
++    }
++    return FALSE;
++}
++
++/* the driver's description, and the library it names */
++static BOOL append_icd( struct gpu_list_key *key, const char *path )
++{
++    char buffer[4096], library[PATH_MAX], *name, *end;
++    const char *dir_end = strrchr( path, '/' );
++    size_t size;
++    FILE *file;
++
++    if (!dir_end || !append_file( key, path )) return FALSE;
++    if (!(file = fopen( path, "r" ))) return FALSE;
++    size = fread( buffer, 1, sizeof(buffer) - 1, file );
++    fclose( file );
++    buffer[size] = 0;
++
++    if (!(name = strstr( buffer, "\"library_path\"" ))) return FALSE;
++    name += strlen( "\"library_path\"" );
++    name += strspn( name, " \t\r\n:" );
++    if (*name++ != '"' || !(end = strchr( name, '"' ))) return FALSE;
++    *end = 0;
++    if (strchr( name, '\\' ) || strstr( end + 1, "\"library_path\"" )) return FALSE;
++
++    if (name[0] == '/' || !strchr( name, '/' )) return append_library( key, name );
++    if (snprintf( library, sizeof(library), "%.*s/%s", (int)(dir_end - path), path, name ) >= sizeof(library)) return FALSE;
++    return append_file( key, library );
++}
++
++static BOOL append_list( struct gpu_list_key *key, const char *list, BOOL (*append)( struct gpu_list_key *, const char * ) )
++{
++    char path[PATH_MAX];
++    const char *end;
++
++    while (*list)
++    {
++        if (!(end = strchr( list, ':' ))) end = list + strlen( list );
++        if (end - list >= sizeof(path)) return FALSE;
++        if (end != list)
++        {
++            memcpy( path, list, end - list );
++            path[end - list] = 0;
++            if (!append( key, path )) return FALSE;
++        }
++        list = *end ? end + 1 : end;
++    }
++    return TRUE;
++}
++
++static int compare_strings( const void *a, const void *b )
++{
++    return strcmp( *(const char *const *)a, *(const char *const *)b );
++}
++
++static BOOL append_environment( struct gpu_list_key *key )
++{
++    static const char * const prefixes[] =
++    {
++        "VK_", "WRAPPER_", "ADRENOTOOLS_", "MESA_", "TU_", "FD_", "IR3_", "GN_", "GNDRM_", "LIBGL_",
++        "ENABLE_", "DISABLE_", "LD_LIBRARY_PATH=", "LD_PRELOAD=", "HOME=", "XDG_CONFIG_", "XDG_DATA_",
++    };
++    extern char **environ;
++    const char *vars[256];
++    unsigned int i, j, count = 0;
++
++    for (i = 0; environ[i]; i++)
++    {
++        for (j = 0; j < ARRAY_SIZE(prefixes); j++)
++            if (!strncmp( environ[i], prefixes[j], strlen( prefixes[j] ) )) break;
++        if (j == ARRAY_SIZE(prefixes)) continue;
++        if (count == ARRAY_SIZE(vars)) return FALSE;
++        vars[count++] = environ[i];
++    }
++    qsort( vars, count, sizeof(*vars), compare_strings );
++    for (i = 0; i < count; i++) append_gpu_list_key( key, "%s\n", vars[i] );
++    return TRUE;
++}
++
++static BOOL init_gpu_list_key( struct gpu_list_key *key )
++{
++    const char *icds, *driver_path, *driver_name, *preload;
++    char value[PROP_VALUE_MAX], path[PATH_MAX];
++
++    key->len = 0;
++    key->valid = TRUE;
++
++    if (__system_property_get( "ro.build.fingerprint", value ) <= 0) return FALSE;
++    append_gpu_list_key( key, "%s\n", value );
++    if (__system_property_get( "ro.build.version.incremental", value ) <= 0) return FALSE;
++    append_gpu_list_key( key, "%s\n", value );
++
++    if (!append_environment( key )) return FALSE;
++    if (!append_library( key, SONAME_LIBVULKAN )) return FALSE;
++
++    if (!(icds = getenv( "VK_DRIVER_FILES" )) || !*icds) icds = getenv( "VK_ICD_FILENAMES" );
++    if (!icds || !*icds || !append_list( key, icds, append_icd )) return FALSE;
++    if (getenv( "VK_ADD_DRIVER_FILES" )) return FALSE;
++
++    if ((preload = getenv( "LD_PRELOAD" )) && !append_list( key, preload, append_library )) return FALSE;
++
++    driver_path = getenv( "ADRENOTOOLS_DRIVER_PATH" );
++    driver_name = getenv( "ADRENOTOOLS_DRIVER_NAME" );
++    if (driver_path || driver_name)
++    {
++        if (!driver_path || !driver_name) return FALSE;
++        if (snprintf( path, sizeof(path), "%s/%s", driver_path, driver_name ) >= sizeof(path)) return FALSE;
++        if (!append_file( key, path )) return FALSE;
++    }
++    return key->valid;
++}
++
++static BOOL load_gpu_list( const struct gpu_list_key *key, struct list *gpus )
++{
++    const ULONG max_size = 0x10000;
++    KEY_VALUE_PARTIAL_INFORMATION *info;
++    const struct gpu_list_header *header;
++    struct gpu_list_entry entry;
++    const char *entries;
++    struct gpu_info *gpu;
++    BOOL ret = FALSE;
++    ULONG size;
++    HKEY hkey;
++    UINT i;
++
++    if (!(hkey = reg_open_ascii_key( NULL, gpu_list_keyA ))) return FALSE;
++    if (!(info = malloc( max_size ))) goto done;
++    size = query_reg_ascii_value( hkey, "List", info, max_size );
++    if (size < sizeof(*header) || info->Type != REG_BINARY) goto done;
++
++    header = (const struct gpu_list_header *)info->Data;
++    if (header->version != GPU_LIST_VERSION || header->key_size != key->len) goto done;
++    if (!header->count || header->count > 16) goto done;
++    if (size != sizeof(*header) + key->len + header->count * sizeof(entry)) goto done;
++    if (memcmp( header + 1, key->buffer, key->len )) goto done;
++
++    entries = (const char *)(header + 1) + key->len;
++    for (i = 0; i < header->count; i++)
++    {
++        memcpy( &entry, entries + i * sizeof(entry), sizeof(entry) );
++        entry.name[sizeof(entry.name) - 1] = 0;
++        if (!(gpu = calloc( 1, sizeof(*gpu) ))) break;
++        gpu->pci_id = entry.pci_id;
++        gpu->uuid = entry.uuid;
++        gpu->memory = entry.memory;
++        gpu->name = strdup( entry.name );
++        list_add_tail( gpus, &gpu->entry );
++    }
++    TRACE( "using the stored list, %u gpus\n", i );
++    ret = i > 0;
++
++done:
++    free( info );
++    NtClose( hkey );
++    return ret;
++}
++
++static void save_gpu_list( const struct gpu_list_key *key, struct list *gpus )
++{
++    static const WCHAR listW[] = {'L','i','s','t',0};
++    UINT count = list_count( gpus );
++    SIZE_T size = sizeof(struct gpu_list_header) + key->len + count * sizeof(struct gpu_list_entry);
++    struct gpu_list_header *header;
++    struct gpu_list_entry entry;
++    struct gpu_info *gpu;
++    char *pos;
++    HKEY hkey;
++
++    if (!count || count > 16 || !(header = calloc( 1, size ))) return;
++    header->version = GPU_LIST_VERSION;
++    header->key_size = key->len;
++    header->count = count;
++    memcpy( header + 1, key->buffer, key->len );
++    pos = (char *)(header + 1) + key->len;
++
++    LIST_FOR_EACH_ENTRY( gpu, gpus, struct gpu_info, entry )
++    {
++        memset( &entry, 0, sizeof(entry) );
++        entry.pci_id = gpu->pci_id;
++        entry.uuid = gpu->uuid;
++        entry.memory = gpu->memory;
++        if (!gpu->name || strlen( gpu->name ) >= sizeof(entry.name)) goto done;
++        strcpy( entry.name, gpu->name );
++        memcpy( pos, &entry, sizeof(entry) );
++        pos += sizeof(entry);
++    }
++
++    if ((hkey = reg_create_ascii_key( NULL, gpu_list_keyA, 0, NULL )))
++    {
++        set_reg_value( hkey, listW, REG_BINARY, header, size );
++        NtClose( hkey );
++    }
++done:
++    free( header );
++}
++
++#endif /* __ANDROID__ && SONAME_LIBVULKAN */
++
++static BOOL get_vulkan_driver_gpus( struct list *gpus )
+ {
+     struct vulkan_instance *instance;
+     struct vk_physdev_info *devinfo;
+@@ -1058,6 +1333,27 @@
+     return TRUE;
+ }
+ 
++BOOL get_vulkan_gpus( struct list *gpus )
++{
++#if defined(__ANDROID__) && defined(SONAME_LIBVULKAN)
++    struct gpu_list_key *key;
++    BOOL ret;
++
++    if (!(key = malloc( sizeof(*key) ))) return get_vulkan_driver_gpus( gpus );
++    if (!init_gpu_list_key( key ))
++    {
++        WARN( "can't tell which driver is used, not storing the list\n" );
++        ret = get_vulkan_driver_gpus( gpus );
++    }
++    else if (!(ret = load_gpu_list( key, gpus )) && (ret = get_vulkan_driver_gpus( gpus )))
++        save_gpu_list( key, gpus );
++    free( key );
++    return ret;
++#else
++    return get_vulkan_driver_gpus( gpus );
++#endif
++}
++
+ /******************************************************************************
+  *           NtGdiDdDDIShareObjects    (win32u.@)
+  */

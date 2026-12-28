@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] wineboot: Prepare the session while the services start.
+
+The known DLLs and the rest of the session's data need no service. When the prefix
+needs no update, create them instead of waiting idly for services.exe.
+---
+diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
+index fdf5a9ab59..678cd33bd4 100644
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -1473,7 +1473,52 @@ static int ProcessWindowsFileProtection(void)
+     return 1;
+ }
+ 
+-static BOOL start_services_process(void)
++/* whether update_wineprefix() is going to change the prefix; also when that can't be told */
++static BOOL prefix_needs_update(void)
++{
++    const WCHAR *config_dir = _wgetenv( L"WINECONFIGDIR" );
++    WCHAR *inf_path = get_wine_inf_path(), *file;
++    char buffer[100];
++    BOOL ret = TRUE;
++    struct stat st;
++    int fd, count;
++
++    if (!inf_path || !config_dir) goto done;
++    if ((fd = _wopen( inf_path, O_RDONLY )) == -1) goto done;
++    count = fstat( fd, &st );
++    close( fd );
++    if (count) goto done;
++
++    if (!(file = malloc( wcslen(config_dir) * sizeof(WCHAR) + sizeof(L"\\.update-timestamp") ))) goto done;
++    lstrcpyW( file, config_dir );
++    lstrcatW( file, L"\\.update-timestamp" );
++    fd = _wopen( file, O_RDONLY );
++    free( file );
++    if (fd == -1) goto done;
++    if ((count = read( fd, buffer, sizeof(buffer) - 1 )) >= 0)
++    {
++        buffer[count] = 0;
++        ret = strncmp( buffer, "disable", sizeof("disable")-1 ) && (unsigned long)st.st_mtime != strtoul( buffer, NULL, 10 );
++    }
++    close( fd );
++done:
++    free( inf_path );
++    return ret;
++}
++
++static void create_digitalproductid(void);
++
++/* The part of the setup that needs an updated prefix, but none of the services. */
++static void create_session_data(void)
++{
++    create_digitalproductid();
++    create_volatile_environment_registry_key();
++    create_known_dlls();
++    initialize_internet();
++}
++
++/* With session_data, that part is done while the services are starting. */
++static BOOL start_services_process( BOOL session_data )
+ {
+     static const WCHAR svcctl_started_event[] = SVCCTL_STARTED_EVENT;
+     PROCESS_INFORMATION pi;
+@@ -1489,6 +1534,7 @@ static BOOL start_services_process(void)
+     CloseHandle(pi.hThread);
+ 
+     wait_handles[0] = CreateEventW(NULL, TRUE, FALSE, svcctl_started_event);
++    if (session_data) create_session_data();
+     wait_handles[1] = pi.hProcess;
+ 
+     /* wait for the event to become available or the process to exit */
+@@ -1884,7 +1930,7 @@ int __cdecl main( int argc, char *argv[] )
+     OBJECT_ATTRIBUTES attr;
+     UNICODE_STRING nameW = RTL_CONSTANT_STRING( L"\\KernelObjects\\__wineboot_event" );
+     HANDLE process = 0;
+-    BOOL is_wow64;
++    BOOL is_wow64, session_data = FALSE;
+ 
+     end_session = force = init = kill = restart = shutdown = update = FALSE;
+     GetWindowsDirectoryW( windowsdir, MAX_PATH );
+@@ -1984,14 +2030,12 @@ int __cdecl main( int argc, char *argv[] )
+     if (init || (kill && !restart))
+     {
+         ProcessRunKeys( HKEY_LOCAL_MACHINE, L"RunServices", FALSE, FALSE );
+-        start_services_process();
++        session_data = !update && !prefix_needs_update();
++        if (!start_services_process( session_data )) session_data = FALSE;
+     }
+     if (init || update) update_wineprefix( update );
+ 
+-    create_digitalproductid();
+-    create_volatile_environment_registry_key();
+-    create_known_dlls();
+-    initialize_internet();
++    if (!session_data) create_session_data();
+ 
+     ProcessRunKeys( HKEY_LOCAL_MACHINE, L"RunOnce", TRUE, TRUE );
+ 

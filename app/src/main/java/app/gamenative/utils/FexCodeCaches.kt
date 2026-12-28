@@ -15,6 +15,7 @@ import com.winlator.core.ProcessHelper
 import com.winlator.core.envvars.EnvVars
 import com.winlator.fexcore.FEXCoreManager
 import com.winlator.fexcore.FEXCorePresetManager
+import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.components.BionicProgramLauncherComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -39,9 +41,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * maps FEX wrote are moved into an inbox, merged into one cumulative map per image (a session that
  * loaded a cache records only the misses, so the union is what the cache must cover), and the pack's
  * FEXOfflineCompiler runs under the session's own launcher environment, through `wine cmd /c` on a
- * batch file in the prefix. That build runs in two places: in the background right after a session,
- * and on the booting screen before the next guest starts (with a Skip button), which covers whatever
- * the first one did not finish. Each image is recompiled only when its cumulative map grew by
+ * batch file in the prefix. That build runs in the background right after a session; when the app went
+ * to the background meanwhile, it goes on once the app is open again and no game runs. The booting
+ * screen builds only large images that have no cache at all ([preLaunchImages], with a Skip button);
+ * the rest waits for the build after that session. Wine's own 32-bit DLLs are cached too
+ * ([wineBuiltinStamp]). Each image is recompiled only when its cumulative map grew by
  * [REBUILD_GROWTH_PERCENT]; a new FEX build or FEX setting deletes every cache, because FEX does not
  * check that a cache matches the build that loads it.
  *
@@ -96,6 +100,17 @@ object FexCodeCaches {
     private const val REBUILD_GROWTH_PERCENT = 10
     private const val MAX_INBOX_FILES = 20
 
+    // The build before a launch takes only images with no cache and at least this many blocks: a phone built
+    // steamclient.dll (10-11k blocks) in 1.0-1.3 s and AA.exe (11k) in 2.8 s, but d3d9.dll (2k) took 3.3-6.5 s
+    // and saves about 0.7 s. At the 2,000-4,000 blocks a second measured there, the total stays near 6-12 s.
+    internal const val PRE_LAUNCH_MIN_BLOCKS = 5_000
+    internal const val PRE_LAUNCH_MAX_BLOCKS = 25_000
+
+    // A session loads about 60 of Wine's DLLs and runs a handful of blocks from most of them, which are
+    // translated faster than a cache file is opened and mapped.
+    internal const val BUILTIN_MIN_BLOCKS = 64
+    private const val PROTON_KEY = "proton"
+
     // FEX copies a whole cache into the memory of every process that loads the image. A cache above the first limit
     // and many times the size of its image comes from a map recorded without Multiblock: every basic block is an entry,
     // and each is compiled again as a full multiblock (libcef.dll: 49 MB from a normal map, 708 MB from such a one).
@@ -140,16 +155,35 @@ object FexCodeCaches {
         val onProgress: (done: Int, total: Int, image: String, seconds: Int) -> Unit,
     )
 
+    /** An after-session build that the app going to the background stopped or kept from starting. */
+    private class PendingBuild(val context: Context, val container: Container, val launcher: BionicProgramLauncherComponent?)
+
+    // Guarded by [lock]; forgotten as soon as a launch is requested, and never outlives the process.
+    private var pendingBuild: PendingBuild? = null
+
     private class Outcome(val images: Int, val produced: Int, val ended: String?)
 
     // Set while the app is in the background: the compile after a session stops (or does not start) then,
-    // and the build before the next launch picks up the images it left.
+    // and goes on when the app is back in front (see [pendingBuild]).
     @Volatile
     private var appInBackground = false
 
+    // Whether the running after-session compile saw [appInBackground].
+    @Volatile
+    private var stoppedInBackground = false
+
     private val afterSessionMode = Mode(
         false,
-        { stopReason ?: if (appInBackground) "the app went to the background" else null },
+        {
+            stopReason ?: when {
+                sessionLauncher != null -> "a game is starting"
+                appInBackground -> {
+                    stoppedInBackground = true
+                    "the app went to the background"
+                }
+                else -> null
+            }
+        },
         { _, _, _, _ -> },
     )
 
@@ -182,7 +216,7 @@ object FexCodeCaches {
             if (!gameStart) return
             val state = readState(container)
             val droppedHelpers = dropHelperImages(container, state)
-            val droppedMismatched = dropMismatchedImages(container, state)
+            val droppedMismatched = dropMismatchedImages(container, state, protonDlls(context))
             val droppedOversized = dropOversizedMaps(container, state)
             val (_, config) = buildOf(context, container, launcher)
             val droppedBlockMaps = dropMapsWithoutMultiblock(container, state, config["Multiblock"] != "0")
@@ -220,21 +254,22 @@ object FexCodeCaches {
 
     /**
      * Stops a compile left running from the last session and waits for it for at most [STOP_WAIT_MS]
-     * in total over every stop of the same compile; its unfinished images stay pending for the build
-     * before this launch. Never throws.
+     * in total over every stop of the same compile; its unfinished images stay pending. A build waiting
+     * for the app to come back to the front is given up. Never throws.
      */
     @JvmStatic
     fun stopForLaunch(reason: String) {
         try {
             val (running, deadline) = synchronized(lock) {
+                pendingBuild = null
                 val running = job?.takeIf { it.isActive && !jobBeforeLaunch } ?: return
                 if (stoppedJob !== running) {
                     stoppedJob = running
                     stopDeadline = SystemClock.elapsedRealtime() + STOP_WAIT_MS
                 }
+                stopReason = reason
                 running to stopDeadline
             }
-            stopReason = reason
             Timber.tag(TAG).i("Stopping the code cache compile: $reason")
             val wait = deadline - SystemClock.elapsedRealtime()
             val ended = if (wait > 0) runBlocking { withTimeoutOrNull(wait) { running.join() } } else null
@@ -246,8 +281,8 @@ object FexCodeCaches {
 
     /**
      * Called when the app goes to the background: a compile running after a session stops at its next
-     * check and kills its Wine processes; its unfinished images stay pending for the build before the
-     * next launch. The build before a launch is not affected. Returns at once; never throws.
+     * check and kills its Wine processes; [onAppForegrounded] goes on with its unfinished images. The
+     * build before a launch is not affected. Returns at once; never throws.
      */
     @JvmStatic
     fun onAppBackgrounded() {
@@ -260,10 +295,52 @@ object FexCodeCaches {
         }
     }
 
-    /** Called when the app is back in front. A compile stopped in the background is not restarted here. */
+    /**
+     * Called when the app is back in front: goes on with the after-session build that going to the background
+     * stopped or kept from starting, unless a launch was requested since. Returns at once; never throws.
+     */
     @JvmStatic
     fun onAppForegrounded() {
         appInBackground = false
+        try {
+            val container = synchronized(lock) {
+                // A compile still unwinding from the stop sees the flag above and goes on by itself.
+                if (job?.isActive == true) return
+                val pending = pendingBuild ?: return
+                pendingBuild = null
+                if (sessionLauncher != null || PluviaApp.xEnvironment != null) return
+                if (!PrefManager.fexCodeCacheEnabled || !pending.container.rootDir.isDirectory) return
+                startAfterSessionBuild(pending)
+                pending.container
+            }
+            Timber.tag(TAG).i("The app is open again: going on with the code cache build for ${container.id}")
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not go on with the code cache build")
+        }
+    }
+
+    /** Starts the after-session build in the background. Called with [lock] held and no compile running. */
+    private fun startAfterSessionBuild(build: PendingBuild) {
+        stopReason = null
+        jobBeforeLaunch = false
+        job = scope.launch {
+            while (true) {
+                stoppedInBackground = false
+                try {
+                    compileAfterSession(build.context, build.container, build.launcher)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Code cache compile for ${build.container.id} failed")
+                }
+                val again = synchronized(lock) {
+                    if (!stoppedInBackground || stopReason != null || sessionLauncher != null) return@synchronized false
+                    if (!appInBackground) return@synchronized true
+                    pendingBuild = build
+                    job = null
+                    false
+                }
+                if (!again) break
+            }
+        }
     }
 
     /**
@@ -292,15 +369,8 @@ object FexCodeCaches {
                     Timber.tag(TAG).i("Skip compile for ${container.id}: another compile is running; the maps wait in the inbox")
                     return
                 }
-                stopReason = null
-                jobBeforeLaunch = false
-                job = scope.launch {
-                    try {
-                        compileAfterSession(context, container, launcher)
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).w(e, "Code cache compile for ${container.id} failed")
-                    }
-                }
+                pendingBuild = null
+                startAfterSessionBuild(PendingBuild(context.applicationContext, container, launcher))
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Code cache step after the session failed")
@@ -336,18 +406,18 @@ object FexCodeCaches {
 
     private suspend fun compileAfterSession(context: Context, container: Container, launcher: BionicProgramLauncherComponent?) {
         val state = readState(container)
-        mergeAndPrune(container, state)
+        mergeAndPrune(container, state, protonDlls(context))
         if (!PrefManager.fexCodeCacheEnabled) return skip(container, "FEX code caches are off; the maps are kept for a later build")
         if (launcher == null) return skip(container, "no launcher from this session")
         compile(context, container, launcher, state, afterSessionMode)
     }
 
     /**
-     * Pre-launch step: merges the inbox and compiles every block no cache covers yet before the guest
-     * starts, so this launch already loads the result. Blocking; shows its progress on the booting
-     * splash and offers Skip. Skip or [isCancelled] stops the compile at once; finished caches are kept
-     * and the rest stays pending. Decides that there is nothing to do from the state file and directory
-     * listings alone. Never throws.
+     * Pre-launch step: merges the inbox and compiles the large images that have no cache yet
+     * ([preLaunchImages]) before the guest starts, so this launch already loads the result. Blocking;
+     * shows its progress on the booting splash and offers Skip. Skip or [isCancelled] stops the compile
+     * at once; finished caches are kept and the rest stays pending. Decides that there is nothing to do
+     * from the state file and directory listings alone. Never throws.
      */
     @JvmStatic
     fun buildBeforeLaunch(context: Context, launcher: BionicProgramLauncherComponent, isCancelled: () -> Boolean) {
@@ -405,7 +475,7 @@ object FexCodeCaches {
         started: Long,
     ) {
         val state = readState(container)
-        mergeAndPrune(container, state)
+        mergeAndPrune(container, state, protonDlls(context))
         if (state.optString("build") == buildId(context, container, launcher) && compilerUnusable(state)) {
             Timber.tag(TAG).i("Pre-launch build for ${container.id} skipped: ${unusableReason(container)}")
             return
@@ -413,30 +483,23 @@ object FexCodeCaches {
         val selection = selectImages(container, state, log = false)
         val pending = withCompiler(container, selection.images, log = false)
         if (pending.isEmpty()) return nothingToBuild(container, selection)
-        // Every image here already has a cache that only grew past the rebuild threshold: the game
-        // loads that cache now and the missing blocks are JIT-compiled as before. Rebuilding first
-        // blocked the launch for 5-7 s; the compile after the session does it instead.
-        val allHaveCache = pending.all { (_, entry) ->
-            val cacheName = entry.optString("cacheName")
-            cacheName.isNotEmpty() && File(cacheDir(container), cacheName).isFile
-        }
-        if (allHaveCache) {
+        val now = preLaunchImages(pending) { entry -> hasCache(container, entry) }
+        if (now.isEmpty()) {
             Timber.tag(TAG).i(
-                "Pre-launch build for ${container.id} deferred: all ${pending.size} images have a cache; " +
-                    "they are rebuilt after this session",
+                "Pre-launch build for ${container.id} deferred: none of ${pending.size} images is worth waiting for; " +
+                    "they are built after this session",
             )
             return
         }
-        val newBlocks = pending.sumOf { (_, entry) ->
-            val built = entry.optInt("builtBlocks", 0).takeIf { File(cacheDir(container), entry.optString("cacheName")).isFile } ?: 0
-            (entry.optInt("blocks") - built).coerceAtLeast(0)
-        }
-        Timber.tag(TAG).i("Pre-launch build for ${container.id}: ${pending.size} images, $newBlocks new blocks")
-        showProgress(context, 1, pending.size)
-        val outcome = compile(context, container, launcher, state, mode)
+        Timber.tag(TAG).i(
+            "Pre-launch build for ${container.id}: ${now.size} images, ${now.sumOf { it.second.optInt("blocks") }} blocks; " +
+                "${pending.size - now.size} more are built after this session",
+        )
+        showProgress(context, 1, now.size)
+        val outcome = compile(context, container, launcher, state, mode, now.map { it.first }.toSet())
         val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
         val done = outcome?.produced ?: 0
-        val total = outcome?.images ?: pending.size
+        val total = outcome?.images ?: now.size
         when {
             outcome != null && outcome.ended == null -> Timber.tag(TAG).i("Pre-launch build finished in %.1f s".format(Locale.ROOT, seconds))
             skipped.get() -> Timber.tag(TAG).i("Pre-launch build skipped by the player after %.1f s: %d of %d images done".format(Locale.ROOT, seconds, done, total))
@@ -445,6 +508,29 @@ object FexCodeCaches {
                     .format(Locale.ROOT, seconds, outcome?.ended ?: mode.stopRequested() ?: "not started", done, total),
             )
         }
+    }
+
+    /**
+     * The images of [pending] worth making a launch wait for: no cache at all, at least [PRE_LAUNCH_MIN_BLOCKS],
+     * largest first while the total stays within [PRE_LAUNCH_MAX_BLOCKS]. An image whose cache only grew loads
+     * that cache now, and the missing blocks are translated as before.
+     */
+    internal fun preLaunchImages(
+        pending: List<Pair<String, JSONObject>>,
+        hasCache: (JSONObject) -> Boolean,
+    ): List<Pair<String, JSONObject>> {
+        var total = 0
+        return pending.sortedByDescending { it.second.optInt("blocks") }.filter { (_, entry) ->
+            val blocks = entry.optInt("blocks")
+            val take = blocks >= PRE_LAUNCH_MIN_BLOCKS && total + blocks <= PRE_LAUNCH_MAX_BLOCKS && !hasCache(entry)
+            if (take) total += blocks
+            take
+        }
+    }
+
+    private fun hasCache(container: Container, entry: JSONObject): Boolean {
+        val name = entry.optString("cacheName")
+        return name.isNotEmpty() && File(cacheDir(container), name).isFile
     }
 
     private fun nothingToBuild(container: Container, selection: Selection) {
@@ -462,8 +548,8 @@ object FexCodeCaches {
         )
     }
 
-    private fun mergeAndPrune(container: Container, state: JSONObject) {
-        mergeInbox(container, state)
+    private fun mergeAndPrune(container: Container, state: JSONObject, protonDlls: File) {
+        mergeInbox(container, state, protonDlls)
         pruneStaleImages(container, state)
         writeState(container, state)
     }
@@ -490,14 +576,16 @@ object FexCodeCaches {
         }
     }
 
-    private class SessionImage(val record: ByteArray, val path: String, val bits: Int) {
+    /** [proton] is the image's [wineBuiltinStamp], or null when it is not one of Wine's own. */
+    private class SessionImage(val record: ByteArray, val path: String, val bits: Int, val proton: String?) {
         val offsets = Offsets()
     }
 
     /**
-     * Folds every inbox map into the cumulative map of each image it touched. Builtin Wine images and processes FEX runs with their own app config are left out.
+     * Folds every inbox map into the cumulative map of each image it touched. Wine's own images that
+     * [wineBuiltinStamp] does not vouch for and processes FEX runs with their own app config are left out.
      */
-    private fun mergeInbox(container: Container, state: JSONObject) {
+    private fun mergeInbox(container: Container, state: JSONObject, protonDlls: File) {
         val files = inboxDir(container).listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty().sortedBy { it.name }
         if (files.isEmpty()) return
         val images = HashMap<Long, SessionImage>()
@@ -532,16 +620,21 @@ object FexCodeCaches {
                 for ((fileId, record) in libraries) {
                     val offsets = blocks[fileId] ?: continue
                     val path = recordPath(record)
-                    if (isWineBuiltin(path) && isWineBuiltinFile(resolveImageFile(container, path))) {
-                        builtins++
-                        continue
-                    }
                     if (isUncachedImage(path)) continue
-                    if (fileId !in images && !matchesFile(container, fileId, path)) {
-                        mismatched++
-                        continue
+                    var proton: String? = null
+                    if (fileId !in images) {
+                        if (isWineImage(container, path)) {
+                            proton = wineBuiltinStamp(container, protonDlls, fileId, path, info.bitness)
+                            if (proton == null) {
+                                builtins++
+                                continue
+                            }
+                        } else if (!matchesFile(container, fileId, path)) {
+                            mismatched++
+                            continue
+                        }
                     }
-                    val image = images.getOrPut(fileId) { SessionImage(record, path, info.bitness) }
+                    val image = images.getOrPut(fileId) { SessionImage(record, path, info.bitness, proton) }
                     for (i in 0 until offsets.size) image.offsets.add(offsets.values[i])
                 }
             } catch (e: Exception) {
@@ -555,6 +648,8 @@ object FexCodeCaches {
         for ((fileId, image) in images) {
             val key = fileIdHex(fileId)
             val mapFile = File(mapsDir(container), "$key.bin")
+            // What an earlier Proton build recorded or built under this id is not for this one.
+            entries.optJSONObject(key)?.takeIf { it.optString(PROTON_KEY) != image.proton.orEmpty() }?.let { forgetMap(container, key, it) }
             val before = readMapBlocks(mapFile, fileId)
             val merged = Offsets()
             before.forEach { merged.add(it) }
@@ -562,6 +657,7 @@ object FexCodeCaches {
             val all = merged.sortedDistinct()
             val entry = entries.optJSONObject(key) ?: JSONObject().also { entries.put(key, it) }
             entry.put("path", image.path).put("name", imageName(image.path)).put("bits", image.bits).put("lastSeen", now)
+                .put(PROTON_KEY, image.proton)
             if (all.size > before.size || !mapFile.isFile) {
                 writeMap(mapFile, fileId, image.record, all)
                 Timber.tag(TAG).i("Merged ${imageName(image.path)} ($key, ${image.bits}-bit): +${all.size - before.size} new blocks, ${all.size} total")
@@ -569,7 +665,7 @@ object FexCodeCaches {
             entry.put("blocks", all.size)
         }
         files.forEach { it.delete() }
-        Timber.tag(TAG).i("Merged ${files.size} code maps: ${images.size} images, $builtins Wine builtin images left out, $mismatched left out because the file at their path is another image")
+        Timber.tag(TAG).i("Merged ${files.size} code maps: ${images.size} images, $builtins of Wine's own images left out, $mismatched left out because the file at their path is another image")
     }
 
     /** The path in a library-load record: after the 12-byte entry and the 8-byte file id, up to the NUL. */
@@ -580,38 +676,78 @@ object FexCodeCaches {
         return String(record, start, end - start, Charsets.UTF_8)
     }
 
-    // Wine substitutes its own builtins for these at load time, so a cache compiled from the file is invalid.
-    private fun isWineBuiltin(path: String): Boolean = path.lowercase(Locale.ROOT).contains(":\\windows\\")
-
-    /**
-     * Whether an image under the Windows folder really is one of Wine's: builtin and placeholder PE files
-     * carry "Wine builtin DLL" / "Wine placeholder DLL" at offset 64 (the DOS stub). x86-64 files placed
-     * there that aren't Wine's own (DXVK's d3d11/dxgi, GameNative's winhandler.exe) were left out with the
-     * builtins and so were translated from scratch on every launch. [matchesFile] still checks that the
-     * file at the path is the image that ran. A file that can't be read counts as a builtin.
-     */
-    internal fun isWineBuiltinFile(file: File?): Boolean {
-        if (file == null) return true
-        return try {
-            val header = ByteArray(WINE_MARKER_OFFSET + WINE_MARKER_BYTES)
-            val read = file.inputStream().use { input ->
-                var total = 0
-                while (total < header.size) {
-                    val n = input.read(header, total, header.size - total)
-                    if (n < 0) break
-                    total += n
-                }
-                total
-            }
-            if (read < header.size) return true
-            val marker = String(header, WINE_MARKER_OFFSET, WINE_MARKER_BYTES, Charsets.ISO_8859_1)
-            marker.startsWith("Wine builtin DLL") || marker.startsWith("Wine placeholder DLL")
-        } catch (e: Exception) {
-            true
-        }
+    /** Whether [path] holds one of Wine's own images; a file that can't be read counts as one in the Windows folder only. */
+    private fun isWineImage(container: Container, path: String): Boolean {
+        val file = resolveImageFile(container, path) ?: return path.lowercase(Locale.ROOT).contains(":\\windows\\")
+        return isWineBuiltinFile(file)
     }
 
-    private const val WINE_MARKER_OFFSET = 64
+    /** Where the running Proton keeps its 32-bit x86 DLLs. */
+    private fun protonDlls(context: Context) = File(ImageFs.find(context).winePath, "lib/wine/i386-windows")
+
+    /**
+     * What identifies the build of Wine's own image at [path], or null when it must not be cached.
+     *
+     * For a file with Wine's builtin marker, Wine maps the DLL of that name from the running Proton instead
+     * (ntdll load_builtin), in a game and in FEXOfflineCompiler alike, and the compiler names the cache after
+     * the recorded id without checking what it mapped. So the prefix's copy says nothing: a copy left by an
+     * earlier Proton would give a cache with the new Proton's code under the old id, which crashes once that
+     * Proton runs again. Proton's own file must carry the recorded id. That id is only the name, size and
+     * link stamp, so the entry also keeps the Proton version and the file's length and time, and a change of
+     * any of them drops the map and the cache ([dropMismatchedImages]).
+     *
+     * Only plain i386 images qualify: Proton's 64-bit ones are ARM64X, which FEX runs only in part, and a
+     * placeholder has no code of its own.
+     */
+    internal fun wineBuiltinStamp(container: Container, protonDlls: File, fileId: Long, path: String, bits: Int): String? {
+        if (bits != 32) return null
+        val inPrefix = resolveImageFile(container, path) ?: return null
+        val name = imageName(path)
+        val own = File(protonDlls, name).takeIf { it.isFile } ?: File(protonDlls, name.lowercase(Locale.ROOT))
+        if (listOf(inPrefix, own).any { wineMarker(it)?.startsWith(BUILTIN_MARKER) != true || peMachine(it) != MACHINE_I386 }) return null
+        if (FexImageId.of(own, name) != fileId) return null
+        return "${container.wineVersion}/${own.length()}/${own.lastModified()}"
+    }
+
+    /** The machine in [file]'s PE header, or null when it has none. */
+    private fun peMachine(file: File): Int? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(0x3C)
+            raf.seek(Integer.reverseBytes(raf.readInt()).toLong())
+            if (raf.readInt() != PE_SIGNATURE) null else java.lang.Short.reverseBytes(raf.readShort()).toInt() and 0xFFFF
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private const val PE_SIGNATURE = 0x50450000
+    private const val MACHINE_I386 = 0x14c
+    private const val BUILTIN_MARKER = "Wine builtin DLL"
+
+    /**
+     * Whether [file] is one of Wine's: builtin and placeholder PE files carry "Wine builtin DLL" / "Wine
+     * placeholder DLL" at offset 64 (the DOS stub). Files under the Windows folder that aren't Wine's own
+     * (DXVK's d3d11/dxgi, GameNative's winhandler.exe) are cached like a game's. A file that can't be read
+     * counts as Wine's.
+     */
+    internal fun isWineBuiltinFile(file: File?): Boolean {
+        val marker = file?.let { wineMarker(it) } ?: return true
+        return marker.startsWith(BUILTIN_MARKER) || marker.startsWith("Wine placeholder DLL")
+    }
+
+    /** The text where [file] would carry Wine's marker, or null when the file can't be read or is too short. */
+    private fun wineMarker(file: File): String? = try {
+        RandomAccessFile(file, "r").use { raf ->
+            val marker = ByteArray(WINE_MARKER_BYTES)
+            raf.seek(WINE_MARKER_OFFSET)
+            raf.readFully(marker)
+            String(marker, Charsets.ISO_8859_1)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private const val WINE_MARKER_OFFSET = 64L
     private const val WINE_MARKER_BYTES = 20
 
     /**
@@ -620,7 +756,8 @@ object FexCodeCaches {
      * the first cache compiled for steamcache's xinput1_3.dll overflowed the stack while the game's
      * DLLs initialised (wow64 "stack overflow" right after binkw32/d3d11/imm32 loaded) and never
      * opened a window, on two launches in a row; the session before, without that cache, ran. The
-     * DLLs are small and patch other modules' code at load, so a cache buys nothing for them.
+     * DLLs are small and patch other modules' code at load, so a cache buys nothing for them. Wine's own
+     * DLLs of these names are left out with them: [dropHelperImages] goes by the name of the cache file.
      */
     private val GAMENATIVE_HELPER_DLLS = setOf("xinput1_3.dll", "powrprof.dll")
 
@@ -628,11 +765,11 @@ object FexCodeCaches {
     private val BATTLE_NET_FOLDER = Regex(""":\\(Program Files( \(x86\))?|ProgramData)\\Battle\.net\\""", RegexOption.IGNORE_CASE)
 
     private fun isGameNativeHelper(path: String): Boolean =
-        !isWineBuiltin(path) && imageName(path).lowercase(Locale.ROOT) in GAMENATIVE_HELPER_DLLS
+        imageName(path).lowercase(Locale.ROOT) in GAMENATIVE_HELPER_DLLS
 
     /** Programs with their own FEX app config run with code caching off, so a cache built for them is never loaded. */
     internal fun isUncachedImage(path: String): Boolean =
-        isGameNativeHelper(path) || BATTLE_NET_FOLDER.containsMatchIn(path) || (!isWineBuiltin(path) && FEXCoreManager.hasOwnAppConfig(imageName(path)))
+        isGameNativeHelper(path) || BATTLE_NET_FOLDER.containsMatchIn(path) || FEXCoreManager.hasOwnAppConfig(imageName(path))
 
     /**
      * Deletes the maps and caches of GameNative's helper DLLs and of programs with their own FEX app config,
@@ -711,21 +848,29 @@ object FexCodeCaches {
 
     /**
      * Deletes the maps and caches of images whose recorded id is not that of the file at their path
-     * (see [matchesFile]), and caches no image entry names, which nothing vouches for. Returns whether [state] changed.
+     * (see [matchesFile]), those of Wine's own images from another Proton build (see [wineBuiltinStamp]), and
+     * caches no image entry names, which nothing vouches for. Returns whether [state] changed.
      */
-    private fun dropMismatchedImages(container: Container, state: JSONObject): Boolean {
+    internal fun dropMismatchedImages(container: Container, state: JSONObject, protonDlls: File): Boolean {
         var changed = false
         val entries = imagesOf(state)
         for (key in entries.keys().asSequence().toList()) {
             val entry = entries.getJSONObject(key)
             val fileId = key.toULongOrNull(16)?.toLong()
-            if (fileId != null && matchesFile(container, fileId, entry.optString("path"))) continue
+            val path = entry.optString("path")
+            val proton = entry.optString(PROTON_KEY)
+            val valid = when {
+                fileId == null -> false
+                proton.isNotEmpty() -> wineBuiltinStamp(container, protonDlls, fileId, path, entry.optInt("bits")) == proton
+                else -> !isWineImage(container, path) && matchesFile(container, fileId, path)
+            }
+            if (valid) continue
             File(mapsDir(container), "$key.bin").delete()
             entry.optString("cacheName").takeIf { it.isNotEmpty() }?.let { File(cacheDir(container), it).delete() }
             entries.remove(key)
             changed = true
             // Also when the file is gone: Wine's builtin of the same name keeps the recorded id, so the cache would still apply to it.
-            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): no file with this id at its path any more")
+            Timber.tag(TAG).i("Dropped ${entry.optString("name")} ($key): ${if (proton.isEmpty()) "no file with this id at its path any more" else "Proton's own file is another build"}")
         }
         val known = entries.keys().asSequence().mapNotNull { entries.getJSONObject(it).optString("cacheName").takeIf(String::isNotEmpty) }.toSet()
         cacheDir(container).listFiles().orEmpty().filter { it.isFile && cachedImageName(it.name) != null && it.name !in known }.forEach { f ->
@@ -831,6 +976,7 @@ object FexCodeCaches {
         launcher: BionicProgramLauncherComponent,
         state: JSONObject,
         mode: Mode,
+        only: Set<String>? = null,
     ): Outcome? {
         fun skipped(reason: String): Outcome? {
             skip(container, reason)
@@ -849,7 +995,10 @@ object FexCodeCaches {
             return skipped(unusableReason(container))
         }
 
-        val images = withCompiler(container, selectImages(container, state).images, log = true)
+        // Files can have changed since the maps were merged: a launch extracts DXVK before its build.
+        dropMismatchedImages(container, state, protonDlls(context))
+        val selected = selectImages(container, state).images.filter { only == null || it.first in only }
+        val images = withCompiler(container, selected, log = true)
         writeState(container, state)
         if (images.isEmpty()) return skipped("nothing new to compile")
 
@@ -1094,6 +1243,7 @@ object FexCodeCaches {
             val blocks = entry.optInt("blocks")
             val cacheName = entry.optString("cacheName")
             if (blocks == 0 || !File(mapsDir(container), "$key.bin").isFile) continue
+            if (entry.has(PROTON_KEY) && blocks < BUILTIN_MIN_BLOCKS) continue
             val built = entry.optInt("builtBlocks", -1)
             if (built > 0 && cacheName.isNotEmpty() && File(cacheDir(container), cacheName).isFile) {
                 val added = (blocks - built).coerceAtLeast(0)

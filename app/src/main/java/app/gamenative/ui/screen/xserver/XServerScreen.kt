@@ -120,6 +120,7 @@ import app.gamenative.ui.component.parsePositiveFpsLimit
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.data.XServerState
 import app.gamenative.ui.widget.PerformanceHudView
+import app.gamenative.utils.ArmWinHandler
 import app.gamenative.utils.AssetUtils
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.ExtractionFingerprint
@@ -3861,13 +3862,16 @@ private fun setupXEnvironment(
     }
 
     execArgsPassedToGame = false
-    val startCommand = getWineStartCommand(
+    val plainStartCommand = getWineStartCommand(
         context, appId, container, bootToContainer, testGraphics, appLaunchInfo, envVars,
         guestProgramLauncherComponent, gameSource, offline, finalExecArgs, battleNetCommand,
     )
-    // "explorer.exe", not "explorer": Wine's loader only finds a program without its extension through
-    // start.exe /exec, an extra process whose search for "explorer.*" listed all of system32 on every launch.
-    gameExecutable = "wine explorer.exe /desktop=shell," + xServer.screenInfo + " " + startCommand +
+    // Battle.net asks winhandler to run cmd.exe, and real Steam's steam.exe is Wine's own: both keep the x64 one.
+    val startCommand = if (battleNetCommand != null || container.isLaunchRealSteam) plainStartCommand
+    else ArmWinHandler.apply(context, container, plainStartCommand)
+    // With its path: Wine's loader looks for a bare name in the current folder only and then goes through
+    // start.exe /exec, an extra process that took 0.3 to 0.4 s of every launch.
+    gameExecutable = "wine C:\\windows\\system32\\explorer.exe /desktop=shell," + xServer.screenInfo + " " + startCommand +
         // Under real Steam the command line is steam.exe's; the arguments went to the game instead.
         (if (finalExecArgs.isNotEmpty() && !execArgsPassedToGame) " $finalExecArgs" else "")
     preInstallCommands = PreInstallSteps.getPreInstallCommands(

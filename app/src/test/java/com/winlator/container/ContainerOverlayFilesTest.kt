@@ -399,4 +399,65 @@ class ContainerOverlayFilesTest {
         assertEquals("installed-programs", File(upper, "system.reg").readText())
         assertFalse(exists(File(upper, "system.reg.prev")))
     }
+
+    private fun proton(name: String, infDate: Long, inf: String = "inf", number: String? = null, build: String = "tag on Valve abc"): File {
+        val dir = tmp.newFolder(name)
+        write(dir, "share/wine/wine.inf", inf)
+        File(dir, "share/wine/wine.inf").setLastModified(infDate * 1000)
+        write(dir, "share/wine/build-commit", "$build + GameNative tools/proton ($name)")
+        write(dir, "prefixPack.txz", "pack")
+        number?.let { write(dir, "share/wine/prefix-number", it) }
+        write(dir, "base_prefix/.wine/system.reg", "base of $name")
+        return File(dir, "base_prefix/.wine")
+    }
+
+    @Test
+    fun refreshSkeleton_skipsWinesPrefixUpdate_whenItsSourceIsTheSame() {
+        val previous = proton("p1", 1000)
+        val base = proton("p2", 2000, number = "0")
+        // packed anew, with the hash of the pack it came from
+        val packHash = java.security.MessageDigest.getInstance("SHA-256").digest("pack".toByteArray()).joinToString("") { "%02x".format(it) }
+        write(base.parentFile!!.parentFile!!, "share/wine/prefix-pack.sha256", packHash + "\n")
+        File(base.parentFile!!.parentFile!!, "prefixPack.txz").delete()
+        val upper = tmp.newFolder("c1", ".wine")
+        write(upper, "system.reg", "installed-programs")
+        write(upper, ".update-timestamp", "1000\n")
+
+        ContainerOverlayMigrator.refreshSkeleton(upper, base, previous)
+
+        assertEquals("2000\n", File(upper, ".update-timestamp").readText())
+        assertEquals("installed-programs", File(upper, "system.reg").readText())
+    }
+
+    @Test
+    fun refreshSkeleton_leavesTheUpdateToWine_whenAnythingInItDiffers() {
+        val previous = proton("q0", 1000)
+        val others = listOf(
+            proton("q1", 2000, inf = "other"),
+            proton("q2", 2000, number = "1"),
+            proton("q3", 2000, build = "tag on Valve def"),
+            proton("q4", 2000).also { write(it.parentFile!!.parentFile!!, "prefixPack.txz", "other") },
+            proton("q5", 2000).also { File(it.parentFile!!.parentFile!!, "share/wine/build-commit").delete() },
+        )
+        others.forEachIndexed { i, base ->
+            val upper = tmp.newFolder("d$i", ".wine")
+            write(upper, "system.reg", "old")
+            write(upper, ".update-timestamp", "1000\n")
+            ContainerOverlayMigrator.refreshSkeleton(upper, base, previous)
+            assertEquals("1000\n", File(upper, ".update-timestamp").readText())
+        }
+    }
+
+    @Test
+    fun refreshSkeleton_leavesTheUpdateToWine_whenTheContainerWasNeverUpdated() {
+        val previous = proton("r1", 1000)
+        val base = proton("r2", 2000)
+        for ((i, stamp) in listOf("999\n", "disable", null).withIndex()) {
+            val upper = tmp.newFolder("e$i", ".wine")
+            stamp?.let { write(upper, ".update-timestamp", it) }
+            ContainerOverlayMigrator.refreshSkeleton(upper, base, previous)
+            val file = File(upper, ".update-timestamp")
+            assertEquals(stamp, if (file.isFile) file.readText() else null)
+        }
+    }
 }

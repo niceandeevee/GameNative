@@ -10,11 +10,13 @@ import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.components.BionicProgramLauncherComponent
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent
 import java.io.File
+import java.io.IOException
 import timber.log.Timber
 
 object WineMono {
     private const val MONO_DIR = "drive_c/windows/mono"
     private const val PRODUCT_MARK = "\"ProductName\"=\"Wine Mono"
+    private const val FRAMEWORK_DIR = "drive_c/windows/Microsoft.NET"
     private val REGISTRY_FILES = listOf("system.reg", "user.reg")
     private val INSTALLER_RECORDS = listOf("\\\\Installer\\\\", "\\\\Uninstall\\\\")
 
@@ -79,8 +81,49 @@ object WineMono {
         if (!container.isOverlay || launcher !is BionicProgramLauncherComponent) return
         val baseWine = File(container.basePrefix)
         val fragmentDir = File(baseWine.parentFile, ".mono-" + monoMsi.name)
-        if (!fragmentDir.isDirectory || !File(baseWine, "$MONO_DIR/mono-2.0").isDirectory) {
-            installIntoBase(baseWine, fragmentDir, monoMsi, launcher)
+        if (fragmentDir.isDirectory && File(baseWine, "$MONO_DIR/mono-2.0").isDirectory) return
+        val donor = donorFor(baseWine, fragmentDir.name)
+        if (donor != null && copyFromBase(donor, baseWine, fragmentDir)) return
+        installIntoBase(baseWine, fragmentDir, monoMsi, launcher)
+    }
+
+    /** The base prefix of another installed Proton for the same kind of CPU with the same Mono, newest first. */
+    internal fun donorFor(baseWine: File, fragmentName: String): File? {
+        val proton = baseWine.parentFile?.parentFile ?: return null
+        val arm64ec = "arm64ec" in proton.name
+        return proton.parentFile?.listFiles().orEmpty()
+            .filter { it != proton && ("arm64ec" in it.name) == arm64ec }
+            .map { File(it, BasePrefix.DIR_NAME) }
+            // The fragments are put in place last, so with them the install was complete.
+            .filter { File(it, fragmentName).isDirectory && File(it, ".wine/$MONO_DIR/mono-2.0").isDirectory }
+            .maxByOrNull { File(it, fragmentName).lastModified() }
+            ?.let { File(it, ".wine") }
+    }
+
+    /**
+     * Takes Mono from the base prefix of another Proton: msiexec needed 7.7 s to put the same files into each new
+     * one. All it leaves are these two folders and the registry sections in the fragments.
+     */
+    internal fun copyFromBase(donorWine: File, baseWine: File, fragmentDir: File): Boolean {
+        val staging = File(fragmentDir.path + ".tmp")
+        return try {
+            fragmentDir.deleteRecursively()
+            staging.deleteRecursively()
+            for (dir in listOf(MONO_DIR, FRAMEWORK_DIR)) {
+                val from = File(donorWine, dir)
+                if (from.isDirectory) from.copyRecursively(File(baseWine, dir), overwrite = true)
+            }
+            File(donorWine.parentFile, fragmentDir.name).copyRecursively(staging, overwrite = true)
+            // As installIntoBase leaves it: containers would run Wine's prefix update otherwise
+            File(baseWine, ".update-timestamp").writeText("disable")
+            BasePrefix.normalize(baseWine)
+            if (!mergeFragments(staging, baseWine) || !staging.renameTo(fragmentDir)) return false
+            Timber.i("Took Mono for base $baseWine from $donorWine")
+            true
+        } catch (e: IOException) {
+            Timber.w(e, "Could not take Mono from $donorWine")
+            staging.deleteRecursively()
+            false
         }
     }
 

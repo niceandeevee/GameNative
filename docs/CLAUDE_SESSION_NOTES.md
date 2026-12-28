@@ -230,6 +230,17 @@ Short state so a lost conversation context costs one file read, not a transcript
 - Every log from tuned-6 to tuned-11 says "using server-side synchronization"; stock Proton's say "using userspace ntsync".
   Our memfd region (patch 0006) failed at `flock()`, and the library kept that error, so the file wasn't tried. Fixed in
   tuned-12, not yet confirmed on the phone. `WINE_NTSYNC_MEMFD=0` uses the file, `PROTON_NO_NTSYNC=1` goes back to the server.
+  With it on, Wine's services hung in about one of four starts here: a program ended while it held the library's lock.
+  The lock now recovers (34 clean starts). A hang at "Starting" or a frozen game on tuned-12: test with `PROTON_NO_NTSYNC=1`.
+- DXVK's own per-game memory limits hold now: with the default 4096 MB, `DXVKHelper` leaves out `d3d9.maxAvailableMemory`
+  (4096 in DXVK anyway) and repeats DXVK's `dxgi.maxDeviceMemory` limits as sections in dxvk.conf.
+- Axis & Allies skips its five start films: `NoIntro.rwd` and `startup/autoexec_nointro.txt` next to AA.exe (made for the
+  demo, not yet checked with the full game). `GAMENATIVE_NO_HELPER_DLLS=1` takes them out.
+- FEX code caches (`FexCodeCaches`): before a launch only images without a cache and with 5,000 blocks or more are built
+  (25,000 in total); the rest after the session, which goes on when the app is open again. Wine's own i386 DLLs are cached
+  from 64 blocks when the running Proton's file has the recorded id; Proton version, file length and time drop them.
+  If a game crashes after its first session on tuned-12, turn the code cache off to test: Black Ops II's old crash with a
+  cached `xinput1_3.dll` (never cached now) was not explained.
 - `wine explorer.exe` still went through start.exe: Wine's loader only looks in the current folder. Now with its full path.
 - A new Proton takes Mono from the base prefix of an older one (`WineMono.donorFor`) instead of running msiexec (7.7 s).
 - Picture frozen, sound goes on (Axis & Allies, 2026-12-27 19:53): "Too many open files" in the app. `libgamenative_drm.so`
@@ -237,3 +248,10 @@ Short state so a lost conversation context costs one file read, not a transcript
   animated. That game now has the software cursor; for all others `GameFileLog` counts the app's open files every 5 s and
   at half the limit has the gamescope script (`cursorGuardLua`) switch to it.
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.
+- First start after a Proton update took 36 s, 18 s of it Wine's prefix update. It is skipped when source version, prefix pack, wine.inf
+  and `share/wine/prefix-number` are the same (ContainerOverlayMigrator). Raise that number in the workflow when a patch changes what a
+  DLL registers. Known, open: Wine can't register 201 64-bit COM DLLs because an x64 `atl100.dll` sits in system32.
+- `winhandler-arm64.exe` (tools/winhandler, own source) only starts plain x86/x64 programs: started from ARM64, Wine's cmd and msiexec run
+  as ARM64, which batch files and x64 installers can fail on.
+- Checked for Axis & Allies and left out, no gain: its own log off, model checks off, a cache of file lookups. Its lock signals already skip
+  the lock.

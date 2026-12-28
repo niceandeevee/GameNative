@@ -80,8 +80,19 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      character that font doesn't have. Other alphabets may not show then. Set for Axis & Allies (2004) only.
    - 0031 (ours): text calls keep the font shaping caches they use, one per call at a time. Two threads that drew Hebrew
      or Arabic in the same font crashed or hung before.
+   - 0032 (ours): programs share the font list the first one made; a font with variations is parsed once.
    - 0033 (ours): the server says why the userspace ntsync region can't be used.
    - 0034 (ours): logs which programs start the Vulkan driver.
+   - 0035 (ours): win32u keeps the list of GPUs in the registry, so the desktop process no longer starts the Vulkan
+     driver on every launch. The driver is asked again when it, its settings or the system version change.
+   - 0036 (ours): services.exe starts services that don't depend on each other at the same time. The drivers of root
+     devices (winebus, for controllers) still come last and are waited for.
+   - 0037 (ours): wineboot prepares the session while the services start, unless the prefix needs an update. With 0036,
+     a cold start takes 2.2 s instead of 2.8 s in the emulator.
+   - 0038 (ours): explorer doesn't look for tabtip and xalia, which only serve Steam's keyboard and overlay.
+   - 0039 (ours): shell32 and the Vulkan loader stay loaded once used.
+   - 0040 (ours): a process no longer inherits the server socket of another one that is started at the same moment. If
+     that one died early, the thread that started it waited forever.
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`. It doesn't `flock()` the fd: Android doesn't let apps lock a memfd, which left tuned-6 to
      tuned-11 on slow server-side synchronization. A failed start is no longer remembered, so the file still works then.

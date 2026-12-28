@@ -183,10 +183,13 @@ class GameFixesRegistryTest {
             envVars = "WINEESYNC=1"
         }
         every { CustomGameScanner.getLaunchExecutable(c) } returns "Game Files/AA.exe"
+        java.io.File(installDir, "Game Files/AA.exe").apply { parentFile!!.mkdirs() }.writeText("exe")
 
         GameFixesRegistry.applyFor(context, "CUSTOM_GAME_9", c)
-        assertEquals("version=2.7.1-gplasync-arm64ec-tuned-3,maxDeviceMemory=512,async=1", c.dxWrapperConfig)
+        assertEquals("version=2.7.1-gplasync-arm64ec-tuned-3,maxDeviceMemory=256,async=1", c.dxWrapperConfig)
         assertEquals("d3d9.memoryTrackTest=True", com.winlator.core.envvars.EnvVars(c.envVars).get("DXVK_CONFIG"))
         assertEquals("1", com.winlator.core.envvars.EnvVars(c.envVars).get("WINEESYNC"))
+        assertEquals("adddepot NoIntro.rwd", java.io.File(installDir, "Game Files/startup/autoexec_nointro.txt").readText().trim())
+        assertEquals("TGCK", String(java.io.File(installDir, "Game Files/NoIntro.rwd").readBytes(), 0, 4))
     }
 }

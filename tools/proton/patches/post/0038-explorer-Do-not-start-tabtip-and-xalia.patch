@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] explorer: Don't start tabtip and xalia on ARM64.
+
+They serve Steam's on-screen keyboard and overlay. Every start ended in error 126.
+---
+diff --git a/programs/explorer/desktop.c b/programs/explorer/desktop.c
+index e3cfc5b036..1a57f939c8 100644
+--- a/programs/explorer/desktop.c
++++ b/programs/explorer/desktop.c
+@@ -1418,10 +1418,15 @@ void manage_desktop( WCHAR *arg )
+     /* run the desktop message loop */
+     if (hwnd)
+     {
++#if !defined(__ANDROID__) && !defined(__aarch64__) && !defined(__arm64ec__)
+         /* FIXME: hack, run tabtip.exe on startup. */
+         tabtip = start_tabtip_process();
+ 
+         xalia = start_xalia_process();
++#else   /* both only serve Steam's own on-screen keyboard and overlay, which the app doesn't have */
++        (void)start_tabtip_process;
++        (void)start_xalia_process;
++#endif
+ 
+         TRACE( "desktop message loop starting on hwnd %p\n", hwnd );
+         while (GetMessageW( &msg, 0, 0, 0 )) DispatchMessageW( &msg );

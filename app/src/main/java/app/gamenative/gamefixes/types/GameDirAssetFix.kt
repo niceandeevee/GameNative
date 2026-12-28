@@ -1,6 +1,7 @@
 package app.gamenative.gamefixes
 
 import android.content.Context
+import app.gamenative.utils.CustomGameScanner
 import com.winlator.container.Container
 import com.winlator.core.envvars.EnvVars
 import java.io.File
@@ -19,6 +20,8 @@ import timber.log.Timber
 class GameDirAssetFix(
     private val assetPath: String,
     private val gameRelativePath: String,
+    /** The path starts at the folder of the custom game's program, which may be deeper than the game's own. */
+    private val besideExecutable: Boolean = false,
 ) : GameFix {
     override fun apply(
         context: Context,
@@ -27,13 +30,15 @@ class GameDirAssetFix(
         installPathWindows: String,
         container: Container,
     ): Boolean = runCatching {
+        val folder = if (besideExecutable) executableDir(installPath, container) ?: return@runCatching false else File(installPath)
+        val target = File(folder, gameRelativePath)
         if (EnvVars(container.envVars).get(DISABLE_ENV_VAR).trim() == "1") {
-            return@runCatching remove(File(installPath, gameRelativePath)).also { removed ->
+            return@runCatching remove(target).also { removed ->
                 if (removed) Timber.tag("GameFixes").i("Removed $gameRelativePath for game $gameId ($DISABLE_ENV_VAR=1)")
             }
         }
         val bytes = context.assets.open(assetPath).use { it.readBytes() }
-        place(File(installPath, gameRelativePath), bytes).also { written ->
+        place(target, bytes).also { written ->
             if (written) Timber.tag("GameFixes").i("Placed $assetPath as $gameRelativePath for game $gameId")
         }
     }.getOrElse { error ->
@@ -44,6 +49,11 @@ class GameDirAssetFix(
     companion object {
         const val DISABLE_ENV_VAR = "GAMENATIVE_NO_HELPER_DLLS"
         internal const val MARKER_SUFFIX = ".gnhelper"
+
+        private fun executableDir(installPath: String, container: Container): File? {
+            val exe = CustomGameScanner.getLaunchExecutable(container).replace('\\', '/').substringAfter(":/")
+            return File(installPath, exe).takeIf { it.isFile }?.parentFile
+        }
 
         /** Takes a placed file out, putting back the game's own copy if one was kept. Returns whether it changed anything. */
         internal fun remove(target: File): Boolean {

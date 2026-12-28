@@ -83,7 +83,75 @@ public final class ContainerOverlayMigrator {
     static final String USER_HIVE = "user.reg";
     static final String PREVIOUS_SUFFIX = ".prev";
 
+    /**
+     * What Wine sets a prefix up from, for the Proton that [baseWine] belongs to, or null when it can't be told (only
+     * our own builds say what they were built from): the source version, the prefix pack, wine.inf, and a number that
+     * rises when one of our changes alters what a DLL registers.
+     */
+    static String prefixSource(File baseWine) {
+        File share = new File(protonOf(baseWine), "share/wine");
+        String build = readText(new File(share, "build-commit"));
+        int patches = build != null ? build.indexOf(" + GameNative tools/proton") : -1;
+        String inf = sha256(new File(protonOf(baseWine), WINE_INF));
+        // The hash of the pack as published: ours is packed anew to unpack faster.
+        String pack = readText(new File(share, "prefix-pack.sha256"));
+        if (pack == null) pack = sha256(new File(protonOf(baseWine), "prefixPack.txz"));
+        if (patches <= 0 || inf == null || pack == null) return null;
+        String number = readText(new File(share, "prefix-number"));
+        return build.substring(0, patches) + "|" + pack + "|" + inf + "|" + (number != null ? number : "0");
+    }
+
+    /** The folder of the Proton whose base prefix [baseWine] is: <proton>/base_prefix/.wine. */
+    private static File protonOf(File baseWine) {
+        File dir = baseWine.getAbsoluteFile().getParentFile();
+        return dir != null && dir.getParentFile() != null ? dir.getParentFile() : baseWine;
+    }
+
+    private static String readText(File file) {
+        if (!file.isFile()) return null;
+        try {
+            String text = new String(Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim();
+            return text.isEmpty() ? null : text;
+        }
+        catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String sha256(File file) {
+        if (!file.isFile()) return null;
+        try (java.io.InputStream in = Files.newInputStream(file.toPath())) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buffer)) > 0) digest.update(buffer, 0, n);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) hex.append(String.format("%02x", b & 0xff));
+            return hex.toString();
+        }
+        catch (IOException | java.security.NoSuchAlgorithmException e) {
+            return null;
+        }
+    }
+
+    private static final String WINE_INF = "share/wine/wine.inf";
+    private static final String UPDATE_STAMP = ".update-timestamp";
+
+    /**
+     * Wine runs its prefix update (18 s) when wine.inf has another date than the last time, which an install always
+     * gives it. With the same source the result is already there: note the new date, if the last update did run.
+     */
+    static boolean keepUpdateStamp(File upperWine, File baseWine, File previousBaseWine) {
+        File stamp = new File(upperWine, UPDATE_STAMP);
+        long previous = new File(protonOf(previousBaseWine), WINE_INF).lastModified() / 1000;
+        long current = new File(protonOf(baseWine), WINE_INF).lastModified() / 1000;
+        if (current == 0 || !String.valueOf(previous).equals(readText(stamp))) return false;
+        return FileUtils.writeString(stamp, current + "\n");
+    }
+
     static void refreshSkeleton(File upperWine, File baseWine, File previousBaseWine) throws IOException {
+        String source = prefixSource(baseWine);
+        boolean sameSource = source != null && source.equals(prefixSource(previousBaseWine));
         ContainerOverlay.copyTree(new File(baseWine, ContainerFiles.DOSDEVICES), new File(upperWine, ContainerFiles.DOSDEVICES), true);
         for (String name : ContainerOverlay.REGISTRY_FILES) {
             File src = new File(baseWine, name);
@@ -92,11 +160,13 @@ public final class ContainerOverlayMigrator {
             // user.reg holds what games stored in HKCU (Unity PlayerPrefs, settings, saves): keep it.
             if (USER_HIVE.equals(name) && dst.isFile()) continue;
             // Same starting point in both bases: nothing to update, and installed programs keep their entries.
-            if (dst.isFile() && FileUtils.contentEquals(src, new File(previousBaseWine, name))) continue;
+            if (dst.isFile() && (sameSource || FileUtils.contentEquals(src, new File(previousBaseWine, name)))) continue;
             if (dst.isFile()) Files.copy(dst.toPath(), new File(upperWine, name + PREVIOUS_SUFFIX).toPath(), StandardCopyOption.REPLACE_EXISTING);
             Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         dropStaleBuiltins(upperWine, baseWine);
+        if (sameSource && keepUpdateStamp(upperWine, baseWine, previousBaseWine))
+            Log.i(TAG, "Same Wine setup as before in " + upperWine + ", no prefix update needed");
     }
 
     static final String[] BUILTIN_DIRS = {"drive_c/windows/system32", "drive_c/windows/syswow64"};

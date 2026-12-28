@@ -611,7 +611,22 @@ object SteamInstallScriptRegistry {
             }
             WineRegistryEditor(regFile).use { editor ->
                 editor.setCreateKeyIfNotExist(true)
+                // Keys that aren't there yet are written whole: each value on its own searches the hive again and copies it.
+                val newKeys = hiveEntries.groupBy { it.key }.filterKeys { !editor.hasKey(it) }
+                val newItems = newKeys.mapValues { (_, values) ->
+                    values.mapNotNull { entry ->
+                        when (entry.type) {
+                            ValueType.STRING -> WineRegistryEditor.stringItem(entry.name, entry.data, false)
+                            ValueType.EXPAND_STRING -> WineRegistryEditor.stringItem(entry.name, entry.data, true)
+                            ValueType.DWORD -> dwordOf(entry.data)?.let { WineRegistryEditor.dwordItem(entry.name, it) }
+                                .also { if (it == null) Timber.w("Skipping non-numeric dword ${entry.key}\\${entry.name}=${entry.data}") }
+                        }
+                        // A name given twice would be written twice; the last one counts, as with single values.
+                    }.associateBy { it[0]?.lowercase() }.values.toList()
+                }.filterValues { it.isNotEmpty() }
+                if (newItems.isNotEmpty()) editor.addNewKeys(newItems)
                 for (entry in hiveEntries) {
+                    if (entry.key in newKeys) continue
                     when (entry.type) {
                         ValueType.STRING -> editor.setStringValue(entry.key, entry.name, entry.data)
                         ValueType.EXPAND_STRING -> editor.setExpandStringValue(entry.key, entry.name, entry.data)

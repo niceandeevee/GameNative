@@ -1,0 +1,708 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] win32u: Share the font list between processes.
+
+Every process opened and parsed all the fonts that fontconfig lists, a font
+with variations once for each of its named instances, and asked the server
+about each font in the registry.
+
+Leave the fontconfig fonts in the volatile Cache key, and use them as long as
+the font directories are unchanged. Do the same with the names of the registry
+fonts that aren't among the ones already found. Parse a font with variations
+only once.
+
+The faces are added with the same data and in the same order as before.
+---
+--- a/dlls/win32u/font.c
++++ b/dlls/win32u/font.c
+@@ -6608,6 +6608,46 @@
+     }
+ }
+ 
++static const WCHAR font_cache_keyW[] = {'C','a','c','h','e'};
++static const WCHAR font_cache_listW[] = {'F','o','n','t',' ','L','i','s','t',0};
++static const WCHAR font_cache_registryW[] = {'R','e','g','i','s','t','r','y',' ','F','o','n','t','s',0};
++
++static void *load_font_cache_value( const WCHAR *name, SIZE_T *size )
++{
++    KEY_VALUE_PARTIAL_INFORMATION *info;
++    const ULONG max_size = 0x100000;
++    void *ret = NULL;
++    HKEY hkey;
++
++    if (!(hkey = reg_open_key( wine_fonts_key, font_cache_keyW, sizeof(font_cache_keyW) ))) return NULL;
++    if ((info = malloc( max_size )))
++    {
++        if ((*size = query_reg_value( hkey, name, info, max_size )) && info->Type == REG_BINARY &&
++            (ret = malloc( *size )))
++            memcpy( ret, info->Data, *size );
++        free( info );
++    }
++    NtClose( hkey );
++    return ret;
++}
++
++void *load_font_cache_data( SIZE_T *size )
++{
++    return load_font_cache_value( font_cache_listW, size );
++}
++
++/* The key that this goes into is created later, and doing that here would make the process that's first
++ * skip its part, so this is kept until then. */
++static void *font_cache_data;
++static SIZE_T font_cache_data_size;
++
++void save_font_cache_data( const void *data, SIZE_T size )
++{
++    if (size > 0xf0000 || !(font_cache_data = malloc( size ))) return;
++    memcpy( font_cache_data, data, size );
++    font_cache_data_size = size;
++}
++
+ struct external_key
+ {
+     struct list entry;
+@@ -6696,17 +6736,71 @@
+     NtClose( hkey );
+ }
+ 
+-static void load_registry_fonts(void)
++/* Nearly all the fonts in the registry are among those that were already found, but it takes a server
++ * request for each to see that. A process that has gone through them leaves the names of the other ones
++ * in the cache key, for as long as the registry key doesn't change. */
++struct registry_fonts
++{
++    LARGE_INTEGER write_time;
++    UINT          values;     /* number of values in the registry key */
++    UINT          count;
++    WCHAR         names[1];
++};
++
++static BOOL get_registry_fonts_state( HKEY hkey, struct registry_fonts *state )
++{
++    KEY_FULL_INFORMATION info;
++    ULONG size;
++    NTSTATUS status = NtQueryKey( hkey, KeyFullInformation, &info, sizeof(info), &size );
++
++    if (status && status != STATUS_BUFFER_OVERFLOW) return FALSE;
++    state->write_time = info.LastWriteTime;
++    state->values = info.Values;
++    return TRUE;
++}
++
++static void load_registry_font( HKEY hkey, WCHAR *value, KEY_VALUE_PARTIAL_INFORMATION *info, ULONG size )
++{
++    static const WCHAR dot_fonW[] = {'.','f','o','n',0};
++    WCHAR *path;
++    DWORD dlen;
++
++    if (!(dlen = query_reg_value( hkey, value, info, size )) || info->Type != REG_SZ)
++    {
++        WARN( "Unable to get face path %s\n", debugstr_w(value) );
++        return;
++    }
++
++    path = get_nt_path( (WCHAR *)info->Data );
++    dlen = wcslen( path );
++    if (*path == '\\')
++        add_font_resource( path, ADDFONT_ALLOW_BITMAP );
++    else if (dlen >= 5 && !wcsicmp( path + dlen - 4, dot_fonW ))
++        add_system_font_resource( path, ADDFONT_ALLOW_BITMAP );
++    free( path );
++}
++
++static BOOL find_registry_font( WCHAR *value )
++{
++    WCHAR *tmp;
++
++    if ((tmp = wcsrchr( value, ' ' )) && !facename_compare( tmp, true_type_suffixW, -1 )) *tmp = 0;
++    if (find_face_from_full_name( value )) return TRUE;
++    if (tmp && !*tmp) *tmp = ' ';
++    return FALSE;
++}
++
++static void load_registry_fonts( BOOL use_cache )
+ {
+     char value_buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data[MAX_PATH * sizeof(WCHAR)])];
+     KEY_VALUE_PARTIAL_INFORMATION *info = (void *)value_buffer;
+     KEY_VALUE_FULL_INFORMATION *enum_info = (KEY_VALUE_FULL_INFORMATION *)value_buffer;
+-    WCHAR value[LF_FULLFACESIZE + 12], *tmp, *path;
+-    DWORD i = 0, dlen;
++    WCHAR value[LF_FULLFACESIZE + 12];
++    struct registry_fonts state, *cached, *new_cached;
++    SIZE_T size = 0, len, pos = 0;
++    DWORD i = 0;
+     HKEY hkey;
+ 
+-    static const WCHAR dot_fonW[] = {'.','f','o','n',0};
+-
+     /* Look under HKLM\Software\Microsoft\Windows[ NT]\CurrentVersion\Fonts
+        for any fonts not installed in %WINDOWSDIR%\Fonts.  They will have their
+        full path as the entry.  Also look for any .fon fonts, since ReadFontDir
+@@ -6717,29 +6811,63 @@
+         hkey = reg_open_key( NULL, fonts_winnt_config_keyW, sizeof(fonts_winnt_config_keyW) );
+     if (!hkey) return;
+ 
++    use_cache = use_cache && get_registry_fonts_state( hkey, &state );
++    if (use_cache && (cached = load_font_cache_value( font_cache_registryW, &size )))
++    {
++        if (size >= sizeof(*cached) && cached->values == state.values &&
++            cached->write_time.QuadPart == state.write_time.QuadPart)
++        {
++            const WCHAR *name = cached->names;
++
++            for (i = 0; i < cached->count; i++, name += lstrlenW( name ) + 1)
++            {
++                lstrcpyW( value, name );
++                if (!find_registry_font( value )) load_registry_font( hkey, value, info, sizeof(value_buffer) );
++            }
++            free( cached );
++            NtClose( hkey );
++            return;
++        }
++        free( cached );
++    }
++
++    cached = NULL;
++    size = 0;
++    if (use_cache)
++    {
++        size = sizeof(*cached) + 0x1000;
++        if ((cached = malloc( size ))) *cached = state;
++        if (cached) cached->count = 0;
++    }
++
+     while (reg_enum_value( hkey, i++, enum_info, sizeof(value_buffer), value, sizeof(value) ))
+     {
+         if (enum_info->Type != REG_SZ) continue;
+-        if ((tmp = wcsrchr( value, ' ' )) && !facename_compare( tmp, true_type_suffixW, -1 )) *tmp = 0;
+-        if (find_face_from_full_name( value )) continue;
+-        if (tmp && !*tmp) *tmp = ' ';
++        if (find_registry_font( value )) continue;
+ 
+-        if (!(dlen = query_reg_value( hkey, value, info, sizeof(value_buffer) )) ||
+-            info->Type != REG_SZ)
++        len = lstrlenW( value ) + 1;
++        if (cached && offsetof( struct registry_fonts, names[pos + len] ) > size)
+         {
+-            WARN( "Unable to get face path %s\n", debugstr_w(value) );
+-            continue;
++            size *= 2;
++            if (!(new_cached = realloc( cached, size ))) free( cached );
++            cached = new_cached;
+         }
+-
+-        path = get_nt_path( (WCHAR *)info->Data );
+-        dlen = wcslen( path );
+-        if (*path == '\\')
+-            add_font_resource( path, ADDFONT_ALLOW_BITMAP );
+-        else if (dlen >= 5 && !wcsicmp( path + dlen - 4, dot_fonW ))
+-            add_system_font_resource( path, ADDFONT_ALLOW_BITMAP );
+-        free( path );
++        if (cached)
++        {
++            lstrcpyW( cached->names + pos, value );
++            pos += len;
++            cached->count++;
++        }
++        load_registry_font( hkey, value, info, sizeof(value_buffer) );
+     }
+     NtClose( hkey );
++
++    if (cached)
++    {
++        set_reg_value( wine_fonts_cache_key, font_cache_registryW, REG_BINARY, cached,
++                       max( sizeof(*cached), offsetof( struct registry_fonts, names[pos] )));
++        free( cached );
++    }
+ }
+ 
+ static HKEY open_hkcu(void)
+@@ -6780,7 +6908,6 @@
+          '\\','_','_','W','I','N','E','_','F','O','N','T','_','M','U','T','E','X','_','_'};
+     static const WCHAR wine_fonts_keyW[] =
+         {'S','o','f','t','w','a','r','e','\\','W','i','n','e','\\','F','o','n','t','s'};
+-    static const WCHAR cacheW[] = {'C','a','c','h','e'};
+ 
+     if (!(hkcu_key = open_hkcu())) return 0;
+     wine_fonts_key = reg_create_key( hkcu_key, wine_fonts_keyW, sizeof(wine_fonts_keyW), 0, NULL );
+@@ -6803,12 +6930,18 @@
+     if (NtCreateMutant( &mutex, MUTEX_ALL_ACCESS, &attr, FALSE ) < 0) return dpi;
+     NtWaitForSingleObject( mutex, FALSE, NULL );
+ 
+-    wine_fonts_cache_key = reg_create_key( wine_fonts_key, cacheW, sizeof(cacheW),
++    wine_fonts_cache_key = reg_create_key( wine_fonts_key, font_cache_keyW, sizeof(font_cache_keyW),
+                                            REG_OPTION_VOLATILE, &disposition );
++    if (font_cache_data)
++    {
++        set_reg_value( wine_fonts_cache_key, font_cache_listW, REG_BINARY, font_cache_data, font_cache_data_size );
++        free( font_cache_data );
++        font_cache_data = NULL;
++    }
+ 
+     if (disposition == REG_CREATED_NEW_KEY)
+     {
+-        load_registry_fonts();
++        load_registry_fonts( FALSE );
+         update_external_font_keys();
+     }
+ 
+@@ -6816,7 +6949,7 @@
+ 
+     if (disposition != REG_CREATED_NEW_KEY)
+     {
+-        load_registry_fonts();
++        load_registry_fonts( TRUE );
+         load_font_list_from_cache();
+     }
+ 
+--- a/dlls/win32u/freetype.c
++++ b/dlls/win32u/freetype.c
+@@ -1211,10 +1211,279 @@
+     return ret;
+ }
+ 
++/* The fonts found through fontconfig are the same for all the processes of a session, so the first
++ * one leaves them in the volatile Cache key. The others use that list instead of opening and parsing
++ * every font file, as long as the font directories haven't changed. */
++
++#define FONT_LIST_VERSION 1
++
++struct font_list_header
++{
++    UINT version;
++    UINT dirs;      /* number of font_list_dir, which come first */
++    UINT fonts;     /* number of font_list_entry */
++    UINT config;    /* number of dirs that are listed in the configuration */
++};
++
++struct font_list_dir
++{
++    UINT   size;
++    UINT   pad;
++    UINT64 dev;
++    UINT64 ino;
++    UINT64 mtime;
++    UINT64 mtime_nsec;
++    WCHAR  dos_name[1];   /* followed by the unix name */
++};
++
++struct font_list_entry
++{
++    UINT          size;
++    UINT          face_index;
++    UINT          repeated;   /* same as the one before, except for the index */
++    UINT          flags;
++    FONTSIGNATURE fs;
++    UINT          ntm_flags;
++    UINT          weight;
++    UINT          version;
++    INT           names[5];   /* offsets, 0 if there is none */
++};
++
++static struct
++{
++    char  *buffer;
++    SIZE_T size;
++    SIZE_T max;
++    UINT   dirs;
++    UINT   fonts;
++    UINT   config;
++    BOOL   recording;
++} font_list;
++
++static void *grow_font_list( SIZE_T size )
++{
++    char *new_buffer;
++    void *ret;
++
++    size = (size + 7) & ~7;
++    if (font_list.size + size > font_list.max)
++    {
++        SIZE_T max = max( font_list.max * 2, font_list.size + size + 0x10000 );
++        if (!(new_buffer = realloc( font_list.buffer, max )))
++        {
++            font_list.recording = FALSE;
++            return NULL;
++        }
++        font_list.buffer = new_buffer;
++        font_list.max = max;
++    }
++    ret = font_list.buffer + font_list.size;
++    memset( ret, 0, size );
++    font_list.size += size;
++    return ret;
++}
++
++static WCHAR *get_dir_dos_name( const char *dir )
++{
++    WCHAR *name = NULL;
++
++    ntdll_get_dos_file_name( dir, &name, FILE_OPEN );
++    return name;
++}
++
++static void record_font_dir( const char *dir )
++{
++    struct font_list_dir *entry;
++    unsigned int len;
++    struct stat st;
++    WCHAR *dos_name;
++
++    if (!font_list.recording) return;
++    if (stat( dir, &st )) memset( &st, 0, sizeof(st) );
++    dos_name = get_dir_dos_name( dir );
++    len = dos_name ? lstrlenW( dos_name ) + 1 : 1;
++    if ((entry = grow_font_list( offsetof( struct font_list_dir, dos_name[len] ) + strlen( dir ) + 1 )))
++    {
++        entry->size = font_list.buffer + font_list.size - (char *)entry;
++        entry->dev = st.st_dev;
++        entry->ino = st.st_ino;
++        entry->mtime = st.st_mtime;
++#ifdef HAVE_STRUCT_STAT_ST_MTIM
++        entry->mtime_nsec = st.st_mtim.tv_nsec;
++#endif
++        if (dos_name) lstrcpyW( entry->dos_name, dos_name );
++        strcpy( (char *)(entry->dos_name + len), dir );
++        font_list.dirs++;
++    }
++    free( dos_name );
++}
++
++static void record_font( const struct unix_face *face, const WCHAR *file, UINT face_index, UINT flags, BOOL repeated )
++{
++    const WCHAR *names[5] = { face->family_name, face->second_name, face->style_name, face->full_name, file };
++    struct font_list_entry *entry;
++    SIZE_T size = sizeof(*entry), pos = size;
++    unsigned int i;
++
++    if (!font_list.recording) return;
++    if (!face->scalable)  /* not expected here */
++    {
++        font_list.recording = FALSE;
++        return;
++    }
++    if (!repeated)
++        for (i = 0; i < ARRAY_SIZE(names); i++) if (names[i]) size += (lstrlenW( names[i] ) + 1) * sizeof(WCHAR);
++    if (!(entry = grow_font_list( size ))) return;
++    entry->size = font_list.buffer + font_list.size - (char *)entry;
++    entry->face_index = face_index;
++    entry->repeated = repeated;
++    if (!repeated)
++    {
++        entry->flags = flags;
++        entry->fs = face->fs;
++        entry->ntm_flags = face->ntm_flags;
++        entry->weight = face->weight;
++        entry->version = face->font_version;
++        for (i = 0; i < ARRAY_SIZE(names); i++)
++        {
++            if (!names[i]) continue;
++            entry->names[i] = pos;
++            lstrcpyW( (WCHAR *)((char *)entry + pos), names[i] );
++            pos += (lstrlenW( names[i] ) + 1) * sizeof(WCHAR);
++        }
++    }
++    font_list.fonts++;
++}
++
++/* A font with variations is listed once for each of its named instances. They all have the same data,
++ * so it's read once. */
++static struct
++{
++    char             *unix_name;
++    WCHAR            *dos_name;
++    struct unix_face *face;
++    UINT              flags;
++} last_font;
++
++/* DOS name of the last directory, with a backslash at the end */
++static struct
++{
++    char  *unix_name;
++    WCHAR *dos_name;
++    SIZE_T len;
++} last_dir;
++
++static void free_last_font(void)
++{
++    if (last_font.face) unix_face_destroy( last_font.face );
++    free( last_font.unix_name );
++    free( last_font.dos_name );
++    memset( &last_font, 0, sizeof(last_font) );
++}
++
++static void free_last_dir(void)
++{
++    free( last_dir.unix_name );
++    free( last_dir.dos_name );
++    memset( &last_dir, 0, sizeof(last_dir) );
++}
++
++static WCHAR *get_font_dos_name( const char *unix_name )
++{
++    const char *file = strrchr( unix_name, '/' ), *p;
++    WCHAR *name = NULL;
++    SIZE_T len, i;
++
++    if (!file || file == unix_name) goto fallback;
++    len = file - unix_name;
++    for (p = ++file; *p; p++)
++        if (!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9') && !strchr( "._- ", *p ))
++            goto fallback;
++    if (!*file || file[0] == '.') goto fallback;
++
++    if (!last_dir.unix_name || strncmp( last_dir.unix_name, unix_name, len ) || last_dir.unix_name[len])
++    {
++        free_last_dir();
++        if (!(last_dir.unix_name = strndup( unix_name, len ))) goto fallback;
++        if ((name = get_dir_dos_name( last_dir.unix_name )) && name[0] && name[1] == ':')
++        {
++            last_dir.len = lstrlenW( name );
++            if ((last_dir.dos_name = malloc( (last_dir.len + 2) * sizeof(WCHAR) )))
++            {
++                lstrcpyW( last_dir.dos_name, name );
++                if (name[last_dir.len - 1] != '\\')
++                {
++                    last_dir.dos_name[last_dir.len++] = '\\';
++                    last_dir.dos_name[last_dir.len] = 0;
++                }
++            }
++        }
++        free( name );
++        name = NULL;
++    }
++    if (!last_dir.dos_name) goto fallback;
++    if (!(name = malloc( (last_dir.len + strlen( file ) + 1) * sizeof(WCHAR) ))) return NULL;
++    lstrcpyW( name, last_dir.dos_name );
++    for (i = 0; file[i]; i++) name[last_dir.len + i] = file[i];
++    name[last_dir.len + i] = 0;
++    return name;
++
++fallback:
++    ntdll_get_dos_file_name( unix_name, &name, FILE_OPEN );
++    return name;
++}
++
++static void add_gdi_unix_face( const struct unix_face *face, const WCHAR *file, UINT face_index, UINT flags )
++{
++    add_gdi_face( face->family_name, face->second_name, face->style_name, face->full_name, file, NULL, 0,
++                  face_index, face->fs, face->ntm_flags, face->weight, face->font_version, flags, NULL );
++}
++
++static void add_fontconfig_face( const char *unix_name, UINT face_index, UINT flags )
++{
++    struct unix_face *face;
++    WCHAR *dos_name;
++
++    if (last_font.face && last_font.flags == flags && !strcmp( last_font.unix_name, unix_name ))
++    {
++        add_gdi_unix_face( last_font.face, last_font.dos_name, face_index, flags );
++        record_font( last_font.face, last_font.dos_name, face_index, flags, TRUE );
++        return;
++    }
++    free_last_font();
++
++    dos_name = get_font_dos_name( unix_name );
++    if (!(face = unix_face_create( unix_name, NULL, 0, face_index, flags )))
++    {
++        free( dos_name );
++        return;
++    }
++    if (face->family_name[0] == '.' || !face->scalable)
++    {
++        if (face->family_name[0] != '.') font_list.recording = FALSE;
++        unix_face_destroy( face );
++        add_unix_face( unix_name, dos_name, NULL, 0, face_index, flags, NULL );
++        free( dos_name );
++        return;
++    }
++    add_gdi_unix_face( face, dos_name, face_index, flags );
++    record_font( face, dos_name, face_index, flags, FALSE );
++
++    /* the index only matters for collections and for FreeType */
++    if (face->num_faces == 1 && !face->ft_face && (last_font.unix_name = strdup( unix_name )))
++    {
++        last_font.dos_name = dos_name;
++        last_font.face = face;
++        last_font.flags = flags;
++        return;
++    }
++    unix_face_destroy( face );
++    free( dos_name );
++}
++
+ static void fontconfig_add_font( FcPattern *pattern, UINT flags )
+ {
+     const char *unix_name, *format;
+-    WCHAR *dos_name;
+     FcBool scalable;
+     DWORD aa_flags;
+     int face_index;
+@@ -1251,9 +1520,7 @@
+     if (pFcPatternGetInteger( pattern, FC_INDEX, 0, &face_index ) != FcResultMatch)
+         face_index = 0;
+ 
+-    ntdll_get_dos_file_name( unix_name, &dos_name, FILE_OPEN );
+-    add_unix_face( unix_name, dos_name, NULL, 0, face_index, flags, NULL );
+-    free( dos_name );
++    add_fontconfig_face( unix_name, face_index, flags );
+ }
+ 
+ static void init_fontconfig(void)
+@@ -1331,6 +1598,7 @@
+         if (pFcStrSetMember( done_set, dir )) continue;
+ 
+         TRACE( "adding fonts from %s\n", dir );
++        record_font_dir( (const char *)dir );
+         if (!(cache = pFcDirCacheRead( dir, FcFalse, config ))) continue;
+ 
+         if (!(font_set = pFcCacheCopySet( cache ))) goto done;
+@@ -1360,18 +1628,135 @@
+     if (cache) pFcDirCacheUnload( cache );
+ }
+ 
++static const char *get_font_list_dir_name( const struct font_list_dir *dir )
++{
++    return (const char *)(dir->dos_name + lstrlenW( dir->dos_name ) + 1);
++}
++
++/* the list is the one of this configuration, and the directories are as they were */
++static const char *check_font_list_dirs( const char *data, SIZE_T size, FcConfig *config )
++{
++    const struct font_list_header *header = (const struct font_list_header *)data;
++    const struct font_list_dir *dir;
++    const char *pos, *end = data + size;
++    const FcChar8 *name;
++    FcStrList *dir_list;
++    struct stat st;
++    WCHAR *dos_name;
++    BOOL same;
++    UINT i, found = 0;
++
++    if (size < sizeof(*header) || header->version != FONT_LIST_VERSION) return NULL;
++
++    pos = (const char *)(header + 1);
++    for (i = 0; i < header->dirs; i++)
++    {
++        dir = (const struct font_list_dir *)pos;
++        if (end - pos < sizeof(*dir) || dir->size < sizeof(*dir) || dir->size > end - pos) return NULL;
++        if (stat( get_font_list_dir_name( dir ), &st )) memset( &st, 0, sizeof(st) );
++        if (dir->dev != st.st_dev || dir->ino != st.st_ino || dir->mtime != st.st_mtime) return NULL;
++#ifdef HAVE_STRUCT_STAT_ST_MTIM
++        if (dir->mtime_nsec != st.st_mtim.tv_nsec) return NULL;
++#endif
++        dos_name = get_dir_dos_name( get_font_list_dir_name( dir ) );
++        same = dos_name ? !wcscmp( dos_name, dir->dos_name ) : !dir->dos_name[0];
++        free( dos_name );
++        if (!same) return NULL;
++        pos += dir->size;
++    }
++
++    if (!(dir_list = pFcConfigGetFontDirs( config ))) return NULL;
++    while ((name = pFcStrListNext( dir_list )))
++    {
++        const char *p = (const char *)(header + 1);
++
++        found++;
++        for (i = 0; i < header->dirs; i++, p += dir->size)
++        {
++            dir = (const struct font_list_dir *)p;
++            if (!strcmp( get_font_list_dir_name( dir ), (const char *)name )) break;
++        }
++        if (i == header->dirs) break;
++    }
++    pFcStrListDone( dir_list );
++    if (name || found != header->config) return NULL;
++    return pos;
++}
++
++static BOOL load_font_list( FcConfig *config )
++{
++    const struct font_list_header *header;
++    const struct font_list_entry *entry, *last = NULL;
++    const WCHAR *names[5];
++    const char *pos, *end;
++    BOOL ret = FALSE;
++    void *data;
++    SIZE_T size;
++    UINT i, j;
++
++    if (!(data = load_font_cache_data( &size ))) return FALSE;
++    if (!(pos = check_font_list_dirs( data, size, config ))) goto done;
++
++    header = data;
++    end = (const char *)data + size;
++    for (i = 0; i < header->fonts; i++, pos += entry->size)
++    {
++        entry = (const struct font_list_entry *)pos;
++        if (end - pos < sizeof(*entry) || entry->size < sizeof(*entry) || entry->size > end - pos) break;
++        if (!entry->repeated)
++        {
++            last = entry;
++            for (j = 0; j < ARRAY_SIZE(names); j++)
++                names[j] = entry->names[j] ? (const WCHAR *)(pos + entry->names[j]) : NULL;
++        }
++        if (!last) break;
++        add_gdi_face( names[0], names[1], names[2], names[3], names[4], NULL, 0, entry->face_index,
++                      last->fs, last->ntm_flags, last->weight, last->version, last->flags, NULL );
++    }
++    TRACE( "added %u fonts from the list\n", i );
++    ret = TRUE;
++done:
++    free( data );
++    return ret;
++}
++
+ static void load_fontconfig_fonts( void )
+ {
+     FcStrList *dir_list = NULL;
+     FcStrSet *done_set = NULL;
++    struct font_list_header *header;
+     FcConfig *config;
+ 
+     if (!fontconfig_enabled) return;
+     if (!(config = pFcConfigGetCurrent())) goto done;
++    if (load_font_list( config )) goto done;
++
++    font_list.recording = TRUE;
++    grow_font_list( sizeof(*header) );
++    if ((dir_list = pFcConfigGetFontDirs( config )))
++    {
++        while (pFcStrListNext( dir_list )) font_list.config++;
++        pFcStrListDone( dir_list );
++        dir_list = NULL;
++    }
+     if (!(done_set = pFcStrSetCreate())) goto done;
+     if (!(dir_list = pFcConfigGetFontDirs( config ))) goto done;
+ 
+     fontconfig_add_fonts_from_dir_list( config, dir_list, done_set, ADDFONT_EXTERNAL_FONT );
++    free_last_font();
++    free_last_dir();
++
++    if (font_list.recording && font_list.fonts)
++    {
++        header = (struct font_list_header *)font_list.buffer;
++        header->version = FONT_LIST_VERSION;
++        header->dirs = font_list.dirs;
++        header->fonts = font_list.fonts;
++        header->config = font_list.config;
++        save_font_cache_data( font_list.buffer, font_list.size );
++    }
++    free( font_list.buffer );
++    memset( &font_list, 0, sizeof(font_list) );
+ 
+ done:
+     if (dir_list) pFcStrListDone( dir_list );
+--- a/dlls/win32u/ntgdi_private.h
++++ b/dlls/win32u/ntgdi_private.h
+@@ -343,6 +343,8 @@
+     void  (*destroy_font)( struct gdi_font *font );
+ };
+ 
++extern void *load_font_cache_data( SIZE_T *size );
++extern void save_font_cache_data( const void *data, SIZE_T size );
+ extern int add_gdi_face( const WCHAR *family_name, const WCHAR *second_name,
+                          const WCHAR *style, const WCHAR *fullname, const WCHAR *file,
+                          void *data_ptr, SIZE_T data_size, UINT index, FONTSIGNATURE fs,

@@ -3,6 +3,7 @@ package com.winlator.core;
 import android.content.Context;
 import android.util.Log;
 
+import com.winlator.container.Container;
 import com.winlator.core.envvars.EnvVars;
 import com.winlator.xenvironment.ImageFs;
 
@@ -49,7 +50,10 @@ public class DXVKHelper {
         if (!userConfig.contains("numCompilerThreads"))
             appendOption(content, "dxvk.numCompilerThreads = " + defaultCompilerThreads(Runtime.getRuntime().availableProcessors()));
         String maxDeviceMemory = config.get("maxDeviceMemory");
-        if (!maxDeviceMemory.isEmpty() && !maxDeviceMemory.equals("0")) {
+        // The default only keeps games from filling the phone's memory, so a lower limit that DXVK has for a game holds:
+        // d3d9.maxAvailableMemory is 4096 in DXVK itself, and options in the file can be set per program.
+        boolean defaultMemory = Container.DEFAULT_VIDEO_MEMORY.equals(maxDeviceMemory);
+        if (isOn(maxDeviceMemory) && !defaultMemory) {
             appendOption(content, "dxgi.maxDeviceMemory = " + maxDeviceMemory);
             appendOption(content, "dxgi.maxSharedMemory = " + maxDeviceMemory);
             // dxgi.* only covers D3D10/11; D3D9 titles read their reported VRAM from this one.
@@ -97,7 +101,7 @@ public class DXVKHelper {
         // resolves a bare "/data/..." against the current drive (C:), so the path goes through z: (/).
         // Without this, Black Ops on async-1.10.3 saw ~4 GB of texture memory instead of the 1 GB cap,
         // loaded full-resolution textures and ran its 32-bit address space out in the intro movie.
-        writeConfigFile(dxvkConfigFile, content + LAUNCHER_OPTIONS);
+        writeConfigFile(dxvkConfigFile, content + (defaultMemory ? DEFAULT_MEMORY_OPTIONS : "") + LAUNCHER_OPTIONS);
         envVars.put("DXVK_CONFIG_FILE", toWinePath(imageFs.getRootDir(), dxvkConfigFile));
         if (content.length() > 0) envVars.put("DXVK_CONFIG", content.toString());
         else envVars.remove("DXVK_CONFIG");
@@ -109,6 +113,15 @@ public class DXVKHelper {
      * DXVK_CONFIG are read after the file, so a limit set there wins.
      */
     static final String LAUNCHER_OPTIONS = "; [Battle.net.exe]; dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60";
+
+    /**
+     * The default video memory, and the programs DXVK's own list gives less through dxgi.maxDeviceMemory (an option
+     * from the app would win over that list). Sections match the program's name exactly.
+     */
+    static final String DEFAULT_MEMORY_OPTIONS = "; dxgi.maxDeviceMemory = " + Container.DEFAULT_VIDEO_MEMORY +
+            "; dxgi.maxSharedMemory = " + Container.DEFAULT_VIDEO_MEMORY +
+            "; [GTAIV.exe]; dxgi.maxDeviceMemory = 128; [EFLC.exe]; dxgi.maxDeviceMemory = 128" +
+            "; [prototypef.exe]; dxgi.maxDeviceMemory = 2047; [MgsGroundZeroes.exe]; dxgi.maxDeviceMemory = 4095";
 
     static int defaultCompilerThreads(int cores) {
         return Math.max(1, cores - 2);

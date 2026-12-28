@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] shell32, winevulkan: Stay loaded.
+
+Axis & Allies loads and frees shfolder.dll (shell32) ten times while it starts, and
+the Vulkan loader twice.
+---
+diff --git a/dlls/shell32/shell32_main.c b/dlls/shell32/shell32_main.c
+index 6bd46eb4f8..4be06467d4 100644
+--- a/dlls/shell32/shell32_main.c
++++ b/dlls/shell32/shell32_main.c
+@@ -1062,6 +1062,8 @@ HINSTANCE    shell32_hInstance = 0;
+  */
+ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID fImpLoad)
+ {
++    HMODULE pinned;
++
+     TRACE("%p 0x%lx %p\n", hinstDLL, fdwReason, fImpLoad);
+ 
+     switch (fdwReason)
+@@ -1069,6 +1071,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID fImpLoad)
+     case DLL_PROCESS_ATTACH:
+         shell32_hInstance = hinstDLL;
+         DisableThreadLibraryCalls(shell32_hInstance);
++        /* Some games load it ten times and more to ask for a folder, and each time takes 15 ms. */
++        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
++                           (const WCHAR *)hinstDLL, &pinned);
+ 
+         /* get full path to this DLL for IExtractIconW_fnGetIconLocation() */
+         GetModuleFileNameW(hinstDLL, swShell32Name, MAX_PATH);
+diff --git a/dlls/winevulkan/loader.c b/dlls/winevulkan/loader.c
+index 11a7b60e47..8ef7b4adaf 100644
+--- a/dlls/winevulkan/loader.c
++++ b/dlls/winevulkan/loader.c
+@@ -787,6 +787,8 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, void *reserved)
+         case DLL_PROCESS_ATTACH:
+             hinstance = hinst;
+             DisableThreadLibraryCalls(hinst);
++            /* The driver stays loaded as well; a game that creates Direct3D twice needs both again. */
++            LdrAddRefDll( LDR_ADDREF_DLL_PIN, hinst );
+             break;
+     }
+     return TRUE;

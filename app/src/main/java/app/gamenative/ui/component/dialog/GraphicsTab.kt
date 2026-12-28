@@ -503,7 +503,7 @@ private fun DxWrapperSection(state: ContainerConfigState) {
     run {
         val wrapper = StringUtils.parseIdentifier(state.dxWrappers.getOrNull(state.dxWrapperIndex.value).orEmpty())
         if (wrapper == "dxvk" || wrapper == "vkd3d") {
-            val memValues = listOf("0", "512", "1024", "1536", "2048", "3072", "4096")
+            val memValues = listOf("0", "256", "512", "1024", "1536", "2048", "3072", "4096")
             val memLabels = listOf(stringResource(R.string.dxvk_video_memory_default)) + memValues.drop(1).map { "$it MB" }
             val current = KeyValueSet(config.dxwrapperConfig).get("maxDeviceMemory", "0")
             SettingsListDropdown(

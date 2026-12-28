@@ -179,12 +179,7 @@ public class WineRegistryEditor implements Closeable {
         }
 
         int offset = Math.min(location != null ? location.end + 1 : text.length(), text.length());
-        // Wine writes the modification time as seconds since 1970 and as a FILETIME (100 ns ticks since 1601).
-        long ticks1601To1970 = 86400L * (369 * 365 + 89) * 10000000;
-        long millis = System.currentTimeMillis();
-        long fileTime = millis * 10_000L + ticks1601To1970;
-        String header = "\n["+escape(key)+"] "+(millis / 1000) +
-                String.format(Locale.ENGLISH, "\n#time=%x%08x", fileTime >>> 32, (int)fileTime)+"\n";
+        String header = keyHeader(key);
         replaceRegion(text, offset, offset, header);
         int totalLength = offset + header.length() - 1;
         return new Location(offset, totalLength, totalLength);
@@ -377,6 +372,49 @@ public class WineRegistryEditor implements Closeable {
         sb.append(text, position, length);
         content = sb.toString();
         modified = true;
+    }
+
+    public boolean hasKey(String key) {
+        lastParentKeyPosition = 0;
+        return getKeyLocation(key) != null;
+    }
+
+    /** A string value for [addNewKeys]; [expand] for one with %variables%. */
+    public static String[] stringItem(String name, String value, boolean expand) {
+        return new String[]{name, (expand ? "str(2):\"" : "\"") + escape(value != null ? value : "") + "\""};
+    }
+
+    public static String[] dwordItem(String name, int value) {
+        return new String[]{name, "dword:" + String.format("%08x", value)};
+    }
+
+    /** Adds keys that aren't in the hive yet ([hasKey]) with all their values, copying the hive only once. */
+    public void addNewKeys(java.util.Map<String, java.util.List<String[]>> keys) {
+        String text;
+        try {
+            text = content();
+        }
+        catch (IOException e) {
+            Log.e("WineRegistryEditor", "Failed to add keys: " + e);
+            return;
+        }
+        StringBuilder added = new StringBuilder();
+        if (!text.isEmpty() && !text.endsWith("\n")) added.append('\n');
+        for (java.util.Map.Entry<String, java.util.List<String[]>> key : keys.entrySet()) {
+            added.append(keyHeader(key.getKey()));
+            for (String[] item : key.getValue())
+                added.append(item[0] != null ? "\"" + escape(item[0]) + "\"" : "@").append('=').append(item[1]).append('\n');
+        }
+        replaceRegion(text, text.length(), text.length(), added.toString());
+    }
+
+    private static String keyHeader(String key) {
+        // Wine writes the modification time as seconds since 1970 and as a FILETIME (100 ns ticks since 1601).
+        long ticks1601To1970 = 86400L * (369 * 365 + 89) * 10000000;
+        long millis = System.currentTimeMillis();
+        long fileTime = millis * 10_000L + ticks1601To1970;
+        return "\n["+escape(key)+"] "+(millis / 1000) +
+                String.format(Locale.ENGLISH, "\n#time=%x%08x", fileTime >>> 32, (int)fileTime)+"\n";
     }
 
     public void removeValue(String key, String name) {

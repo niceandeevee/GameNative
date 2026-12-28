@@ -518,6 +518,43 @@ class SteamInstallScriptRegistryTest {
     }
 
     @Test
+    fun write_addsNewKeysWholeAndKeepsTheRestOfTheHive() {
+        val systemReg = File(prefixDir, "system.reg")
+        val before = "WINE REGISTRY Version 2\n\n[Software\\\\A] 1\n#time=1\n\"kept\"=\"x\"\n"
+        systemReg.writeText(before)
+        fun entry(key: String, name: String?, type: SteamInstallScriptRegistry.ValueType, data: String) =
+            SteamInstallScriptRegistry.Entry(SteamInstallScriptRegistry.Hive.HKLM, key, name, type, data)
+        val string = SteamInstallScriptRegistry.ValueType.STRING
+        val dword = SteamInstallScriptRegistry.ValueType.DWORD
+
+        SteamInstallScriptRegistry.write(
+            prefixDir,
+            listOf(
+                entry("Software\\B", null, string, "C:\\a \"b\""),
+                entry("Software\\B", "n", dword, "16"),
+                entry("Software\\B", "N", dword, "17"),
+                entry("Software\\B", "bad", dword, "zz"),
+                entry("Software\\B", "e", SteamInstallScriptRegistry.ValueType.EXPAND_STRING, "%x%"),
+                entry("Software\\A", "added", dword, "2"),
+                entry("Software\\A\\Sub", "s", string, "t"),
+            ),
+        )
+
+        val text = systemReg.readText()
+        assertTrue(text, text.startsWith(before.trimEnd('\n')))
+        WineRegistryEditor(systemReg).use { editor ->
+            assertEquals("C:\\a \"b\"", editor.getStringValue("Software\\B", null))
+            assertEquals("%x%", editor.getExpandStringValue("Software\\B", "e"))
+            assertEquals(17, editor.getDwordValue("Software\\B", "N"))
+            assertEquals(null, editor.getDwordValue("Software\\B", "bad"))
+            assertEquals("x", editor.getStringValue("Software\\A", "kept"))
+            assertEquals(2, editor.getDwordValue("Software\\A", "added"))
+            assertEquals("t", editor.getStringValue("Software\\A\\Sub", "s"))
+        }
+        assertEquals(1, Regex("(?i)\"n\"=dword").findAll(text).count())
+    }
+
+    @Test
     fun writeRedistMarks_skipsPrefixWithoutSystemReg() {
         assertFalse(SteamInstallScriptRegistry.writeRedistMarks(prefixDir))
         assertFalse(File(prefixDir, "system.reg").exists())

@@ -616,7 +616,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             wasStopped = true
             // The FEX code cache compile runs only while the app is in front; what it does not finish
-            // is built on the booting screen before the next launch.
+            // goes on when the app is open again and no game runs.
             FexCodeCaches.onAppBackgrounded()
         }
         orientationSensorListener?.disable()

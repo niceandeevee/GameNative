@@ -203,6 +203,12 @@ jobs:
           OUT=$HOME/compiled-files-aarch64
           cd $OUT
           wget -q https://github.com/GameNative/bionic-prefix-files/raw/main/prefixPack-arm64ec-11.txz -O prefixPack.txz
+          sha256sum prefixPack.txz | cut -d' ' -f1 > share/wine/prefix-pack.sha256
+          # The same files, but unpacked about ten times faster on the phone
+          xz -dc prefixPack.txz | zstd -T0 -19 -o prefixPack.tzst && rm prefixPack.txz
+          # Raise this when a patch changes what a DLL registers (.rgs, DllRegisterServer): the app skips Wine's
+          # prefix update (18 s) when this, wine.inf, the pack and the source version are the same as before.
+          echo 0 > share/wine/prefix-number
           echo "${{ env.PROTON_TAG }} on Valve ${{ env.VALVE_COMMIT }} + GameNative tools/proton ($GITHUB_SHA)" > share/wine/build-commit
           cat > profile.json << EOF
           {
@@ -214,11 +220,11 @@ jobs:
             "wine": {
               "binPath": "bin",
               "libPath": "lib",
-              "prefixPack": "prefixPack.txz"
+              "prefixPack": "prefixPack.tzst"
             }
           }
           EOF
-          tar -I 'zstd -T0 -19' -cf "$GITHUB_WORKSPACE/$WCP" bin lib share prefixPack.txz profile.json
+          tar -I 'zstd -T0 -19' -cf "$GITHUB_WORKSPACE/$WCP" bin lib share prefixPack.tzst profile.json
           cd $GITHUB_WORKSPACE
           sha256sum "$WCP" | tee "$WCP.sha256"
           ls -la "$WCP"

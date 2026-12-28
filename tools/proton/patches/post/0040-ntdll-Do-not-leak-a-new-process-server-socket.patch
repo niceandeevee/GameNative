@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] ntdll: Don't leak a new process's server socket to others
+
+A process that another thread started at the same moment inherited the
+socket. When the new process then died before it reached the server, the
+server never noticed, and the thread that created it waited forever.
+---
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -565,6 +565,7 @@
+             }
+             argv = build_argv( &params->CommandLine, 2 );
+ 
++            fcntl( socketfd, F_SETFD, 0 );  /* only this process may keep it */
+             if (hybrid) hybrid_exec( hybrid, argv, socketfd, pe_info );
+             exec_wineloader( argv, socketfd, pe_info );
+             _exit(1);
+@@ -926,9 +927,10 @@
+         goto done;
+     }
+ 
+-    /* create the socket for the new process */
++    /* create the socket for the new process; a process that another thread starts right now must not inherit it,
++     * or the server doesn't notice when the new process dies early */
+ 
+-    if (socketpair( PF_UNIX, SOCK_STREAM, 0, socketfd ) == -1)
++    if (socketpair( PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, socketfd ) == -1)
+     {
+         status = STATUS_TOO_MANY_OPENED_FILES;
+         free( objattr );

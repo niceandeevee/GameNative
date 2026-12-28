@@ -1,0 +1,241 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] services: Start independent services at the same time.
+
+Every service was started and waited for one after the other. Services with a
+process of their own (PlugPlay, Eventlog) now start next to the boot drivers, and
+so does the winedevice process of the root devices' drivers; those drivers are
+still started last. A service finds its control pipe through its environment,
+because the registry value only names the one started last.
+---
+diff --git a/dlls/sechost/service.c b/dlls/sechost/service.c
+index 5161815190..f41efb4627 100644
+--- a/dlls/sechost/service.c
++++ b/dlls/sechost/service.c
+@@ -1576,6 +1576,15 @@ static WCHAR *service_get_pipe_name(void)
+     LONG ret;
+     DWORD type;
+ 
++    /* services.exe names the pipe itself when it starts several services at a time */
++    if ((len = GetEnvironmentVariableW( L"WINE_SERVICE_PIPE", NULL, 0 )))
++    {
++        if (!(name = malloc( len * sizeof(WCHAR) ))) return NULL;
++        GetEnvironmentVariableW( L"WINE_SERVICE_PIPE", name, len );
++        SetEnvironmentVariableW( L"WINE_SERVICE_PIPE", NULL );
++        return name;
++    }
++
+     ret = RegOpenKeyExW( HKEY_LOCAL_MACHINE,
+                          L"SYSTEM\\CurrentControlSet\\Control\\ServiceCurrent",
+                          0, KEY_QUERY_VALUE, &service_current_key );
+diff --git a/programs/services/services.c b/programs/services/services.c
+index 10a059df02..2102145baa 100644
+--- a/programs/services/services.c
++++ b/programs/services/services.c
+@@ -406,8 +406,101 @@ static BOOL is_root_pnp_service(HDEVINFO set, const struct service_entry *servic
+     return FALSE;
+ }
+ 
++static DWORD get_service_binary_path(const struct service_entry *service_entry, WCHAR **path);
++static DWORD get_winedevice_binary_path(struct service_entry *service_entry, WCHAR **path, BOOL *is_wow64);
++static DWORD add_winedevice_service(const struct service_entry *service, WCHAR *path, BOOL is_wow64,
++                                    struct service_entry **entry);
++
++struct parallel_start
++{
++    struct service_entry *service;
++    WCHAR                *group;      /* load order group of a winedevice process started ahead of its drivers */
++};
++
++static DWORD WINAPI parallel_start_proc(void *arg)
++{
++    struct parallel_start *start = arg;
++    DWORD err;
++
++    err = service_start(start->service, start->group != NULL, (const WCHAR **)&start->group);
++    if (err != ERROR_SUCCESS)
++        WINE_FIXME("Auto-start service %s failed to start: %ld\n",
++                   wine_dbgstr_w(start->service->name), err);
++    release_service(start->service);
++    free(start->group);
++    free(start);
++    return 0;
++}
++
++/* start a service in a thread of its own, or right here if that fails; takes over the reference */
++static HANDLE start_service_in_parallel(struct service_entry *service, WCHAR *group)
++{
++    struct parallel_start *start;
++    HANDLE thread;
++
++    if (!(start = malloc(sizeof(*start))))
++    {
++        release_service(service);
++        free(group);
++        return NULL;
++    }
++    start->service = service;
++    start->group = group;
++    if (!(thread = CreateThread(NULL, 0, parallel_start_proc, start, 0, NULL)))
++        parallel_start_proc(start);
++    return thread;
++}
++
++static BOOL is_driver(const struct service_entry *service)
++{
++    return service->config.dwServiceType == SERVICE_KERNEL_DRIVER ||
++           service->config.dwServiceType == SERVICE_FILE_SYSTEM_DRIVER;
++}
++
++/* The drivers of root devices are started last and get a winedevice process of their own. Create it while the
++ * other services start; service_start_process() finds it by its load order group. */
++static HANDLE prestart_winedevice(struct service_entry **services, unsigned int count)
++{
++    struct service_entry *service = NULL, *winedevice;
++    unsigned int i, j;
++    BOOL is_wow64 = FALSE;
++    WCHAR *path, *group;
++    DWORD err;
++
++    for (i = 0; i < count; i++)
++    {
++        service = services[i];
++        if (service->config.dwStartType > SERVICE_AUTO_START && !service->delayed_autostart &&
++            is_driver(service) && service->config.lpLoadOrderGroup) break;
++    }
++    if (i == count) return NULL;
++    for (j = 0; j < i; j++)
++        if (is_driver(services[j]) && services[j]->config.lpLoadOrderGroup &&
++            !lstrcmpW(services[j]->config.lpLoadOrderGroup, service->config.lpLoadOrderGroup)) return NULL;
++
++    service_lock(service);
++    if (!(err = get_service_binary_path(service, &path)))
++    {
++        if (!(err = get_winedevice_binary_path(service, &path, &is_wow64)))
++            err = add_winedevice_service(service, path, is_wow64, &winedevice);
++        free(path);
++    }
++    group = wcsdup(service->config.lpLoadOrderGroup);
++    service_unlock(service);
++    if (err != ERROR_SUCCESS)
++    {
++        free(group);
++        return NULL;
++    }
++    return start_service_in_parallel(winedevice, group);
++}
++
++/* Drivers are started one after the other. Services with a process of their own, which don't depend on
++ * them, start meanwhile, and everything is there before the drivers of root devices look for their devices. */
+ static void scmdatabase_autostart_services(struct scmdatabase *db)
+ {
++    HANDLE threads[MAXIMUM_WAIT_OBJECTS];
++    unsigned int thread_count = 0;
+     struct service_entry **services_list;
+     unsigned int i = 0;
+     unsigned int size = 32;
+@@ -449,6 +542,8 @@ static void scmdatabase_autostart_services(struct scmdatabase *db)
+     qsort(services_list, size, sizeof(services_list[0]), compare_service);
+     scmdatabase_lock_startup(db, INFINITE);
+ 
++    if ((threads[0] = prestart_winedevice(services_list, size))) thread_count++;
++
+     for (i = 0; i < size; i++)
+     {
+         DWORD err;
+@@ -459,12 +554,25 @@ static void scmdatabase_autostart_services(struct scmdatabase *db)
+             services_list[delayed_cnt++] = service;
+             continue;
+         }
++        if (service->config.dwStartType <= SERVICE_AUTO_START && !is_driver(service) &&
++            thread_count < ARRAY_SIZE(threads))
++        {
++            if ((threads[thread_count] = start_service_in_parallel(service, NULL))) thread_count++;
++            continue;
++        }
++        if (service->config.dwStartType > SERVICE_AUTO_START && thread_count)
++        {
++            WaitForMultipleObjects(thread_count, threads, TRUE, INFINITE);
++            while (thread_count) CloseHandle(threads[--thread_count]);
++        }
+         err = service_start(service, 0, NULL);
+         if (err != ERROR_SUCCESS)
+             WINE_FIXME("Auto-start service %s failed to start: %ld\n",
+                        wine_dbgstr_w(service->name), err);
+         release_service(service);
+     }
++    if (thread_count) WaitForMultipleObjects(thread_count, threads, TRUE, INFINITE);
++    while (thread_count) CloseHandle(threads[--thread_count]);
+ 
+     scmdatabase_unlock_startup(db);
+ 
+@@ -754,7 +862,8 @@ void service_unlock(struct service_entry *service)
+     LeaveCriticalSection(&service->db->cs);
+ }
+ 
+-/* only one service started at a time, so there is no race on the registry
++/* called with the lock held; a service started at the same time as others gets
++ * the name in its environment (see create_service_environment), so there is no race on the registry
+  * value here */
+ static LPWSTR service_get_pipe_name(void)
+ {
+@@ -909,6 +1018,25 @@ error:
+     return ERROR_NOT_ENOUGH_SERVER_MEMORY;
+ }
+ 
++/* the services' environment, plus the pipe the new process has to connect to */
++static WCHAR *create_service_environment(const WCHAR *pipe_name)
++{
++    static const WCHAR prefix[] = L"WINE_SERVICE_PIPE=";
++    const WCHAR *end = environment;
++    size_t len, var_len;
++    WCHAR *ret;
++
++    if (!environment) return NULL;
++    while (*end) end += wcslen(end) + 1;
++    len = end + 1 - (const WCHAR *)environment;
++    var_len = ARRAY_SIZE(prefix) + wcslen(pipe_name);
++    if (!(ret = malloc((var_len + len) * sizeof(WCHAR)))) return NULL;
++    wcscpy(ret, prefix);
++    wcscat(ret, pipe_name);
++    memcpy(ret + var_len, environment, len * sizeof(WCHAR));
++    return ret;
++}
++
+ static DWORD service_start_process(struct service_entry *service_entry, struct process_entry **new_process,
+                                    BOOL *shared_process)
+ {
+@@ -917,7 +1045,7 @@ static DWORD service_start_process(struct service_entry *service_entry, struct p
+     STARTUPINFOW si;
+     BOOL is_wow64 = FALSE;
+     HANDLE token;
+-    WCHAR *path;
++    WCHAR *path, *pipe_name, *env;
+     DWORD err;
+     BOOL r;
+ 
+@@ -1012,7 +1140,8 @@ found:
+         return ERROR_SUCCESS;
+     }
+ 
+-    if ((err = process_create(service_get_pipe_name(), &process)))
++    pipe_name = service_get_pipe_name();
++    if ((err = process_create(pipe_name, &process)))
+     {
+         WINE_ERR("failed to create process object for %s, error = %lu\n",
+                  wine_dbgstr_w(service_entry->name), err);
+@@ -1068,9 +1197,12 @@ found:
+     service_entry->process = grab_process(process);
+     service_entry->shared_process = *shared_process = FALSE;
+     process->use_count++;
++    env = create_service_environment(pipe_name);
+     service_unlock(service_entry);
+ 
+-    r = CreateProcessW(NULL, path, NULL, NULL, FALSE, CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS, environment, NULL, &si, &pi);
++    r = CreateProcessW(NULL, path, NULL, NULL, FALSE, CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS,
++                       env ? env : environment, NULL, &si, &pi);
++    free(env);
+     free(path);
+     if (!r)
+     {
