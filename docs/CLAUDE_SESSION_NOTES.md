@@ -250,8 +250,11 @@ Short state so a lost conversation context costs one file read, not a transcript
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.
 - First start after a Proton update took 36 s, 18 s of it Wine's prefix update. It is skipped when source version, prefix pack, wine.inf
   and `share/wine/prefix-number` are the same (ContainerOverlayMigrator). Raise that number in the workflow when a patch changes what a
-  DLL registers. Known, open: Wine can't register 201 64-bit COM DLLs because an x64 `atl100.dll` sits in system32.
+  DLL registers. That update logs 201
+  "failed to create IRegistrar" (an x64 `atl100.dll` sits in system32): harmless, the prefix pack already has the 64-bit COM classes.
 - `winhandler-arm64.exe` (tools/winhandler, own source) only starts plain x86/x64 programs: started from ARM64, Wine's cmd and msiexec run
   as ARM64, which batch files and x64 installers can fail on.
 - Checked for Axis & Allies and left out, no gain: its own log off, model checks off, a cache of file lookups. Its lock signals already skip
   the lock.
+- Emulated Wine starts (qemu-user on x86-64) need `QEMU_RESERVED_VA=0x8000000000`: without it about 1 process in 512 dies, because
+  wine-preloader reserves addresses where qemu's own stack happens to be. Patch 0036 needs 0040: a child that dies early hung the start.
