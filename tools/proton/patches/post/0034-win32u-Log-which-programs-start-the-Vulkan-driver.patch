@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] win32u: Log which programs start the Vulkan driver
+
+---
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -5231,6 +5231,12 @@
+     LOAD_FUNCPTR( vkGetInstanceProcAddr );
+ #undef LOAD_FUNCPTR
+ 
++#ifdef __ANDROID__
++    /* starting the driver takes 0.2 s or more, so say which program did */
++    fprintf( stderr, "vulkan: driver started for %s\n",
++             debugstr_us( &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName ) );
++#endif
++
+     driver_funcs = &lazydrv_funcs;
+     vulkan_funcs.p_vkGetInstanceProcAddr = p_vkGetInstanceProcAddr;
+     vulkan_funcs.p_vkGetDeviceProcAddr = p_vkGetDeviceProcAddr;

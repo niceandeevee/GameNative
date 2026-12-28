@@ -78,8 +78,14 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      them again for every text.
    - 0030 (ours): `WINE_GDIPLUS_NO_FALLBACK_FONTS=1` makes GDI+ use only the font asked for, and remembers the size of a
      character that font doesn't have. Other alphabets may not show then. Set for Axis & Allies (2004) only.
+   - 0031 (ours): text calls keep the font shaping caches they use, one per call at a time. Two threads that drew Hebrew
+     or Arabic in the same font crashed or hung before.
+   - 0033 (ours): the server says why the userspace ntsync region can't be used.
+   - 0034 (ours): logs which programs start the Vulkan driver.
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
-   - Adds `ntsync_init_fd()`.
+   - Adds `ntsync_init_fd()`. It doesn't `flock()` the fd: Android doesn't let apps lock a memfd, which left tuned-6 to
+     tuned-11 on slow server-side synchronization. A failed start is no longer remembered, so the file still works then.
+     The log must say "using userspace ntsync (memfd region)".
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and
      `panic = "abort"`. Every export is `extern "C"` with no `catch_unwind`, so
      a panic already aborts at the FFI boundary.

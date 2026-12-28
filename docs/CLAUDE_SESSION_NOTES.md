@@ -227,6 +227,11 @@ Short state so a lost conversation context costs one file read, not a transcript
   (tuned-11) shares it. Reproduced and checked with the official demo. Missing fonts (GulimChe, Arial) were not the cause.
   It measures 65,531 characters in four fonts while loading (26 of 37 s on the phone); Proton patches 0029 and 0030
   (tuned-12) take the demo from 41 s to 4 s here, menus unchanged. Not yet timed on the phone.
+- Every log from tuned-6 to tuned-11 says "using server-side synchronization"; stock Proton's say "using userspace ntsync".
+  Our memfd region (patch 0006) failed at `flock()`, and the library kept that error, so the file wasn't tried. Fixed in
+  tuned-12, not yet confirmed on the phone. `WINE_NTSYNC_MEMFD=0` uses the file, `PROTON_NO_NTSYNC=1` goes back to the server.
+- `wine explorer.exe` still went through start.exe: Wine's loader only looks in the current folder. Now with its full path.
+- A new Proton takes Mono from the base prefix of an older one (`WineMono.donorFor`) instead of running msiexec (7.7 s).
 - Picture frozen, sound goes on (Axis & Allies, 2026-12-27 19:53): "Too many open files" in the app. `libgamenative_drm.so`
   (prebuilt, no source here) leaves files open for every cursor image on gamescope's cursor layer, and the game's cursor is
   animated. That game now has the software cursor; for all others `GameFileLog` counts the app's open files every 5 s and

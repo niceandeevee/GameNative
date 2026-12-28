@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] server: Say why the userspace ntsync region fails
+
+The region in a memfd failed on Android without a message, and all waits went
+through the server.
+---
+diff --git a/server/inproc_sync.c b/server/inproc_sync.c
+index f358f2921f..2780a9bd90 100644
+--- a/server/inproc_sync.c
++++ b/server/inproc_sync.c
+@@ -85,16 +85,19 @@ static int init_userspace_region(void)
+         fd = syscall( __NR_memfd_create, "wine-ntsync", 1 /* MFD_CLOEXEC */ );
+         if (fd >= 0)
+         {
+-            if (!ntsync_init_fd( fd ))
++            int ret = ntsync_init_fd( fd );
++            if (!ret)
+             {
+                 ntsync_region_fd = fd;
+                 return 0;
+             }
++            fprintf( stderr, "ntsync: can't use a memfd region (error %d), trying a file.\n", -ret );
+             close( fd );
+         }
+ #endif
+     }
+-    return ntsync_init( NULL );
++    if ((fd = ntsync_init( NULL ))) fprintf( stderr, "ntsync: can't use a file region (error %d).\n", -fd );
++    return fd;
+ }
+ 
+ static int create_ntsync_event( const struct ntsync_event_args *args )

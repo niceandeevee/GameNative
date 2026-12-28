@@ -1,0 +1,279 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] gdi32: Keep the shaping caches text calls use
+
+Every call that drew or measured text loaded the font's shaping tables again.
+Two threads that did so for the same font at once shared a half-filled cache
+and corrupted the list of caches, which crashed or hung them. A call now has
+one of the kept caches for itself.
+---
+diff --git a/dlls/gdi32/gdi32.spec b/dlls/gdi32/gdi32.spec
+index 207549ff82..efe123be9a 100644
+--- a/dlls/gdi32/gdi32.spec
++++ b/dlls/gdi32/gdi32.spec
+@@ -517,7 +517,7 @@
+ @ stdcall RectInRegion(long ptr) NtGdiRectInRegion
+ @ stdcall RectVisible(long ptr) NtGdiRectVisible
+ @ stdcall Rectangle(long long long long long)
+-@ stdcall RemoveFontMemResourceEx(ptr) NtGdiRemoveFontMemResourceEx
++@ stdcall RemoveFontMemResourceEx(ptr)
+ @ stdcall RemoveFontResourceA(str)
+ @ stdcall RemoveFontResourceExA(str long ptr)
+ @ stdcall RemoveFontResourceExW(wstr long ptr)
+diff --git a/dlls/gdi32/gdi_private.h b/dlls/gdi32/gdi_private.h
+index ee94e5e3b6..c9cca0641f 100644
+--- a/dlls/gdi32/gdi_private.h
++++ b/dlls/gdi32/gdi_private.h
+@@ -298,4 +298,9 @@ static inline int get_dib_info_size( const BITMAPINFO *info, UINT coloruse )
+ 
+ extern HMODULE gdi32_module;
+ 
++/* uniscribe/usp10.c */
++extern void *acquire_shape_cache( HDC hdc );
++extern void release_shape_cache( void *cache );
++extern void font_resources_changed(void);
++
+ #endif /* __WINE_GDI_PRIVATE_H */
+diff --git a/dlls/gdi32/text.c b/dlls/gdi32/text.c
+index 9933a3bd3f..3a8f2ed4c4 100644
+--- a/dlls/gdi32/text.c
++++ b/dlls/gdi32/text.c
+@@ -629,6 +629,8 @@ static BOOL BIDI_Reorder( HDC hDC,               /* [in] Display DC */
+             if (!(dwWineGCP_Flags & WINE_GCPW_DISABLE_REORDERING))
+                 ScriptLayout(nItems, runOrder, visOrder, NULL);
+ 
++            if (!psc) psc = acquire_shape_cache( hDC );
++
+             for (j = 0; j < nItems; j++)
+             {
+                 const WCHAR *text;
+@@ -733,7 +735,7 @@ cleanup:
+     HeapFree(GetProcessHeap(), 0, run_glyphs);
+     HeapFree(GetProcessHeap(), 0, pwLogClust);
+     HeapFree(GetProcessHeap(), 0, psva);
+-    ScriptFreeCache(&psc);
++    release_shape_cache( psc );
+     return ret;
+ }
+ 
+@@ -2601,6 +2603,7 @@ static int add_font_resource( const WCHAR *str, DWORD flags, void *dv )
+         /* try as system font */
+         ret = NtGdiAddFontResourceW( str, lstrlenW( str ) + 1, 1, flags, 0, dv );
+     }
++    if (ret) font_resources_changed();
+     return ret;
+ }
+ 
+@@ -2636,6 +2639,7 @@ static int remove_font_resource( const WCHAR *str, DWORD flags, void *dv )
+         /* try as system font */
+         ret = NtGdiRemoveFontResourceW( str, lstrlenW( str ) + 1, 1, flags, 0, dv );
+     }
++    if (ret) font_resources_changed();
+     return ret;
+ }
+ 
+@@ -2671,7 +2675,21 @@ BOOL WINAPI GetFontResourceInfoW( const WCHAR *str, DWORD *size, void *buffer, D
+  */
+ HANDLE WINAPI AddFontMemResourceEx( void *ptr, DWORD size, void *dv, DWORD *count )
+ {
+-    return NtGdiAddFontMemResourceEx( ptr, size, dv, 0, count );
++    HANDLE ret = NtGdiAddFontMemResourceEx( ptr, size, dv, 0, count );
++
++    if (ret) font_resources_changed();
++    return ret;
++}
++
++/***********************************************************************
++ *           RemoveFontMemResourceEx    (GDI32.@)
++ */
++BOOL WINAPI RemoveFontMemResourceEx( HANDLE handle )
++{
++    BOOL ret = NtGdiRemoveFontMemResourceEx( handle );
++
++    if (ret) font_resources_changed();
++    return ret;
+ }
+ 
+ #define NE_FFLAGS_LIBMODULE     0x8000
+diff --git a/dlls/gdi32/uniscribe/usp10.c b/dlls/gdi32/uniscribe/usp10.c
+index 2880a5f143..b9f0cfad88 100644
+--- a/dlls/gdi32/uniscribe/usp10.c
++++ b/dlls/gdi32/uniscribe/usp10.c
+@@ -777,11 +777,47 @@ static inline BOOL set_cache_glyph_widths(SCRIPT_CACHE *psc, WORD glyph, ABC *ab
+     return TRUE;
+ }
+ 
++static ScriptCache *create_script_cache(HDC hdc, const LOGFONTW *lf, HRESULT *hr)
++{
++    ScriptCache *sc;
++    unsigned size;
++
++    if (!(sc = calloc(1, sizeof(ScriptCache))))
++    {
++        *hr = E_OUTOFMEMORY;
++        return NULL;
++    }
++    if (!GetTextMetricsW(hdc, &sc->tm))
++    {
++        free(sc);
++        *hr = E_INVALIDARG;
++        return NULL;
++    }
++    size = GetOutlineTextMetricsW(hdc, 0, NULL);
++    if (size)
++    {
++        sc->otm = malloc(size);
++        sc->otm->otmSize = size;
++        GetOutlineTextMetricsW(hdc, size, sc->otm);
++    }
++    sc->sfnt = (NtGdiGetFontData(hdc, MS_MAKE_TAG('h','e','a','d'), 0, NULL, 0) != GDI_ERROR);
++    if (!set_cache_font_properties(hdc, sc))
++    {
++        free(sc);
++        *hr = E_INVALIDARG;
++        return NULL;
++    }
++    sc->lf = *lf;
++    sc->refcount = 1;
++    return sc;
++}
++
+ static HRESULT init_script_cache(const HDC hdc, SCRIPT_CACHE *psc)
+ {
+     ScriptCache *sc;
+     unsigned size;
+     LOGFONTW lf;
++    HRESULT hr;
+ 
+     if (!psc) return E_INVALIDARG;
+     if (*psc) return S_OK;
+@@ -808,27 +844,7 @@ static HRESULT init_script_cache(const HDC hdc, SCRIPT_CACHE *psc)
+     }
+     LeaveCriticalSection(&cs_script_cache);
+ 
+-    if (!(sc = calloc(1, sizeof(ScriptCache)))) return E_OUTOFMEMORY;
+-    if (!GetTextMetricsW(hdc, &sc->tm))
+-    {
+-        free(sc);
+-        return E_INVALIDARG;
+-    }
+-    size = GetOutlineTextMetricsW(hdc, 0, NULL);
+-    if (size)
+-    {
+-        sc->otm = malloc(size);
+-        sc->otm->otmSize = size;
+-        GetOutlineTextMetricsW(hdc, size, sc->otm);
+-    }
+-    sc->sfnt = (NtGdiGetFontData(hdc, MS_MAKE_TAG('h','e','a','d'), 0, NULL, 0) != GDI_ERROR);
+-    if (!set_cache_font_properties(hdc, sc))
+-    {
+-        free(sc);
+-        return E_INVALIDARG;
+-    }
+-    sc->lf = lf;
+-    sc->refcount = 1;
++    if (!(sc = create_script_cache(hdc, &lf, &hr))) return hr;
+     *psc = sc;
+ 
+     EnterCriticalSection(&cs_script_cache);
+@@ -838,9 +854,10 @@ static HRESULT init_script_cache(const HDC hdc, SCRIPT_CACHE *psc)
+         if (sc != *psc && !memcmp(&sc->lf, &lf, sizeof(lf)))
+         {
+             /* Another thread won the race. Use their cache instead of ours */
+-            list_remove(&sc->entry);
++            list_remove(&((ScriptCache *)*psc)->entry);
+             sc->refcount++;
+             LeaveCriticalSection(&cs_script_cache);
++            free(((ScriptCache *)*psc)->otm);
+             free(*psc);
+             *psc = sc;
+             return S_OK;
+@@ -851,6 +868,75 @@ static HRESULT init_script_cache(const HDC hdc, SCRIPT_CACHE *psc)
+     return S_OK;
+ }
+ 
++/* gdi32 shapes the text of every call that draws or measures. Loading the font's tables each time is slow,
++ * so the last caches it used are kept. Only glyph lookups are taken from them: widths depend on the DC, so
++ * they aren't in script_cache_list, where ScriptPlace() would find them. */
++static ScriptCache *shape_caches[8]; /* most recently used first */
++static LONG font_generation;
++
++void *acquire_shape_cache(HDC hdc)
++{
++    LONG generation = ReadAcquire(&font_generation);
++    ScriptCache *sc = NULL;
++    unsigned int i, size;
++    LOGFONTW lf;
++    HRESULT hr;
++
++    if (!GetObjectW(GetCurrentObject(hdc, OBJ_FONT), sizeof(lf), &lf)) return NULL;
++    size = lstrlenW(lf.lfFaceName);
++    memset(lf.lfFaceName + size, 0, sizeof(lf.lfFaceName) - size * sizeof(WCHAR));
++
++    EnterCriticalSection(&cs_script_cache);
++    for (i = 0; i < ARRAY_SIZE(shape_caches) && shape_caches[i]; i++)
++    {
++        if (memcmp(&shape_caches[i]->lf, &lf, sizeof(lf))) continue;
++        sc = shape_caches[i];
++        memmove(shape_caches + i, shape_caches + i + 1, (ARRAY_SIZE(shape_caches) - i - 1) * sizeof(*shape_caches));
++        shape_caches[ARRAY_SIZE(shape_caches) - 1] = NULL;
++        break;
++    }
++    LeaveCriticalSection(&cs_script_cache);
++
++    if (sc)
++    {
++        if (sc->font_generation == generation) return sc;
++        ScriptFreeCache((SCRIPT_CACHE *)&sc);
++    }
++    if ((sc = create_script_cache(hdc, &lf, &hr)))
++    {
++        list_init(&sc->entry);
++        sc->font_generation = generation;
++    }
++    return sc;
++}
++
++void release_shape_cache(void *cache)
++{
++    SCRIPT_CACHE oldest;
++
++    if (!cache) return;
++    if (!list_empty(&((ScriptCache *)cache)->entry))
++    {
++        /* acquire_shape_cache() failed, and shaping made a shared one */
++        ScriptFreeCache(&cache);
++        return;
++    }
++
++    EnterCriticalSection(&cs_script_cache);
++    oldest = shape_caches[ARRAY_SIZE(shape_caches) - 1];
++    memmove(shape_caches + 1, shape_caches, (ARRAY_SIZE(shape_caches) - 1) * sizeof(*shape_caches));
++    shape_caches[0] = cache;
++    LeaveCriticalSection(&cs_script_cache);
++
++    ScriptFreeCache(&oldest);
++}
++
++/* the same LOGFONT may select another font from now on */
++void font_resources_changed(void)
++{
++    InterlockedIncrement(&font_generation);
++}
++
+ static WCHAR mirror_char( WCHAR ch )
+ {
+     extern const WCHAR wine_mirror_map[];
+diff --git a/dlls/gdi32/uniscribe/usp10_internal.h b/dlls/gdi32/uniscribe/usp10_internal.h
+index d14464796c..e9fc43f3f4 100644
+--- a/dlls/gdi32/uniscribe/usp10_internal.h
++++ b/dlls/gdi32/uniscribe/usp10_internal.h
+@@ -207,6 +207,7 @@ typedef struct {
+ 
+     OPENTYPE_TAG userScript;
+     OPENTYPE_TAG userLang;
++    LONG font_generation;
+ } ScriptCache;
+ 
+ typedef struct _scriptData
