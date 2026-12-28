@@ -129,6 +129,15 @@ class GameFileLogTest {
     }
 
     @Test
+    fun `reads how many files the app may have open`() {
+        val limits = "Limit                     Soft Limit           Hard Limit           Units     \n" +
+            "Max open files            32768                65536                files     \n"
+        assertEquals(32768, GameFileLog.maxOpenFiles(limits))
+        assertEquals(1024, GameFileLog.maxOpenFiles(limits.replace("32768", "1024 ")))
+        assertEquals(32768, GameFileLog.maxOpenFiles(""))
+    }
+
+    @Test
     fun `names programs that the linker started`() {
         assertEquals("explorer.exe", GameFileLog.processName("explorer.exe\n", "C:\\windows\\explorer.exe\u0000"))
         assertEquals("wineserver", GameFileLog.processName("linker64\n", "/system/bin/linker64\u0000/data/x/bin/wineserver\u0000"))

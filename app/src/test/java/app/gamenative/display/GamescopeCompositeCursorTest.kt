@@ -33,13 +33,24 @@ class GamescopeCompositeCursorTest {
     }
 
     @Test
-    fun removes_a_script_left_from_an_earlier_launch_when_off() {
+    fun replaces_the_script_by_the_guard_when_off() {
         val home = tmp.newFolder("home")
         GamescopeSettings.syncCompositeCursorScript(container("1"), home)
-        assertFalse(GamescopeSettings.syncCompositeCursorScript(container("0"), home))
-        assertFalse(script(home).exists())
-        assertFalse(GamescopeSettings.syncCompositeCursorScript(container(null), home))
-        assertFalse(GamescopeSettings.syncCompositeCursorScript(null, home))
+        for (container in listOf(container("0"), container(null), null)) {
+            assertFalse(GamescopeSettings.syncCompositeCursorScript(container, home))
+            assertTrue(script(home).readText().contains("io.open(\"${home.path}/.config/gamescope/gamenative-software-cursor\""))
+        }
+    }
+
+    @Test
+    fun asks_a_running_session_once_and_starts_the_next_one_afresh() {
+        val home = tmp.newFolder("home")
+        assertFalse(GamescopeSettings.switchToCompositeCursor(home))
+        GamescopeSettings.syncCompositeCursorScript(container("0"), home)
+        assertTrue(GamescopeSettings.switchToCompositeCursor(home))
+        assertFalse(GamescopeSettings.switchToCompositeCursor(home))
+        GamescopeSettings.syncCompositeCursorScript(container("0"), home)
+        assertTrue(GamescopeSettings.switchToCompositeCursor(home))
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
+import app.gamenative.display.GamescopeSettings
 import com.winlator.container.Container
 import com.winlator.core.AppUtils
 import com.winlator.core.DXVKHelper
@@ -355,6 +356,11 @@ object GameFileLog {
             "; already running: ${processes.joinToString().ifEmpty { "nothing" }}"
     }
 
+    /** The soft limit in /proc/pid/limits; Android's usual one when it can't be read. */
+    internal fun maxOpenFiles(limits: String): Int =
+        limits.lineSequence().firstOrNull { it.startsWith("Max open files") }
+            ?.split(MAPS_SEPARATOR)?.getOrNull(3)?.toIntOrNull() ?: 32768
+
     private fun watch(context: Context, appId: String) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
         val myPid = android.os.Process.myPid()
@@ -363,6 +369,8 @@ object GameFileLog {
         var lowestFree = Long.MAX_VALUE
         var lowLogged = false
         var round = 0
+        val home = File(context.filesDir, "imagefs/home/xuser")
+        val openFilesLimit = maxOpenFiles(readProc(myPid, "limits"))
         val firstPids = runningPids()
         val start = lookAtMemory(myPid, firstPids)
         append(context, "$appId ${startText(start, myPid, firstPids)}")
@@ -413,6 +421,10 @@ object GameFileLog {
                     if (round % SPACE_ROUNDS == 0 && private >= SPACE_MIN_PRIVATE) lookAtAddressSpace(context, appId, pid, seen)
                 }
                 if (round > 0 && round % MEMORY_ROUNDS == 0) lookAgain(pids)
+                val openFiles = File("/proc/self/fd").list()?.size ?: 0
+                if (openFiles > openFilesLimit / 2 && GamescopeSettings.switchToCompositeCursor(home)) {
+                    append(context, "$appId the app has $openFiles of $openFilesLimit files open: switched to the software cursor")
+                }
                 round++
                 // Written now: when Android ends the app, nothing below runs.
                 if (free in 1 until LOW_MEMORY_BYTES && !lowLogged) {

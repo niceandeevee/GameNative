@@ -74,7 +74,7 @@ Short state so a lost conversation context costs one file read, not a transcript
 ## CPU-limited games (2026-12-23)
 
 - `SpeedDefaultsUpdate` (once per container and once for the saved defaults; extra/pref `speedDefaultsUpdate`): Proton
-  `proton-11.0-3-arm64ec-tuned-11` (containers on tuned-7 to 10 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-3`, built-in FEX presets slower than
+  `proton-11.0-3-arm64ec-tuned-12` (containers on tuned-7 to 11 move once, `tunedProtonUpdate`), DXVK 2.6/2.7 -> `2.7.1-gplasync-arm64ec-tuned-3`, built-in FEX presets slower than
   Performance -> Performance, an "every core" CPU list -> unset. Waits for a network. Later choices stay.
   It runs on the stored container before the launch reads it, and only after the new Proton and DXVK are installed;
   a failed download leaves the container as it was. Settings changed while it waits are kept (`speedDefaultsKept`).
@@ -225,4 +225,10 @@ Short state so a lost conversation context costs one file read, not a transcript
   the GPU's memory at 5573 MB. It takes video memory until refused; fixed with a 512 MB limit and `d3d9.memoryTrackTest`.
   Its menu buttons were blank because Wine's GDI+ copied the DIB it was given and drew on the copy; Proton patch 0028
   (tuned-11) shares it. Reproduced and checked with the official demo. Missing fonts (GulimChe, Arial) were not the cause.
+  It measures 65,531 characters in four fonts while loading (26 of 37 s on the phone); Proton patches 0029 and 0030
+  (tuned-12) take the demo from 41 s to 4 s here, menus unchanged. Not yet timed on the phone.
+- Picture frozen, sound goes on (Axis & Allies, 2026-12-27 19:53): "Too many open files" in the app. `libgamenative_drm.so`
+  (prebuilt, no source here) leaves files open for every cursor image on gamescope's cursor layer, and the game's cursor is
+  animated. That game now has the software cursor; for all others `GameFileLog` counts the app's open files every 5 s and
+  at half the limit has the gamescope script (`cursorGuardLua`) switch to it.
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.

@@ -56,7 +56,7 @@ object GamescopeSettings {
      * the number branch covers a build that registers it as an integer.
      */
     val COMPOSITE_CURSOR_LUA = """
-        |-- Written by GameNative when "Software Cursor (Gamescope)" is on for this container; removed when it is off.
+        |-- Written by GameNative when "Software Cursor (Gamescope)" is on for this container.
         |local function off(v) if type(v) == "number" then return 0 end return false end
         |local function on(v) return v == true or (type(v) == "number" and v ~= 0) end
         |-- util.lua's info() is not loaded on device (its scripts dir is not searched), so log directly.
@@ -72,21 +72,58 @@ object GamescopeSettings {
         |end)
         |""".trimMargin()
 
+    /** The app creates this file, next to the scripts folder, to have [cursorGuardLua] switch the cursor. */
+    private const val CURSOR_SWITCH_FILE = ".config/gamescope/gamenative-software-cursor"
+
     /**
-     * Writes or removes the composite-cursor script under [home]`/.config/gamescope/scripts`, where gamescope
-     * loads user scripts from. [home] is the container's home (the `home/xuser` link), so the script only
-     * reaches the container that asks for it. Returns true when the script is in place afterwards.
+     * For containers that keep the cursor layer: turns it off once [switchFile] exists, for the rest of the
+     * session. Every cursor image shown on that layer leaves files open in the app, and an animated cursor uses up
+     * all that Android allows within minutes: no new picture gets through then, while the sound goes on (Axis &
+     * Allies, 2026-12-27). A cursor painted into the frame has no such images.
+     */
+    internal fun cursorGuardLua(switchFile: File) = """
+        |-- Written by GameNative at every start.
+        |local function off(v) if type(v) == "number" then return 0 end return false end
+        |local function on(v) return v == true or (type(v) == "number" and v ~= 0) end
+        |local cv = gamescope.convars.drm_cursor_plane
+        |local frames, switched = 0, false
+        |gamescope.hook("OnPostPaint", function()
+        |    if not switched then
+        |        frames = frames + 1
+        |        if frames < 60 then return end
+        |        frames = 0
+        |        local file = io.open("${switchFile.path}", "r")
+        |        if not file then return end
+        |        file:close()
+        |        switched = true
+        |        gamescope.log(gamescope.log_priority.info, "GameNative: too many open files, the cursor is composited from now on")
+        |    end
+        |    if on(cv.value) then cv.value = off(cv.value) end
+        |end)
+        |""".trimMargin()
+
+    /**
+     * Writes the cursor script under [home]`/.config/gamescope/scripts`, where gamescope loads user scripts from:
+     * [COMPOSITE_CURSOR_LUA] for a container that asks for it, [cursorGuardLua] for any other. [home] is the
+     * container's home (the `home/xuser` link). Returns true when the cursor is composited from the start.
      */
     @JvmStatic
     fun syncCompositeCursorScript(container: Container?, home: File): Boolean {
         val script = File(home, ".config/gamescope/scripts/$COMPOSITE_CURSOR_SCRIPT")
-        if (container?.getExtra(EXTRA_COMPOSITE_CURSOR, "") != "1") {
-            if (script.exists()) script.delete()
-            return false
-        }
+        val switchFile = File(home, CURSOR_SWITCH_FILE)
+        switchFile.delete()
+        val composite = container?.getExtra(EXTRA_COMPOSITE_CURSOR, "") == "1"
+        val lua = if (composite) COMPOSITE_CURSOR_LUA else cursorGuardLua(switchFile)
         script.parentFile?.mkdirs()
-        if (!script.isFile || script.readText() != COMPOSITE_CURSOR_LUA) script.writeText(COMPOSITE_CURSOR_LUA)
-        return true
+        if (!script.isFile || script.readText() != lua) script.writeText(lua)
+        return composite
+    }
+
+    /** Asks the running session to paint the cursor itself. True when that is new, false when it was asked before. */
+    fun switchToCompositeCursor(home: File): Boolean {
+        val switchFile = File(home, CURSOR_SWITCH_FILE)
+        // Without the folder there is no gamescope session
+        return switchFile.parentFile?.isDirectory == true && runCatching { switchFile.createNewFile() }.getOrDefault(false)
     }
 
     const val GUEST_GL_ZINK = "zink"
