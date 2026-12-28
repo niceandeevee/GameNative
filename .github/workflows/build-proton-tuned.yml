@@ -25,9 +25,9 @@ env:
   VALVE_COMMIT: 99e19772ac5575219e0ec8fd2ba473742a7642b7
   NTSYNC_REF: v0.2.0
   VERSION_NAME: 11.0-3-arm64ec-tuned
-  VERSION_CODE: 11
-  RELEASE_TAG: proton-11.0-3-arm64ec-11-tuned
-  WCP: proton-11.0-3-arm64ec-11-tuned.wcp
+  VERSION_CODE: 12
+  RELEASE_TAG: proton-11.0-3-arm64ec-12-tuned
+  WCP: proton-11.0-3-arm64ec-12-tuned.wcp
 
 jobs:
   build:

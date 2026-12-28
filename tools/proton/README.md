@@ -3,8 +3,8 @@
 `.github/workflows/build-proton-tuned.yml` builds GameNative/proton-wine at tag `proton-11.0-3-20261222`, moved
 onto a newer Valve commit (`experimental_11.0`, 99e19772ac, 2026-12-18; the tag itself sits on `proton_11.0`
 957ac7cfa4), for arm64ec only. It follows the steps of that repository's `build-proton.yml` and adds the patches in
-this directory. It publishes `proton-11.0-3-arm64ec-11-tuned.wcp` as the release `proton-11.0-3-arm64ec-11-tuned`.
-In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-11`
+this directory. It publishes `proton-11.0-3-arm64ec-12-tuned.wcp` as the release `proton-11.0-3-arm64ec-12-tuned`.
+In the app, the package's content id is `proton-11.0-3-arm64ec-tuned-12`
 (`versionName` 11.0-3-arm64ec-tuned, `versionCode` 11).
 
 ## Newer Valve base
@@ -74,6 +74,10 @@ four `android/patches` files that don't apply there with the ports in `patches/a
      own allocations. Off by default; set for the Black Ops games.
    - 0028 (ours): a GDI+ bitmap made from a caller's DIB (`GdipCreateBitmapFromGdiDib`) uses that memory, as on Windows,
      so what is drawn on it is visible to the program. Axis & Allies (2004) draws its menu text this way.
+   - 0029 (ours): GDI+ keeps the memory DCs and the fallback fonts it measures text with, instead of making and finding
+     them again for every text.
+   - 0030 (ours): `WINE_GDIPLUS_NO_FALLBACK_FONTS=1` makes GDI+ use only the font asked for, and remembers the size of a
+     character that font doesn't have. Other alphabets may not show then. Set for Axis & Allies (2004) only.
 4. `ntsync-android/` patches GameNative/ntsync-android v0.2.0:
    - Adds `ntsync_init_fd()`.
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and

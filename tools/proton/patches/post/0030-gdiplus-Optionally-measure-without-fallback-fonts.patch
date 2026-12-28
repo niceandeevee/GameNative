@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] gdiplus: Optionally measure text without fallback fonts
+
+With WINE_GDIPLUS_NO_FALLBACK_FONTS set, text is measured and drawn in the
+font asked for only. A single character that font doesn't have then always has
+the same size, which is remembered. Axis & Allies (2004) measures 65531
+characters in four fonts while it starts, nearly all of them missing.
+---
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -5672,6 +5672,15 @@
+     return entry.stat;
+ }
+ 
++/* For programs that measure every character there is although they only show their own language */
++static BOOL use_fallback_fonts(void)
++{
++    static int use = -1;
++
++    if (use == -1) use = !GetEnvironmentVariableW(L"WINE_GDIPLUS_NO_FALLBACK_FONTS", NULL, 0);
++    return use;
++}
++
+ /* Populates gdip_font_link_info struct based on the base_font and input string */
+ static void generate_font_link_info(struct gdip_format_string_info *info, DWORD length, GDIPCONST GpFont *base_font)
+ {
+@@ -5686,6 +5695,15 @@
+     list_init(&info->font_link_info.sections);
+     info->font_link_info.base_font = base_font;
+ 
++    if (!use_fallback_fonts() && length)
++    {
++        section = calloc(1, sizeof(*section));
++        section->font = (GpFont *)base_font;
++        section->end = length;
++        list_add_tail(&info->font_link_info.sections, &section->entry);
++        return;
++    }
++
+     glyph_indices = calloc(length, sizeof(*glyph_indices));
+     GetGlyphIndicesW(info->hdc, info->string, length, glyph_indices, GGI_MARK_NONEXISTING_GLYPHS);
+ 
+@@ -6196,6 +6214,110 @@
+  * according to the format options listed in format. If rect has 0 width and
+  * height, then just find the smallest rectangle that bounds the text when it's
+  * printed at location (rect->X, rect-Y). */
++/* The size of a character that the font doesn't have, when no fallback font is used: it's the same for all */
++struct missing_char_key
++{
++    GpFont font;
++    GpFontFamily family;
++    GpStringFormat format;
++    BOOL has_format;
++    RectF rect;
++    GpUnit unit;
++    REAL scale, xres, yres;
++    GpMatrix worldtrans, gdi_transform;
++    HDC hdc;
++    BOOL printer_display;
++    TextRenderingHint texthint;
++};
++
++static struct
++{
++    struct missing_char_key key;
++    BOOL valid;
++    RectF bounds;
++    INT codepoints, lines;
++    BYTE has_char[0x10000 / 8];
++} missing_char;
++
++static CRITICAL_SECTION missing_char_cs;
++static CRITICAL_SECTION_DEBUG missing_char_cs_debug =
++{
++    0, 0, &missing_char_cs,
++    { &missing_char_cs_debug.ProcessLocksList, &missing_char_cs_debug.ProcessLocksList },
++      0, 0, { (DWORD_PTR)(__FILE__ ": missing_char_cs") }
++};
++static CRITICAL_SECTION missing_char_cs = { &missing_char_cs_debug, -1, 0, 0, 0, 0 };
++
++static void init_missing_char_key(struct missing_char_key *key, const GpGraphics *graphics, const GpFont *font,
++                                  const RectF *rect, const GpStringFormat *format)
++{
++    memset(key, 0, sizeof(*key));
++    memcpy(&key->font, font, sizeof(*font));
++    memcpy(&key->family, font->family, sizeof(*font->family));
++    key->family.ref = 0;
++    if (format) memcpy(&key->format, format, sizeof(*format));
++    key->has_format = !!format;
++    key->rect = *rect;
++    key->unit = graphics->unit;
++    key->scale = graphics->scale;
++    key->xres = graphics->xres;
++    key->yres = graphics->yres;
++    key->worldtrans = graphics->worldtrans;
++    key->gdi_transform = graphics->gdi_transform;
++    key->hdc = graphics->hdc;
++    key->printer_display = graphics->printer_display;
++    key->texthint = graphics->texthint;
++}
++
++static BOOL get_missing_char_size(const struct missing_char_key *key, WCHAR c, RectF *bounds, INT *codepoints, INT *lines)
++{
++    BOOL ret;
++
++    EnterCriticalSection(&missing_char_cs);
++    ret = missing_char.valid && !(missing_char.has_char[c / 8] & (1 << (c % 8))) &&
++            !memcmp(&missing_char.key, key, sizeof(*key));
++    if (ret)
++    {
++        *bounds = missing_char.bounds;
++        if (codepoints) *codepoints = missing_char.codepoints;
++        if (lines) *lines = missing_char.lines;
++    }
++    LeaveCriticalSection(&missing_char_cs);
++    return ret;
++}
++
++/* the font is selected in hdc */
++static void set_missing_char_size(const struct missing_char_key *key, HDC hdc, WCHAR c, const RectF *bounds,
++                                  INT codepoints, INT lines)
++{
++    GLYPHSET *set;
++    DWORD i, j, size;
++
++    if (!(size = GetFontUnicodeRanges(hdc, NULL)) || !(set = malloc(size))) return;
++    if (GetFontUnicodeRanges(hdc, set))
++    {
++        EnterCriticalSection(&missing_char_cs);
++        memset(missing_char.has_char, 0, sizeof(missing_char.has_char));
++        /* these are left out of the text or end the line */
++        missing_char.has_char['\t' / 8] |= 1 << ('\t' % 8);
++        missing_char.has_char['\n' / 8] |= 1 << ('\n' % 8);
++        missing_char.has_char['\r' / 8] |= 1 << ('\r' % 8);
++        missing_char.has_char['&' / 8] |= 1 << ('&' % 8);
++        for (i = 0; i < set->cRanges; i++)
++            for (j = set->ranges[i].wcLow; j < set->ranges[i].wcLow + set->ranges[i].cGlyphs && j < 0x10000; j++)
++                missing_char.has_char[j / 8] |= 1 << (j % 8);
++        if ((missing_char.valid = !(missing_char.has_char[c / 8] & (1 << (c % 8)))))
++        {
++            missing_char.key = *key;
++            missing_char.bounds = *bounds;
++            missing_char.codepoints = codepoints;
++            missing_char.lines = lines;
++        }
++        LeaveCriticalSection(&missing_char_cs);
++    }
++    free(set);
++}
++
+ GpStatus WINGDIPAPI GdipMeasureString(GpGraphics *graphics,
+     GDIPCONST WCHAR *string, INT length, GDIPCONST GpFont *font,
+     GDIPCONST RectF *rect, GDIPCONST GpStringFormat *format, RectF *bounds,
+@@ -6204,6 +6326,8 @@
+     GpStatus status;
+     HFONT oldfont, gdifont;
+     struct measure_string_args args;
++    struct missing_char_key key;
++    BOOL single_char;
+     HDC temp_hdc=NULL, hdc;
+     RectF scaled_rect;
+     REAL margin_x;
+@@ -6225,6 +6349,12 @@
+             string = L" ";
+     }
+ 
++    if ((single_char = length == 1 && !use_fallback_fonts()))
++    {
++        init_missing_char_key(&key, graphics, font, rect, format);
++        if (get_missing_char_size(&key, string[0], bounds, codepointsfitted, linesfilled)) return Ok;
++    }
++
+     if(!has_gdi_dc(graphics))
+     {
+         hdc = temp_hdc = acquire_memory_dc();
+@@ -6284,6 +6414,13 @@
+     if (lines)
+         bounds->Width += margin_x * 2.0;
+ 
++    if (single_char)
++    {
++        WORD glyph;
++        if (GetGlyphIndicesW(hdc, string, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) == 1 && glyph == 0xffff)
++            set_missing_char_size(&key, hdc, string[0], bounds, glyphs, lines);
++    }
++
+     SelectObject(hdc, oldfont);
+     DeleteObject(gdifont);
+ end:

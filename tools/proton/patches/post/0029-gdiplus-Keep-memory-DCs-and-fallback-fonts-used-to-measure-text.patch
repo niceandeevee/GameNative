@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:00:00 +0000
+Subject: [PATCH] gdiplus: Keep memory DCs and fallback fonts used to measure text
+
+Measuring one character created about six memory DCs, each with a round of X11
+requests, and looked for a fallback font among all the installed ones. Axis &
+Allies (2004) measures 65531 characters in four fonts while it starts.
+---
+diff --git a/dlls/gdiplus/gdiplus.c b/dlls/gdiplus/gdiplus.c
+index 1dbb96349b..d6db82c200 100644
+--- a/dlls/gdiplus/gdiplus.c
++++ b/dlls/gdiplus/gdiplus.c
+@@ -71,6 +71,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
+     case DLL_PROCESS_DETACH:
+         if (reserved) break;
+         free_installed_fonts();
++        free_memory_dcs();
+         free_generic_string_formats();
+         break;
+     }
+diff --git a/dlls/gdiplus/gdiplus_private.h b/dlls/gdiplus/gdiplus_private.h
+index cc5f823214..ec70e69e30 100644
+--- a/dlls/gdiplus/gdiplus_private.h
++++ b/dlls/gdiplus/gdiplus_private.h
+@@ -150,6 +150,7 @@ extern void get_font_hfont(GpGraphics *graphics, GDIPCONST GpFont *font,
+                            LOGFONTW *lfw_return, GDIPCONST GpMatrix *matrix);
+ 
+ extern void free_installed_fonts(void);
++extern void free_memory_dcs(void);
+ 
+ extern BOOL lengthen_path(GpPath *path, INT len);
+ 
+diff --git a/dlls/gdiplus/graphics.c b/dlls/gdiplus/graphics.c
+index 79f26cdf00..0a88a6419d 100644
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -2418,14 +2418,51 @@ void get_log_fontW(const GpFont *font, GpGraphics *graphics, LOGFONTW *lf)
+     lstrcpyW(lf->lfFaceName, font->family->FamilyName);
+ }
+ 
++/* Measuring text needs memory DCs for a moment, several times per string. Creating one is slow with
++ * a display driver, so a few are kept. They are given back with their original objects selected. */
++static HDC memory_dcs[4];
++
++static HDC acquire_memory_dc(void)
++{
++    unsigned int i;
++    HDC hdc;
++
++    for (i = 0; i < ARRAY_SIZE(memory_dcs); i++)
++    {
++        if (!memory_dcs[i] || !(hdc = InterlockedExchangePointer((void **)&memory_dcs[i], NULL))) continue;
++        if (GetObjectType(hdc) == OBJ_MEMDC) return hdc;
++    }
++    return CreateCompatibleDC(0);
++}
++
++static void release_memory_dc(HDC hdc)
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(memory_dcs); i++)
++        if (!InterlockedCompareExchangePointer((void **)&memory_dcs[i], hdc, NULL)) return;
++    DeleteDC(hdc);
++}
++
++void free_memory_dcs(void)
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(memory_dcs); i++)
++    {
++        if (memory_dcs[i]) DeleteDC(memory_dcs[i]);
++        memory_dcs[i] = NULL;
++    }
++}
++
+ void get_font_hfont(GpGraphics *graphics, GDIPCONST GpFont *font,
+                            GDIPCONST GpStringFormat *format, HFONT *hfont,
+                            LOGFONTW *lfw_return, GDIPCONST GpMatrix *matrix)
+ {
+-    HDC hdc = CreateCompatibleDC(0);
++    HDC hdc = acquire_memory_dc();
+     REAL angle, rel_width, rel_height, font_height;
+     LOGFONTW lfw;
+-    HFONT unscaled_font;
++    HFONT unscaled_font, old_font;
+     TEXTMETRICW textmet;
+ 
+     if (font->unit == UnitPixel || font->unit == UnitWorld)
+@@ -2452,7 +2489,7 @@ void get_font_hfont(GpGraphics *graphics, GDIPCONST GpFont *font,
+     lfw.lfHeight = -gdip_round(font_height * rel_height);
+     unscaled_font = CreateFontIndirectW(&lfw);
+ 
+-    SelectObject(hdc, unscaled_font);
++    old_font = SelectObject(hdc, unscaled_font);
+     GetTextMetricsW(hdc, &textmet);
+ 
+     lfw.lfWidth = gdip_round(textmet.tmAveCharWidth * rel_width / rel_height);
+@@ -2463,7 +2500,8 @@ void get_font_hfont(GpGraphics *graphics, GDIPCONST GpFont *font,
+     if (lfw_return)
+         *lfw_return = lfw;
+ 
+-    DeleteDC(hdc);
++    SelectObject(hdc, old_font);
++    release_memory_dc(hdc);
+     DeleteObject(unscaled_font);
+ }
+ 
+@@ -5558,18 +5596,92 @@ GpStatus WINGDIPAPI GdipIsVisibleRectI(GpGraphics *graphics, INT x, INT y, INT w
+     return GdipIsVisibleRect(graphics, (REAL)x, (REAL)y, (REAL)width, (REAL)height, result);
+ }
+ 
++/* Looking up a fallback font goes through all the installed fonts, and strings are often measured
++ * and drawn one character at a time, so the results are kept. */
++struct link_font_entry
++{
++    LOGFONTW logfont;
++    DWORD codepages;
++    INT technology;
++    XFORM xform;
++    GpStatus stat;
++    GpFont font;
++};
++
++static struct link_font_entry link_font_cache[64];
++static unsigned int link_font_count, link_font_next;
++
++static CRITICAL_SECTION link_font_cs;
++static CRITICAL_SECTION_DEBUG link_font_cs_debug =
++{
++    0, 0, &link_font_cs,
++    { &link_font_cs_debug.ProcessLocksList, &link_font_cs_debug.ProcessLocksList },
++      0, 0, { (DWORD_PTR)(__FILE__ ": link_font_cs") }
++};
++static CRITICAL_SECTION link_font_cs = { &link_font_cs_debug, -1, 0, 0, 0, 0 };
++
++static GpStatus map_link_font(IMLangFontLink *iMLFL, HDC hdc, HFONT hfont, DWORD codepages, GpFont **font)
++{
++    struct link_font_entry entry, *cached;
++    HFONT map_hfont, old_font;
++    unsigned int i;
++
++    memset(&entry, 0, sizeof(entry));
++    if (!GetObjectW(hfont, sizeof(entry.logfont), &entry.logfont)) return GenericError;
++    /* clear what follows the name, so that entries can be compared as a whole */
++    i = lstrlenW(entry.logfont.lfFaceName);
++    memset(entry.logfont.lfFaceName + i, 0, sizeof(entry.logfont.lfFaceName) - i * sizeof(WCHAR));
++    entry.codepages = codepages;
++    entry.technology = GetDeviceCaps(hdc, TECHNOLOGY);
++    GetWorldTransform(hdc, &entry.xform);
++
++    EnterCriticalSection(&link_font_cs);
++    for (i = 0; i < link_font_count; i++)
++    {
++        cached = &link_font_cache[i];
++        if (memcmp(cached, &entry, offsetof(struct link_font_entry, stat))) continue;
++        entry.stat = cached->stat;
++        entry.font = cached->font;
++        LeaveCriticalSection(&link_font_cs);
++        return entry.stat == Ok ? GdipCloneFont(&entry.font, font) : entry.stat;
++    }
++    LeaveCriticalSection(&link_font_cs);
++
++    entry.stat = GenericError;
++    if (SUCCEEDED(IMLangFontLink_MapFont(iMLFL, hdc, codepages, hfont, &map_hfont)))
++    {
++        old_font = SelectObject(hdc, map_hfont);
++        entry.stat = GdipCreateFontFromDC(hdc, font);
++        SelectObject(hdc, old_font);
++        IMLangFontLink_ReleaseFont(iMLFL, map_hfont);
++    }
++    if (entry.stat == OutOfMemory) return entry.stat;
++
++    if (entry.stat == Ok)
++    {
++        /* families of installed fonts are never freed, others could be */
++        if (!(*font)->family->installed) return Ok;
++        entry.font = **font;
++    }
++
++    EnterCriticalSection(&link_font_cs);
++    link_font_cache[link_font_next] = entry;
++    link_font_next = (link_font_next + 1) % ARRAY_SIZE(link_font_cache);
++    if (link_font_count < ARRAY_SIZE(link_font_cache)) link_font_count++;
++    LeaveCriticalSection(&link_font_cs);
++    return entry.stat;
++}
++
+ /* Populates gdip_font_link_info struct based on the base_font and input string */
+ static void generate_font_link_info(struct gdip_format_string_info *info, DWORD length, GDIPCONST GpFont *base_font)
+ {
+     IMLangFontLink *iMLFL;
+     GpFont *gpfont;
+-    HFONT map_hfont, hfont, old_font;
++    HFONT hfont;
+     LONG processed, progress = 0;
+     struct gdip_font_link_section *section;
+     DWORD string_codepages;
+     WORD *glyph_indices;
+-    HRESULT hr;
+-    GpStatus stat;
+ 
+     list_init(&info->font_link_info.sections);
+     info->font_link_info.base_font = base_font;
+@@ -5604,18 +5716,8 @@ static void generate_font_link_info(struct gdip_format_string_info *info, DWORD
+         {
+             IMLangFontLink_GetStrCodePages(iMLFL, &info->string[progress], length - progress,
+                                             0, &string_codepages, &processed);
+-            hr = IMLangFontLink_MapFont(iMLFL, info->hdc, string_codepages, hfont, &map_hfont);
+-            if (SUCCEEDED(hr))
+-            {
+-                old_font = SelectObject(info->hdc, map_hfont);
+-                stat = GdipCreateFontFromDC(info->hdc, &gpfont);
+-                SelectObject(info->hdc, old_font);
+-                IMLangFontLink_ReleaseFont(iMLFL, map_hfont);
+-                if (stat == Ok)
+-                    section->font = gpfont;
+-                else
+-                    section->font = (GpFont *)base_font;
+-            }
++            if (map_link_font(iMLFL, info->hdc, hfont, string_codepages, &gpfont) == Ok)
++                section->font = gpfont;
+             else
+                 section->font = (GpFont *)base_font;
+         }
+@@ -5986,7 +6088,7 @@ GpStatus WINGDIPAPI GdipMeasureCharacterRanges(GpGraphics* graphics,
+ 
+     if(!has_gdi_dc(graphics))
+     {
+-        hdc = temp_hdc = CreateCompatibleDC(0);
++        hdc = temp_hdc = acquire_memory_dc();
+         if (!temp_hdc) return OutOfMemory;
+     }
+     else
+@@ -6022,7 +6124,7 @@ GpStatus WINGDIPAPI GdipMeasureCharacterRanges(GpGraphics* graphics,
+             SelectObject(hdc, oldfont);
+             DeleteObject(gdifont);
+             if (temp_hdc)
+-                DeleteDC(temp_hdc);
++                release_memory_dc(temp_hdc);
+             return stat;
+         }
+     }
+@@ -6040,7 +6142,7 @@ GpStatus WINGDIPAPI GdipMeasureCharacterRanges(GpGraphics* graphics,
+     DeleteObject(gdifont);
+ 
+     if (temp_hdc)
+-        DeleteDC(temp_hdc);
++        release_memory_dc(temp_hdc);
+     else
+         gdi_dc_release(graphics, hdc);
+ 
+@@ -6125,7 +6227,7 @@ GpStatus WINGDIPAPI GdipMeasureString(GpGraphics *graphics,
+ 
+     if(!has_gdi_dc(graphics))
+     {
+-        hdc = temp_hdc = CreateCompatibleDC(0);
++        hdc = temp_hdc = acquire_memory_dc();
+         if (!temp_hdc) return OutOfMemory;
+     }
+     else
+@@ -6186,7 +6288,7 @@ GpStatus WINGDIPAPI GdipMeasureString(GpGraphics *graphics,
+     DeleteObject(gdifont);
+ end:
+     if (temp_hdc)
+-        DeleteDC(temp_hdc);
++        release_memory_dc(temp_hdc);
+     else
+         gdi_dc_release(graphics, hdc);
+ 
+@@ -6291,7 +6393,7 @@ GpStatus WINGDIPAPI GdipDrawString(GpGraphics *graphics, GDIPCONST WCHAR *string
+     }
+     else
+     {
+-        hdc = temp_hdc = CreateCompatibleDC(0);
++        hdc = temp_hdc = acquire_memory_dc();
+     }
+ 
+     if(format){
+@@ -6379,7 +6481,7 @@ end:
+     RestoreDC(hdc, save_state);
+ 
+     if (temp_hdc)
+-        DeleteDC(temp_hdc);
++        release_memory_dc(temp_hdc);
+     else
+         gdi_dc_release(graphics, hdc);
+ 
