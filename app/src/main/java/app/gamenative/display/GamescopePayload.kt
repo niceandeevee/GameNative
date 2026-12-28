@@ -9,12 +9,18 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 /** Versioned gamescope payload (gamescope, XWayland, scaling clients), fetched on the first gamescope launch. */
 object GamescopePayload {
     const val VERSION = "20261223.1"
     const val ARCHIVE = "gamescope-gamenative-$VERSION.tzst"
     private const val STAMP = ".payload.version"
+
+    /** The Xwayland of payload 20261223.1, where `xwl_seat_set_cursor` is in the file, and ARM64's `ret`. */
+    private const val XWAYLAND_SHA256 = "0012210106f10fdc1b36a00b5afce63d06baa44decffcfed77342544775c0c16"
+    private const val SET_CURSOR_OFFSET = 0x90fdc
+    private val RETURN = byteArrayOf(0xc0.toByte(), 0x03, 0x5f, 0xd6.toByte())
 
     fun directory(filesDir: File): File = GamescopeSettings.gamescopeDir(filesDir)
 
@@ -44,7 +50,7 @@ object GamescopePayload {
 
     suspend fun ensure(context: Context, onProgress: (Float) -> Unit = {}): File = withContext(Dispatchers.IO) {
         val filesDir = context.filesDir
-        if (isReady(filesDir)) return@withContext directory(filesDir)
+        if (isReady(filesDir)) return@withContext directory(filesDir).also(::stopCursorPictures)
         val archive = File(filesDir, ARCHIVE)
         if (!archive.isFile || archive.length() == 0L) {
             archive.delete()
@@ -63,7 +69,35 @@ object GamescopePayload {
                 }
             }
         }
-        install(archive, filesDir)
+        install(archive, filesDir).also(::stopCursorPictures)
+    }
+
+    /**
+     * Xwayland sends a new picture to gamescope each time the cursor shows again. gamescope reads the cursor from X11
+     * instead and never gives these back: after 65,000 of them (39 minutes of Axis & Allies) Xwayland can map no more
+     * memory and ends, and the game with it. This makes `xwl_seat_set_cursor` return at once. Any other Xwayland than the
+     * one this was tested with stays as it is.
+     */
+    internal fun stopCursorPictures(payload: File) {
+        val server = File(payload, "bin/Xwayland")
+        val patched = File(payload, "bin/Xwayland.new")
+        try {
+            val program = server.readBytes()
+            if (program.size < SET_CURSOR_OFFSET + RETURN.size) return
+            if (program.copyOfRange(SET_CURSOR_OFFSET, SET_CURSOR_OFFSET + RETURN.size).contentEquals(RETURN)) return
+            val hash = MessageDigest.getInstance("SHA-256").digest(program).joinToString("") { "%02x".format(it) }
+            if (hash != XWAYLAND_SHA256) {
+                Timber.w("Unknown Xwayland $hash: cursor pictures stay on")
+                return
+            }
+            RETURN.copyInto(program, SET_CURSOR_OFFSET)
+            patched.writeBytes(program)
+            if (!patched.setExecutable(true) || !patched.renameTo(server)) throw IOException("Could not replace $server")
+            Timber.i("Xwayland no longer sends cursor pictures")
+        } catch (e: IOException) {
+            Timber.w(e, "Could not change Xwayland")
+            patched.delete()
+        }
     }
 
     /** Whether this APK carries the payload, and if so, copy it out to [dest]. */

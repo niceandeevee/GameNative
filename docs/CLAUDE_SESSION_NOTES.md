@@ -244,9 +244,18 @@ Short state so a lost conversation context costs one file read, not a transcript
 - `wine explorer.exe` still went through start.exe: Wine's loader only looks in the current folder. Now with its full path.
 - A new Proton takes Mono from the base prefix of an older one (`WineMono.donorFor`) instead of running msiexec (7.7 s).
 - Picture frozen, sound goes on (Axis & Allies, 2026-12-27 19:53): "Too many open files" in the app. `libgamenative_drm.so`
-  (prebuilt, no source here) leaves files open for every cursor image on gamescope's cursor layer, and the game's cursor is
+  (prebuilt; source: GameNative/gamenative-drm) leaves files open for every cursor image on gamescope's cursor layer, and the game's cursor is
   animated. That game now has the software cursor; for all others `GameFileLog` counts the app's open files every 5 s and
-  at half the limit has the gamescope script (`cursorGuardLua`) switch to it.
+  at 1,500 more than at the start has the gamescope script (`cursorGuardLua`) switch to it. Cause: `publish_cursor` (asc.rs)
+  never marks its buffers `seen_live`, so `ReusePool::retire` (scanout.rs) keeps them: also about 250 KB of GPU memory each.
+- Axis & Allies ended after 39 minutes (2026-12-28 00:34): Xwayland "internal map failure", 2.6 GB free. It makes a 4 KB
+  shared buffer each time a hidden cursor shows again; gamescope puts it in `g_PendingCommits` (wlserver.cpp), which only
+  windows empty, so Xwayland reached the kernel's 65,530 mappings. gamescope draws the cursor from XFixes and doesn't use those.
+  `GamescopePayload.stopCursorPictures` makes `xwl_seat_set_cursor` return at once, by file hash: a new payload needs a new
+  hash and offset (its test fails then). Measured with the real Xwayland: 300 of 300 kept before, 0 after.
+- `GameFileLog` writes every 5 minutes what the game's private memory is used for, and files, mappings and threads of the game,
+  Xwayland, gamescope, wineserver and the app. AA.exe's own memory (357 MB after 6 min, 746 after 39) is not explained yet.
+- Core files are off (`xconnectorpatch.c`, JNI_OnLoad): that crash left a 998 MB `core` in the game's folder.
 - `d3d9.maxAvailableMemory`, which the app always passes, replaces the lower limits in DXVK's own per-game list.
 - First start after a Proton update took 36 s, 18 s of it Wine's prefix update. It is skipped when source version, prefix pack, wine.inf
   and `share/wine/prefix-number` are the same (ContainerOverlayMigrator). Raise that number in the workflow when a patch changes what a

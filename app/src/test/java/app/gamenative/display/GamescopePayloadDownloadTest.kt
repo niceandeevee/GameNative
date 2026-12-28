@@ -89,6 +89,17 @@ class GamescopePayloadDownloadTest {
             File(installed, ".payload.version").readText().trim(),
         )
         assertTrue(GamescopePayload.isReady(context.filesDir))
+
+        // The published Xwayland must be the one whose cursor pictures the app knows how to stop.
+        val server = File(installed, "bin/Xwayland")
+        val original = server.readBytes()
+        GamescopePayload.stopCursorPictures(installed)
+        val changed = server.readBytes()
+        assertEquals(original.size, changed.size)
+        assertEquals((0x90fdc until 0x90fe0).toList(), original.indices.filter { original[it] != changed[it] })
+        assertTrue("Xwayland must stay a program", server.canExecute())
+        GamescopePayload.stopCursorPictures(installed)
+        assertTrue(changed.contentEquals(server.readBytes()))
         assertFalse(
             "the archive should not outlive the install",
             File(context.filesDir, GamescopePayload.ARCHIVE).exists(),
@@ -110,6 +121,17 @@ class GamescopePayloadDownloadTest {
         assertEquals(dir, installed)
         assertTrue("a ready payload must not report download progress", progress.isEmpty())
         assertFalse(File(context.filesDir, GamescopePayload.ARCHIVE).exists())
+    }
+
+    @Test
+    fun anUnknownXwaylandIsLeftAlone() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val dir = File(context.cacheDir, "payload")
+        val server = File(dir, "bin/Xwayland").apply { parentFile!!.mkdirs() }
+        server.writeBytes(ByteArray(0x91000) { 1 })
+        GamescopePayload.stopCursorPictures(dir)
+        assertTrue(server.readBytes().all { it == 1.toByte() })
+        assertEquals(listOf("Xwayland"), server.parentFile!!.list()!!.toList())
     }
 
     /// The response of a `HEAD`, with the length the archive claims and the type it was served as.

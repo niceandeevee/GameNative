@@ -145,6 +145,28 @@ class GameFileLogTest {
     }
 
     @Test
+    fun `adds up private memory by what it is used for`() {
+        val smaps = """
+            00010000-00110000 rw-p 00000000 00:00 0
+            Rss:                1024 kB
+            Anonymous:          1024 kB
+            Swap:               1024 kB
+            SwapPss:               0 kB
+            7f0000000000-7f0000100000 rw-p 00000000 00:00 0                  [anon:FEX code]
+            Anonymous:          3072 kB
+            7f0000200000-7f0000300000 r--p 00000000 fd:05 11                 /data/x/libc.so
+            Anonymous:             0 kB
+            7f0000400000-7f0000500000 rw-p 00000000 fd:05 11                 /data/x/libc.so
+            Anonymous:             4 kB
+            VmFlags: rd wr mr mw me ac
+        """.trimIndent().lineSequence()
+        assertEquals(
+            listOf("[anon:FEX code]" to 3 * mb, "unnamed below 4 GB" to 2 * mb, "libc.so" to 4096L),
+            GameFileLog.memoryKindsOf(smaps),
+        )
+    }
+
+    @Test
     fun `adds up the address space of 32-bit programs only`() {
         val low = """
             00010000-00110000 rw-p 00000000 00:00 0

@@ -6,6 +6,7 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -20,6 +21,18 @@ typedef struct {
     int fd;
     bool open;
 } FdTracker;
+
+/* Some phones let apps write core files: a game that crashed left 1 GB in its folder. Loaded before the first program
+ * is started, which inherits this. */
+JNIEXPORT jint JNICALL
+JNI_OnLoad(JavaVM *vm, void *reserved) {
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_CORE, &limit) == 0 && limit.rlim_cur != 0) {
+        limit.rlim_cur = 0;
+        if (setrlimit(RLIMIT_CORE, &limit) == 0) LOGD("core files off");
+    }
+    return JNI_VERSION_1_6;
+}
 
 static FdTracker fdTracking[MAX_TRACKED_FDS] = {0};
 

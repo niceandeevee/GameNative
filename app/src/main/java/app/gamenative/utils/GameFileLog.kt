@@ -51,6 +51,16 @@ object GameFileLog {
     /** All memory is added up every 20 s: that lists the open files of the Wine server. */
     private const val MEMORY_ROUNDS = 4
 
+    /** What each game's memory is used for is written every 5 minutes. Reading that briefly holds up the game. */
+    private const val DETAIL_ROUNDS = 60
+    private const val DETAIL_KINDS = 10
+
+    /**
+     * How many more files the app may have open than at the start before the cursor is switched. An image on gamescope's
+     * cursor layer costs 4 or 5, and about 250 KB of GPU memory that is not given back during the session.
+     */
+    private const val CURSOR_FILES = 1_500
+
     /** Unit of the start times in /proc/pid/stat, the same on every Android phone. */
     private const val CLOCK_TICKS_PER_SECOND = 100L
 
@@ -61,6 +71,8 @@ object GameFileLog {
 
     /** Lines some phones add to /proc/meminfo for what the GPU holds; any of these in the name. */
     private val GPU_MEMORY_NAMES = listOf("kgsl", "gpu", "systemheap", "ion", "dmabuf")
+
+    private val DISPLAY_PROGRAMS = listOf("Xwayland", "gamescope", "wineserver")
 
     /** Written by the app or the downloader itself, on purpose, all the time. */
     private val IGNORED_DIRS = setOf(".DepotDownloader", ".DownloadInfo", ".steam_ceg")
@@ -190,6 +202,53 @@ object GameFileLog {
             seen.spaceLogged = true
             append(context, "$appId ${seen.name} is running out: it uses $space")
         }
+    }
+
+    /** Private memory by what it is used for, largest first, from the lines of /proc/pid/smaps; in bytes. */
+    internal fun memoryKindsOf(smaps: Sequence<String>): List<Pair<String, Long>> {
+        val kinds = HashMap<String, Long>()
+        var kind = ""
+        for (line in smaps) {
+            if (line.startsWith("Anonymous:") || line.startsWith("Swap:")) {
+                val size = line.split(MAPS_SEPARATOR).getOrNull(1)?.toLongOrNull() ?: continue
+                if (size > 0) kinds[kind] = (kinds[kind] ?: 0L) + size * 1024
+                continue
+            }
+            val fields = line.trim().split(MAPS_SEPARATOR, limit = 6)
+            if (fields.size < 5 || '-' !in fields[0]) continue
+            val name = fields.getOrElse(5) { "" }.removeSuffix(" (deleted)")
+            val from = fields[0].substringBefore('-').toLongOrNull(16) ?: continue
+            kind = when {
+                name.startsWith("/") -> name.substringAfterLast('/')
+                name.isNotEmpty() -> name
+                else -> "unnamed"
+            } + if (from < SPACE_32BIT) " below 4 GB" else ""
+        }
+        return kinds.entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
+    private fun detailText(pid: Int, seen: Seen): String {
+        val kinds = try {
+            File("/proc/$pid/smaps").useLines(block = ::memoryKindsOf)
+        } catch (_: IOException) {
+            emptyList()
+        }
+        return "${seen.name} ${megabytes(seen.private)} private (" +
+            kinds.take(DETAIL_KINDS).joinToString { (kind, size) -> "$kind ${size / MB}" } + "), ${countsText(pid)}"
+    }
+
+    private fun openFiles(pid: Int): Int = File("/proc/$pid/fd").list()?.size ?: 0
+
+    /** Whatever else can pile up in a process until the kernel refuses more. */
+    private fun countsText(pid: Int): String {
+        val mappings = try {
+            File("/proc/$pid/maps").useLines { it.count() }
+        } catch (_: IOException) {
+            0
+        }
+        val files = openFiles(pid)
+        val threads = File("/proc/$pid/task").list()?.size ?: 0
+        return "$files files, $mappings mappings, $threads threads"
     }
 
     private fun spaceText(seen: Seen): String = seen.spacePeak?.let { "; used at most $it, last ${seen.space}" }.orEmpty()
@@ -371,6 +430,7 @@ object GameFileLog {
         var round = 0
         val home = File(context.filesDir, "imagefs/home/xuser")
         val openFilesLimit = maxOpenFiles(readProc(myPid, "limits"))
+        val openFilesAtStart = openFiles(myPid)
         val firstPids = runningPids()
         val start = lookAtMemory(myPid, firstPids)
         append(context, "$appId ${startText(start, myPid, firstPids)}")
@@ -421,9 +481,17 @@ object GameFileLog {
                     if (round % SPACE_ROUNDS == 0 && private >= SPACE_MIN_PRIVATE) lookAtAddressSpace(context, appId, pid, seen)
                 }
                 if (round > 0 && round % MEMORY_ROUNDS == 0) lookAgain(pids)
-                val openFiles = File("/proc/self/fd").list()?.size ?: 0
-                if (openFiles > openFilesLimit / 2 && GamescopeSettings.switchToCompositeCursor(home)) {
-                    append(context, "$appId the app has $openFiles of $openFilesLimit files open: switched to the software cursor")
+                if (round > 0 && round % DETAIL_ROUNDS == 0) {
+                    val games = running.map { (pid, seen) -> detailText(pid, seen) }
+                    val display = pids.mapNotNull { pid ->
+                        val name = processName(readProc(pid, "comm"), readProc(pid, "cmdline"))
+                        if (DISPLAY_PROGRAMS.any { name.startsWith(it) }) "$name ${countsText(pid)}" else null
+                    }
+                    append(context, "$appId after ${round * SAMPLE_INTERVAL_MS / 60_000} min: ${(games + display + "app ${countsText(myPid)}").joinToString("; ")}")
+                }
+                val openFiles = openFiles(myPid)
+                if (openFiles > minOf(openFilesAtStart + CURSOR_FILES, openFilesLimit / 2) && GamescopeSettings.switchToCompositeCursor(home)) {
+                    append(context, "$appId the app has $openFiles of $openFilesLimit files open, $openFilesAtStart at the start: switched to the software cursor")
                 }
                 round++
                 // Written now: when Android ends the app, nothing below runs.
