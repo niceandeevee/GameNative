@@ -2,6 +2,10 @@ From 04bfb3f3321802b2607658f902860295f707f9bc Mon Sep 17 00:00:00 2001
 From: GameNative-tuned <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 14:09:57 +0000
 Subject: [PATCH] Add ntsync_init_fd and a tuned release profile
+
+The region lock is a futex word with the holder's thread id: bionic has no
+robust mutexes, so a process that ended while holding the lock (Wine programs
+exit at any point) left all of Wine waiting forever.
 ---
 diff --git a/.cargo/config.toml b/.cargo/config.toml
 index 3708a85..f86b2ec 100644
@@ -51,10 +55,290 @@ index 5578fca..20c5ea6 100644
   * fd-close-on-death hook, so a launcher/server should call this after a
   * process exits. Returns the number of freed objects or a negative errno. */
 diff --git a/src/core.rs b/src/core.rs
-index 3652f11..2ec4e70 100644
+index 3652f11..b733eef 100644
 --- a/src/core.rs
 +++ b/src/core.rs
-@@ -650,29 +650,32 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+@@ -40,7 +40,7 @@ use std::time::Duration;
+ pub const MAX_WAIT_COUNT: usize = 64;
+ 
+ const MAGIC: u64 = 0x6E7473796E635F75; // "ntsyc_u"
+-const VERSION: u32 = 10;
++const VERSION: u32 = 11;
+ const SLOT_COUNT: u32 = 16384;
+ const NODE_COUNT: u32 = 8192;
+ const INDEX_BITS: u32 = 14; // log2(SLOT_COUNT)
+@@ -183,72 +183,15 @@ struct Header {
+     next_scan: u32,
+     /// CLOCK_MONOTONIC ns of the last auto-sweep completion (atomic).
+     sweep_ns: u64,
+-    /// Debug: which thread currently holds `lock` (0 = none). Written after
+-    /// acquiring, cleared before releasing; only meaningful while locked.
+-    lock_owner_pid: u32,
+-    lock_owner_tid: u32,
+-    lock: libc::pthread_mutex_t,
++    _unused: [u32; 2],
++    /// The holder's thread id, with [`LOCK_WAITERS`] when others sleep on it; 0 = free.
++    lock: AtomicU32,
++    _reserved: [u32; 9],
+     // Slot array follows immediately, then the waiter node pool.
+ }
+ 
+ const HEADER_SIZE: usize = std::mem::size_of::<Header>();
+ 
+-// Bionic exports the robust process-shared pthread mutex API (API 28+) but
+-// the libc crate does not expose it for Android, and the NDK stub libc.so
+-// omits both symbols entirely, which breaks consumers linking with
+-// --no-allow-shlib-undefined. Resolve them via dlsym at runtime instead.
+-#[cfg(target_os = "android")]
+-mod robust {
+-    use std::sync::OnceLock;
+-
+-    type ConsistentFn = unsafe extern "C" fn(*mut libc::pthread_mutex_t) -> i32;
+-    type SetrobustFn = unsafe extern "C" fn(*mut libc::pthread_mutexattr_t, i32) -> i32;
+-
+-    // Fallbacks if the symbols are somehow missing: without robust mutexes the
+-    // kernel never reports EOWNERDEAD, so no-op consistent/setrobust is safe.
+-    unsafe extern "C" fn consistent_stub(_: *mut libc::pthread_mutex_t) -> i32 { 0 }
+-    unsafe extern "C" fn setrobust_stub(_: *mut libc::pthread_mutexattr_t, _: i32) -> i32 { 0 }
+-
+-    static FUNCS: OnceLock<(ConsistentFn, SetrobustFn)> = OnceLock::new();
+-
+-    fn funcs() -> (ConsistentFn, SetrobustFn) {
+-        *FUNCS.get_or_init(|| unsafe {
+-            let handle = libc::dlopen(b"libc.so\0".as_ptr().cast(), libc::RTLD_NOW);
+-            let lookup = |name: &[u8]| -> *mut libc::c_void {
+-                if handle.is_null() { return std::ptr::null_mut(); }
+-                libc::dlsym(handle, name.as_ptr().cast())
+-            };
+-            let consistent = lookup(b"pthread_mutex_consistent\0");
+-            let setrobust = lookup(b"pthread_mutexattr_setrobust\0");
+-            (
+-                if consistent.is_null() { consistent_stub } else { std::mem::transmute::<*mut libc::c_void, ConsistentFn>(consistent) },
+-                if setrobust.is_null() { setrobust_stub } else { std::mem::transmute::<*mut libc::c_void, SetrobustFn>(setrobust) },
+-            )
+-        })
+-    }
+-
+-    pub unsafe fn pthread_mutex_consistent(lock: *mut libc::pthread_mutex_t) -> i32 {
+-        funcs().0(lock)
+-    }
+-
+-    pub unsafe fn pthread_mutexattr_setrobust(attr: *mut libc::pthread_mutexattr_t, robust: i32) -> i32 {
+-        funcs().1(attr, robust)
+-    }
+-}
+-#[cfg(target_os = "android")]
+-use robust::{pthread_mutex_consistent, pthread_mutexattr_setrobust};
+-
+-#[cfg(target_os = "android")]
+-const PTHREAD_PROCESS_SHARED: i32 = 1;
+-#[cfg(target_os = "android")]
+-const PTHREAD_MUTEX_ROBUST: i32 = 1;
+-
+-#[cfg(not(target_os = "android"))]
+-use libc::{
+-    pthread_mutex_consistent, pthread_mutexattr_setrobust, PTHREAD_MUTEX_ROBUST,
+-    PTHREAD_PROCESS_SHARED,
+-};
+-
+ fn errno() -> i32 {
+     #[cfg(target_os = "android")]
+     unsafe {
+@@ -350,84 +293,91 @@ impl Region {
+     }
+ 
+     fn lock_guard(&self) -> Result<RegionGuard<'_>, i32> {
+-        let lock = &self.header().lock as *const libc::pthread_mutex_t as *mut _;
+-        let debug = debug_enabled();
+-        let mut waited = std::time::Duration::ZERO;
+-        // Wine suspends threads with SIGUSR1; if it lands while we hold the
+-        // shared region mutex the holder stays parked and every process
+-        // (including wineserver) wedges on the lock. Defer it until release.
+-        // Consumers without a SIGUSR1 handler can set
+-        // NTSYNC_NO_SIGUSR1_BLOCK=1 to skip the two pthread_sigmask
+-        // syscalls per lock acquisition.
++        // A holder that is stopped half-way leaves every process (including
++        // wineserver) waiting: Wine suspends threads with SIGUSR1 and ends
++        // them with SIGQUIT. Defer both until release.
++        // Consumers without such handlers can set NTSYNC_NO_SIGUSR1_BLOCK=1
++        // to skip the two pthread_sigmask syscalls per lock acquisition.
+         let old_mask = if sigusr1_block_enabled() {
+             let mut old_mask = unsafe { std::mem::zeroed::<libc::sigset_t>() };
+             let mut block = unsafe { std::mem::zeroed::<libc::sigset_t>() };
+             unsafe {
+                 libc::sigemptyset(&mut block);
+-                libc::sigaddset(&mut block, libc::SIGUSR1);
++                for signal in [libc::SIGUSR1, libc::SIGQUIT, libc::SIGINT, libc::SIGTERM] {
++                    libc::sigaddset(&mut block, signal);
++                }
+                 libc::pthread_sigmask(libc::SIG_BLOCK, &block, &mut old_mask);
+             }
+             Some(old_mask)
+         } else {
+             None
+         };
+-        let mut tries = 0u32;
+-        loop {
+-            tries += 1;
+-            let ret = if debug {
+-                // Poll with a timeout so a stuck holder can be logged.
+-                let mut ts = unsafe { std::mem::zeroed::<libc::timespec>() };
+-                unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts) };
+-                ts.tv_sec += 5;
+-                unsafe { libc::pthread_mutex_timedlock(lock, &ts) }
+-            } else {
+-                unsafe { libc::pthread_mutex_lock(lock) }
+-            };
+-            if ret == 0 || ret == libc::EOWNERDEAD {
+-                stat_bump(4); // lock_acq
+-                if tries > 1 {
+-                    stat_bump(5); // lock_contended
+-                }
+-                if ret == libc::EOWNERDEAD {
+-                    // Previous holder died mid-operation; the object states are
+-                    // still structurally valid because every op is a small,
+-                    // single-pass mutation.
+-                    unsafe { pthread_mutex_consistent(lock) };
+-                }
+-                if debug {
+-                    let h = self.header() as *const Header as *mut Header;
+-                    unsafe {
+-                        (*h).lock_owner_pid = std::process::id();
+-                        (*h).lock_owner_tid = current_tid();
+-                    }
+-                }
+-                return Ok(RegionGuard { region: self, old_mask });
+-            }
+-            if ret == libc::ETIMEDOUT {
+-                waited += std::time::Duration::from_secs(5);
+-                let h = self.header();
+-                debug_log(&format!(
+-                    "region lock blocked {:?} (pid {} tid {}): held by pid {} tid {}",
+-                    waited,
+-                    std::process::id(),
+-                    current_tid(),
+-                    h.lock_owner_pid,
+-                    h.lock_owner_tid,
+-                ));
+-                continue;
++        let tid = current_tid();
++        let lock = &self.header().lock;
++        if lock.compare_exchange(0, tid, Ordering::Acquire, Ordering::Relaxed).is_err() {
++            stat_bump(5); // lock_contended
++            lock_slow(lock, tid);
++        }
++        stat_bump(4); // lock_acq
++        Ok(RegionGuard { region: self, old_mask })
++    }
++}
++
++/// Set in the lock word while threads may sleep on it.
++const LOCK_WAITERS: u32 = 1 << 31;
++
++/// Takes the region lock, from a dead holder too. A process can end at any
++/// instruction (SIGKILL, exit_group), and bionic has no robust mutexes: the
++/// next one to need the lock waited forever, and with it all of Wine. The
++/// object states are still structurally valid then, because every op is a
++/// small, single-pass mutation.
++fn lock_slow(lock: &AtomicU32, tid: u32) {
++    const CHECK_OWNER: Duration = Duration::from_millis(20);
++    let mut waited = Duration::ZERO;
++    loop {
++        let cur = lock.load(Ordering::Relaxed);
++        let owner = cur & !LOCK_WAITERS;
++        // Not recursive, so our own id is that of a dead thread before us.
++        if owner == 0 || owner == tid {
++            if lock.compare_exchange(cur, tid | LOCK_WAITERS, Ordering::Acquire, Ordering::Relaxed).is_ok() {
++                return;
+             }
+-            if ret != libc::EINTR {
+-                if let Some(old_mask) = old_mask {
+-                    unsafe {
+-                        libc::pthread_sigmask(libc::SIG_SETMASK, &old_mask, std::ptr::null_mut())
+-                    };
+-                }
+-                return Err(-ret);
++            continue;
++        }
++        let marked = cur | LOCK_WAITERS;
++        if cur != marked && lock.compare_exchange(cur, marked, Ordering::Relaxed, Ordering::Relaxed).is_err() {
++            continue;
++        }
++        if futex_wait(lock, marked, Some(CHECK_OWNER)) != -libc::ETIMEDOUT {
++            continue;
++        }
++        waited += CHECK_OWNER;
++        if lock.load(Ordering::Relaxed) != marked {
++            continue;
++        }
++        if thread_is_dead(owner) {
++            if lock.compare_exchange(marked, tid | LOCK_WAITERS, Ordering::Acquire, Ordering::Relaxed).is_ok() {
++                debug_log(&format!("took the region lock from thread {owner}, which is gone"));
++                return;
+             }
++        } else if debug_enabled() && waited.as_millis() % 5000 == 0 {
++            debug_log(&format!("region lock blocked {waited:?} (tid {tid}): held by tid {owner}"));
+         }
+     }
+ }
+ 
++/// Whether the thread is gone or only waits to be reaped.
++fn thread_is_dead(tid: u32) -> bool {
++    if unsafe { libc::kill(tid as i32, 0) } != 0 && errno() == libc::ESRCH {
++        return true;
++    }
++    let Ok(stat) = std::fs::read_to_string(format!("/proc/{tid}/stat")) else {
++        return false;
++    };
++    let state = stat.rsplit_once(')').and_then(|(_, rest)| rest.trim_start().chars().next());
++    matches!(state, Some('Z' | 'X' | 'x'))
++}
++
+ struct RegionGuard<'a> {
+     region: &'a Region,
+     old_mask: Option<libc::sigset_t>,
+@@ -435,15 +385,12 @@ struct RegionGuard<'a> {
+ 
+ impl Drop for RegionGuard<'_> {
+     fn drop(&mut self) {
+-        let h = self.region.header() as *const Header as *mut Header;
+-        unsafe {
+-            (*h).lock_owner_pid = 0;
+-            (*h).lock_owner_tid = 0;
+-            let lock = &(*h).lock as *const libc::pthread_mutex_t as *mut _;
+-            libc::pthread_mutex_unlock(lock);
+-            if let Some(old_mask) = &self.old_mask {
+-                libc::pthread_sigmask(libc::SIG_SETMASK, old_mask, std::ptr::null_mut());
+-            }
++        let lock = &self.region.header().lock;
++        if lock.swap(0, Ordering::Release) & LOCK_WAITERS != 0 {
++            futex_wake(lock);
++        }
++        if let Some(old_mask) = &self.old_mask {
++            unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, old_mask, std::ptr::null_mut()) };
+         }
+     }
+ }
+@@ -603,8 +550,17 @@ fn wake_waiters_if_any(r: &Region, obj_idx: u32) {
+     }
+ }
+ 
++/// The C library caches it, and a forked child gets its own.
+ fn current_tid() -> u32 {
+-    unsafe { libc::syscall(libc::SYS_gettid) as u32 }
++    unsafe { libc::gettid() as u32 }
++}
++
++/// Tests: takes the region lock and never gives it back.
++#[doc(hidden)]
++pub fn test_abandon_lock() {
++    if let Ok(guard) = region().and_then(|r| r.lock_guard().map_err(Error::Init)) {
++        std::mem::forget(guard);
++    }
+ }
+ 
+ fn open_and_map(path: &str) -> Result<Region, i32> {
+@@ -650,29 +606,32 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
          return Err(errno());
      }
      // Serialize initialization across processes.
@@ -102,7 +386,7 @@ index 3652f11..2ec4e70 100644
      }
      let base = libc::mmap(
          std::ptr::null_mut(),
-@@ -683,10 +686,7 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+@@ -683,10 +642,7 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
          0,
      );
      if base == libc::MAP_FAILED {
@@ -114,7 +398,20 @@ index 3652f11..2ec4e70 100644
      }
      let region = Region { base: base as *mut u8 };
      if need_init {
-@@ -725,36 +725,51 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+@@ -699,12 +655,6 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
+         // slot SLOT_FREE/generation 0 and every node seq 0/registered 0,
+         // which is exactly the state the recycling paths reset to.
+         let header = &mut *(base as *mut Header);
+-        let mut attr: libc::pthread_mutexattr_t = std::mem::zeroed();
+-        libc::pthread_mutexattr_init(&mut attr);
+-        libc::pthread_mutexattr_setpshared(&mut attr, PTHREAD_PROCESS_SHARED);
+-        pthread_mutexattr_setrobust(&mut attr, PTHREAD_MUTEX_ROBUST);
+-        libc::pthread_mutex_init(&mut header.lock, &attr);
+-        libc::pthread_mutexattr_destroy(&mut attr);
+         header.magic = MAGIC;
+         header.version = VERSION;
+         header.capacity = SLOT_COUNT;
+@@ -725,36 +675,51 @@ unsafe fn try_open_and_map(c_path: &CString) -> Result<Region, i32> {
          || region.header().node_capacity != NODE_COUNT
      {
          libc::munmap(base, region_size());
@@ -203,6 +500,95 @@ index c7c9154..ad612ef 100644
  /// Free all objects whose creator process no longer exists. Returns the
  /// number of freed objects, or a negative errno.
  #[no_mangle]
+diff --git a/tests/dead_holder.rs b/tests/dead_holder.rs
+new file mode 100644
+index 0000000..f18e9da
+--- /dev/null
++++ b/tests/dead_holder.rs
+@@ -0,0 +1,83 @@
++//! Processes that end while they hold the region lock, or anywhere else.
++
++use ntsync_android::core::*;
++use std::time::{Duration, Instant};
++
++fn fork(child: impl FnOnce()) -> i32 {
++    let pid = unsafe { libc::fork() };
++    assert!(pid >= 0);
++    if pid == 0 {
++        child();
++        unsafe { libc::_exit(0) };
++    }
++    pid
++}
++
++fn setup() {
++    let path = std::env::temp_dir().join(format!("ntsync-dead-{}.shm", std::process::id()));
++    init(Some(path.to_str().unwrap())).unwrap();
++}
++
++#[test]
++fn takes_the_lock_from_a_dead_process() {
++    setup();
++    let event = create_event(true, false).unwrap();
++    // Not reaped, as a child of init or of Wine's server may be for a while.
++    let pid = fork(test_abandon_lock);
++    std::thread::sleep(Duration::from_millis(50));
++    let start = Instant::now();
++    let other = create_event(true, true).unwrap();
++    assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
++    event_set(event).unwrap();
++    assert!(read_event(event).unwrap().1 && read_event(other).unwrap().1);
++    unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
++
++    // A live holder keeps it, however long that takes.
++    let pid = fork(|| {
++        test_abandon_lock();
++        std::thread::sleep(Duration::from_millis(400));
++    });
++    std::thread::sleep(Duration::from_millis(50));
++    let start = Instant::now();
++    create_event(true, true).unwrap();
++    assert!(start.elapsed() > Duration::from_millis(250), "{:?}", start.elapsed());
++    unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
++}
++
++#[test]
++fn survives_processes_killed_at_random() {
++    setup();
++    let shared = create_event(false, false).unwrap();
++    let start = Instant::now();
++    let mut seed = 12345u32;
++    let mut slowest = Duration::ZERO;
++    for _ in 0..400 {
++        let pids: Vec<i32> = (0..3)
++            .map(|_| {
++                fork(|| loop {
++                    let own = create_event(false, false).unwrap();
++                    let _ = wait_any(&[shared, own], 1, Some(Duration::from_micros(20)), 0);
++                    let _ = event_set(shared);
++                    close(own);
++                })
++            })
++            .collect();
++        for pid in pids {
++            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
++            std::thread::sleep(Duration::from_micros((seed >> 16) as u64 % 1500));
++            unsafe {
++                libc::kill(pid, libc::SIGKILL);
++                libc::waitpid(pid, std::ptr::null_mut(), 0);
++            }
++        }
++        let step = Instant::now();
++        let own = create_event(true, false).unwrap();
++        event_set(own).unwrap();
++        assert!(matches!(wait_any(&[own], 1, Some(Duration::from_secs(5)), 0), WaitOutcome::Signaled { .. }));
++        close(own);
++        slowest = slowest.max(step.elapsed());
++    }
++    sweep_dead().unwrap();
++    eprintln!("400 rounds in {:?}, slowest step {slowest:?}", start.elapsed());
++    assert!(slowest < Duration::from_secs(1));
++}
 diff --git a/tests/region_fd.rs b/tests/region_fd.rs
 new file mode 100644
 index 0000000..9ddb4e2
@@ -242,6 +628,3 @@ index 0000000..9ddb4e2
 +    assert!(child.success());
 +    assert!(read_event(event).unwrap().1);
 +}
--- 
-2.43.0
-

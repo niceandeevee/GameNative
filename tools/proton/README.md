@@ -86,6 +86,8 @@ four `android/patches` files that don't apply there with the ports in `patches/a
    - Adds `ntsync_init_fd()`. It doesn't `flock()` the fd: Android doesn't let apps lock a memfd, which left tuned-6 to
      tuned-11 on slow server-side synchronization. A failed start is no longer remembered, so the file still works then.
      The log must say "using userspace ntsync (memfd region)".
+   - The region lock is a futex word with the holder's thread id, taken over when that thread is gone. Bionic has no robust
+     mutexes, so a program that ended while holding the lock left every Wine process waiting (`tests/dead_holder.rs`).
    - Adds a release profile with `lto = "fat"`, `codegen-units = 1` and
      `panic = "abort"`. Every export is `extern "C"` with no `catch_unwind`, so
      a panic already aborts at the FFI boundary.
